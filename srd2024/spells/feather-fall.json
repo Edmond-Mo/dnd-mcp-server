@@ -1,0 +1,67 @@
+{
+  "key": "srd-2024_feather-fall",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [],
+  "school": {
+    "name": "Transmutation",
+    "key": "transmutation"
+  },
+  "classes": [
+    {
+      "name": "Bard",
+      "key": "srd-2024_bard"
+    },
+    {
+      "name": "Sorcerer",
+      "key": "srd-2024_sorcerer"
+    },
+    {
+      "name": "Wizard",
+      "key": "srd-2024_wizard"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Feather Fall",
+  "desc": "Choose up to five falling creatures within range. A falling creature's rate of descent slows to 60 feet per round until the spell ends. If a creature lands before the spell ends, the creature takes no damage from the fall, and the spell ends for that creature.",
+  "level": 1,
+  "higher_level": "",
+  "target_type": "creature",
+  "range_text": "60 feet",
+  "range": 60,
+  "ritual": false,
+  "casting_time": "reaction",
+  "reaction_condition": "which you take when you or a creature you can see within 60 feet of you falls",
+  "verbal": true,
+  "somatic": false,
+  "material": true,
+  "material_specified": "a small feather or piece of down",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [],
+  "duration": "1 minute",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": false,
+  "crossreferences": {
+    "to": []
+  }
+}

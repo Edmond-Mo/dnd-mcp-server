@@ -1,0 +1,73 @@
+{
+  "key": "srd-2024_stoneskin",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [],
+  "school": {
+    "name": "Transmutation",
+    "key": "transmutation"
+  },
+  "classes": [
+    {
+      "name": "Druid",
+      "key": "srd-2024_druid"
+    },
+    {
+      "name": "Ranger",
+      "key": "srd-2024_ranger"
+    },
+    {
+      "name": "Sorcerer",
+      "key": "srd-2024_sorcerer"
+    },
+    {
+      "name": "Wizard",
+      "key": "srd-2024_wizard"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Stoneskin",
+  "desc": "Until the spell ends, one willing creature you touch has Resistance to Bludgeoning, Piercing, and Slashing damage.",
+  "level": 4,
+  "higher_level": "",
+  "target_type": "creature",
+  "range_text": "Touch",
+  "range": 0,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "diamond dust worth 100+ GP, which the spell consumes",
+  "material_cost": null,
+  "material_consumed": true,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [
+    "slashing"
+  ],
+  "duration": "1 hour",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": true,
+  "crossreferences": {
+    "to": []
+  }
+}

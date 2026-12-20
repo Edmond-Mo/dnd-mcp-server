@@ -1,0 +1,130 @@
+{
+  "key": "srd-2024_gaseous-form",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [
+    {
+      "type": "slot_level_4",
+      "damage_roll": null,
+      "target_count": 2,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_5",
+      "damage_roll": null,
+      "target_count": 3,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_6",
+      "damage_roll": null,
+      "target_count": 4,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_7",
+      "damage_roll": null,
+      "target_count": 5,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_8",
+      "damage_roll": null,
+      "target_count": 6,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_9",
+      "damage_roll": null,
+      "target_count": 7,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    }
+  ],
+  "school": {
+    "name": "Transmutation",
+    "key": "transmutation"
+  },
+  "classes": [
+    {
+      "name": "Sorcerer",
+      "key": "srd-2024_sorcerer"
+    },
+    {
+      "name": "Warlock",
+      "key": "srd-2024_warlock"
+    },
+    {
+      "name": "Wizard",
+      "key": "srd-2024_wizard"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Gaseous Form",
+  "desc": "A willing creature you touch shape-shifts, along with everything it's wearing and carrying, into a misty cloud for the duration. The spell ends on the target if it drops to 0 Hit Points or if it takes a Magic action to end the spell on itself. While in this form, the target's only method of movement is a Fly Speed of 10 feet, and it can hover. The target can enter and occupy the space of another creature. The target has Resistance to Bludgeoning, Piercing, and Slashing damage; it has Immunity to the Prone condition; and it has Advantage on Strength, Dexterity, and Constitution saving throws. The target can pass through narrow openings, but it treats liquids as though they were solid surfaces. The target can't talk or manipulate objects, and any objects it was carrying or holding can't be dropped, used, or otherwise interacted with. Finally, the target can't attack or cast spells.",
+  "level": 3,
+  "higher_level": "You can target one additional creature for each spell slot level above 3.",
+  "target_type": "creature",
+  "range_text": "Touch",
+  "range": 0,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "a bit of gauze",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "constitution",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [
+    "slashing"
+  ],
+  "duration": "1 hour",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": true,
+  "crossreferences": {
+    "to": []
+  }
+}

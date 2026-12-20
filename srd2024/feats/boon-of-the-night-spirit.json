@@ -1,0 +1,37 @@
+{
+  "key": "srd-2024_boon-of-the-night-spirit",
+  "has_prerequisite": true,
+  "benefits": [
+    {
+      "desc": "Increase one ability score of your choice by 1, to a maximum of 30."
+    },
+    {
+      "desc": "While within Dim Light or Darkness, you can give yourself the Invisible condition as a Bonus Action. The condition ends on you immediately after you take an action, a Bonus Action, or a Reaction."
+    },
+    {
+      "desc": "While within Dim Light or Darkness, you have Resistance to all damage except Psychic and Radiant."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Boon of the Night Spirit",
+  "desc": "You gain the following benefits.",
+  "prerequisite": "Level 19+",
+  "type": "Epic Boon",
+  "crossreferences": {
+    "to": []
+  }
+}

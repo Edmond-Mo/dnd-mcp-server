@@ -1,0 +1,34 @@
+{
+  "key": "srd-2024_ability-score-improvement",
+  "has_prerequisite": true,
+  "benefits": [
+    {
+      "desc": "Increase one ability score of your choice by 2, or increase two ability scores of your choice by 1. This feat can't increase an ability score above 20."
+    },
+    {
+      "desc": "You can take this feat more than once."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Ability Score Improvement",
+  "desc": "",
+  "prerequisite": "Level 4+",
+  "type": "General",
+  "crossreferences": {
+    "to": []
+  }
+}

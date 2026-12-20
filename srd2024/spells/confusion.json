@@ -1,0 +1,122 @@
+{
+  "key": "srd-2024_confusion",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [
+    {
+      "type": "slot_level_5",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 15,
+      "desc": null
+    },
+    {
+      "type": "slot_level_6",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 20,
+      "desc": null
+    },
+    {
+      "type": "slot_level_7",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 25,
+      "desc": null
+    },
+    {
+      "type": "slot_level_8",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 30,
+      "desc": null
+    },
+    {
+      "type": "slot_level_9",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 35,
+      "desc": null
+    }
+  ],
+  "school": {
+    "name": "Enchantment",
+    "key": "enchantment"
+  },
+  "classes": [
+    {
+      "name": "Bard",
+      "key": "srd-2024_bard"
+    },
+    {
+      "name": "Druid",
+      "key": "srd-2024_druid"
+    },
+    {
+      "name": "Sorcerer",
+      "key": "srd-2024_sorcerer"
+    },
+    {
+      "name": "Wizard",
+      "key": "srd-2024_wizard"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Confusion",
+  "desc": "Each creature in a 10-foot-radius Sphere centered on a point you choose within range must succeed on a Wisdom saving throw, or that target can't take Bonus Actions or Reactions and must roll 1d10 at the start of each of its turns to determine its behavior for that turn, consulting the table below. Table: 1d10 Behavior for the Turn | d10 | Behavior for the Turn | |------|----------------------------------------------------------------------------------------------------------------------------------------------| | 1 | The target doesn't take an action, and it uses all its movement to move. Roll 1d4 for the direction: 1, north; 2, east; 3, south; or 4, west.| | 2–6 | The target doesn't move or take actions. | | 7–8 | The target doesn't move, and it takes the Attack action to make one melee attack against a random creature within reach. If none are within reach, the target takes no action. | | 9–10 | The target chooses its behavior. | At the end of each of its turns, an affected target repeats the save, ending the spell on itself on a success.",
+  "level": 4,
+  "higher_level": "The Sphere's radius increases by 5 feet for each spell slot level above 4.",
+  "target_type": "creature",
+  "range_text": "90 feet",
+  "range": 90,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "three nut shells",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "wisdom",
+  "attack_roll": false,
+  "damage_roll": "1d10",
+  "damage_types": [],
+  "duration": "1 minute",
+  "shape_type": "sphere",
+  "shape_size": 10,
+  "concentration": true,
+  "crossreferences": {
+    "to": []
+  }
+}

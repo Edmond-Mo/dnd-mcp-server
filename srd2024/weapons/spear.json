@@ -1,0 +1,55 @@
+{
+  "key": "srd-2024_spear",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Sap",
+        "type": "Mastery",
+        "desc": "If you hit a creature with this weapon, that creature has Disadvantage on its next attack roll before the start of your next turn."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Thrown",
+        "type": null,
+        "desc": "If a weapon has the Thrown property, you can throw the weapon to make a ranged attack, and you can draw that weapon as part of the attack. If the weapon is a Melee weapon, use the same ability modifier for the attack and damage rolls that you use for a melee attack with that weapon."
+      },
+      "detail": "Range 20/60"
+    },
+    {
+      "property": {
+        "name": "Versatile",
+        "type": null,
+        "desc": "A Versatile weapon can be used with one or two hands. A damage value in parentheses appears with the property. The weapon deals that damage when used with two hands to make a melee attack."
+      },
+      "detail": "1d8"
+    }
+  ],
+  "damage_type": {
+    "name": "Piercing",
+    "key": "piercing"
+  },
+  "distance_unit": "feet",
+  "name": "Spear",
+  "damage_dice": "1d6",
+  "range": 20,
+  "long_range": 60,
+  "is_simple": true,
+  "is_improvised": false
+}

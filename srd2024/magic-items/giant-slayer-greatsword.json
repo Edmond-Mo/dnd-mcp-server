@@ -1,0 +1,81 @@
+{
+  "key": "srd-2024_giant-slayer-greatsword",
+  "name": "Giant Slayer (Greatsword)",
+  "desc": "You gain a +1 bonus to attack rolls and damage rolls made with this magic weapon.\n\nWhen you hit a Giant with this weapon, the Giant takes an extra 2d6 damage of the weapon's type and must succeed on a DC 15 Strength saving throw or have the Prone condition.",
+  "category": {
+    "name": "Weapon",
+    "key": "weapon"
+  },
+  "rarity": {
+    "name": "Rare",
+    "key": "rare",
+    "rank": 3
+  },
+  "weapon": {
+    "name": "Greatsword",
+    "key": "srd-2024_greatsword",
+    "damage_type": {
+      "name": "Slashing",
+      "key": "slashing"
+    },
+    "damage_dice": "2d6",
+    "properties": [
+      {
+        "property": {
+          "name": "Graze",
+          "type": "Mastery",
+          "desc": "If your attack roll with this weapon misses a creature, you can deal damage to that creature equal to the ability modifier you used to make the attack roll. This damage is the same type dealt by the weapon, and the damage can be increased only by increasing the ability modifier."
+        },
+        "detail": null
+      },
+      {
+        "property": {
+          "name": "Heavy",
+          "type": null,
+          "desc": "You have Disadvantage on attack rolls with a Heavy weapon if it's a Melee weapon and your Strength score isn't at least 13 or if it's a Ranged weapon and your Dexterity score isn't at least 13."
+        },
+        "detail": null
+      },
+      {
+        "property": {
+          "name": "Two-Handed",
+          "type": null,
+          "desc": "A Two-Handed weapon requires two hands when you attack with it."
+        },
+        "detail": null
+      }
+    ],
+    "is_simple": false,
+    "is_martial": true,
+    "is_improvised": false,
+    "distance_unit": "feet"
+  },
+  "armor": null,
+  "size": {
+    "name": "Tiny",
+    "key": "tiny"
+  },
+  "weight": "6.000",
+  "weight_unit": "lb",
+  "cost": "0.00",
+  "requires_attunement": false,
+  "attunement_detail": null,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "crossreferences": {
+    "to": []
+  }
+}

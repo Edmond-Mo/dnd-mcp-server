@@ -1,0 +1,142 @@
+{
+  "key": "srd-2024_blindnessdeafness",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [
+    {
+      "type": "slot_level_3",
+      "damage_roll": null,
+      "target_count": 2,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_4",
+      "damage_roll": null,
+      "target_count": 3,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_5",
+      "damage_roll": null,
+      "target_count": 4,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_6",
+      "damage_roll": null,
+      "target_count": 5,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_7",
+      "damage_roll": null,
+      "target_count": 6,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_8",
+      "damage_roll": null,
+      "target_count": 7,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_9",
+      "damage_roll": null,
+      "target_count": 8,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    }
+  ],
+  "school": {
+    "name": "Transmutation",
+    "key": "transmutation"
+  },
+  "classes": [
+    {
+      "name": "Bard",
+      "key": "srd-2024_bard"
+    },
+    {
+      "name": "Cleric",
+      "key": "srd-2024_cleric"
+    },
+    {
+      "name": "Sorcerer",
+      "key": "srd-2024_sorcerer"
+    },
+    {
+      "name": "Wizard",
+      "key": "srd-2024_wizard"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Blindness/Deafness",
+  "desc": "One creature that you can see within range must succeed on a Constitution saving throw, or it has the Blinded or Deafened condition (your choice) for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success.",
+  "level": 2,
+  "higher_level": "You can target one additional creature for each spell slot level above 2.",
+  "target_type": "creature",
+  "range_text": "120 feet",
+  "range": 120,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": false,
+  "material": false,
+  "material_specified": "",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "constitution",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [],
+  "duration": "1 minute",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": false,
+  "crossreferences": {
+    "to": []
+  }
+}

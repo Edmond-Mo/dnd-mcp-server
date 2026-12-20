@@ -1,0 +1,67 @@
+{
+  "key": "srd-2024_find-the-path",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [],
+  "school": {
+    "name": "Divination",
+    "key": "divination"
+  },
+  "classes": [
+    {
+      "name": "Bard",
+      "key": "srd-2024_bard"
+    },
+    {
+      "name": "Cleric",
+      "key": "srd-2024_cleric"
+    },
+    {
+      "name": "Druid",
+      "key": "srd-2024_druid"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Find the Path",
+  "desc": "You magically sense the most direct physical route to a location you name. You must be familiar with the location, and the spell fails if you name a destination on another plane of existence, a moving destination (such as a mobile fortress), or an unspecific destination (such as \"a green dragon's lair\"). For the duration, as long as you are on the same plane of existence as the destination, you know how far it is and in what direction it lies. Whenever you face a choice of paths along the way there, you know which path is the most direct.",
+  "level": 6,
+  "higher_level": "",
+  "target_type": "creature",
+  "range_text": "Self",
+  "range": 0,
+  "ritual": false,
+  "casting_time": "1minute",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "a set of divination tools—such as cards or runes—worth 100+ GP",
+  "material_cost": null,
+  "material_consumed": true,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [],
+  "duration": "1 day",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": true,
+  "crossreferences": {
+    "to": []
+  }
+}

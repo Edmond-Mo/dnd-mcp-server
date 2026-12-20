@@ -1,0 +1,31 @@
+{
+  "key": "srd-2024_archery",
+  "has_prerequisite": true,
+  "benefits": [
+    {
+      "desc": "You gain a +2 bonus to attack rolls you make with Ranged weapons."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Archery",
+  "desc": "",
+  "prerequisite": "Fighting Style Feature",
+  "type": "Fighting Style",
+  "crossreferences": {
+    "to": []
+  }
+}

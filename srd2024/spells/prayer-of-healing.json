@@ -1,0 +1,134 @@
+{
+  "key": "srd-2024_prayer-of-healing",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [
+    {
+      "type": "slot_level_3",
+      "damage_roll": "3d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_4",
+      "damage_roll": "4d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_5",
+      "damage_roll": "5d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_6",
+      "damage_roll": "6d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_7",
+      "damage_roll": "7d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_8",
+      "damage_roll": "8d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "slot_level_9",
+      "damage_roll": "9d8",
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    }
+  ],
+  "school": {
+    "name": "Abjuration",
+    "key": "abjuration"
+  },
+  "classes": [
+    {
+      "name": "Cleric",
+      "key": "srd-2024_cleric"
+    },
+    {
+      "name": "Paladin",
+      "key": "srd-2024_paladin"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Prayer of Healing",
+  "desc": "Up to five creatures of your choice who remain within range for the spell's entire casting gain the benefits of a Short Rest and also regain 2d8 Hit Points. A creature can't be affected by this spell again until that creature finishes a Long Rest.",
+  "level": 2,
+  "higher_level": "The healing increases by 1d8 for each spell slot level above 2.",
+  "target_type": "creature",
+  "range_text": "30 feet",
+  "range": 30,
+  "ritual": false,
+  "casting_time": "1minute",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": false,
+  "material": false,
+  "material_specified": "",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "2d8",
+  "damage_types": [],
+  "duration": "instantaneous",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": false,
+  "crossreferences": {
+    "to": []
+  }
+}

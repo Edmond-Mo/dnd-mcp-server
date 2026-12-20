@@ -1,0 +1,65 @@
+{
+  "key": "srd-2024_spike-growth",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [],
+  "school": {
+    "name": "Transmutation",
+    "key": "transmutation"
+  },
+  "classes": [
+    {
+      "name": "Druid",
+      "key": "srd-2024_druid"
+    },
+    {
+      "name": "Ranger",
+      "key": "srd-2024_ranger"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Spike Growth",
+  "desc": "The ground in a 20-foot-radius Sphere centered on a point within range sprouts hard spikes and thorns. The area becomes Difficult Terrain for the duration. When a creature moves into or within the area, it takes 2d4 Piercing damage for every 5 feet it travels. The transformation of the ground is camouflaged to look natural. Any creature that can't see the area when the spell is cast must take a Search action and succeed on a Wisdom (Perception or Survival) check against your spell save DC to recognize the terrain as hazardous before entering it.",
+  "level": 2,
+  "higher_level": "",
+  "target_type": "creature",
+  "range_text": "150 feet",
+  "range": 150,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "seven thorns",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "2d4",
+  "damage_types": [
+    "piercing"
+  ],
+  "duration": "10 minutes",
+  "shape_type": "sphere",
+  "shape_size": 20,
+  "concentration": true,
+  "crossreferences": {
+    "to": []
+  }
+}

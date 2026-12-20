@@ -1,0 +1,63 @@
+{
+  "key": "srd-2024_shield-of-faith",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [],
+  "school": {
+    "name": "Abjuration",
+    "key": "abjuration"
+  },
+  "classes": [
+    {
+      "name": "Cleric",
+      "key": "srd-2024_cleric"
+    },
+    {
+      "name": "Paladin",
+      "key": "srd-2024_paladin"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Shield of Faith",
+  "desc": "A shimmering field surrounds a creature of your choice within range, granting it a +2 bonus to AC for the duration.",
+  "level": 1,
+  "higher_level": "",
+  "target_type": "creature",
+  "range_text": "60 feet",
+  "range": 60,
+  "ritual": false,
+  "casting_time": "bonus-action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "a prayer scroll",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [],
+  "duration": "10 minutes",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": true,
+  "crossreferences": {
+    "to": []
+  }
+}

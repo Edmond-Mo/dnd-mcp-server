@@ -1,0 +1,5 @@
+{
+  "name": "dnd-mcp",
+  "owner": { "name": "dnd-mcp" },
+  "plugins": [{ "name": "dnd-mcp", "source": "./", "description": "Claude as your D&D 5e Dungeon Master." }]
+}

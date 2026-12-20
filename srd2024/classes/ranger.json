@@ -1,0 +1,844 @@
+{
+  "key": "srd-2024_ranger",
+  "features": [
+    {
+      "key": "srd-2024_ranger_ability-score-improvement",
+      "name": "Ability Score Improvement",
+      "desc": "You gain the Ability Score Improvement feat (see \"Feats\") or another feat of your choice for which you qualify. You gain this feature again at Ranger levels 8, 12, and 16.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 12,
+          "detail": null
+        },
+        {
+          "level": 16,
+          "detail": null
+        },
+        {
+          "level": 4,
+          "detail": null
+        },
+        {
+          "level": 8,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_core-traits",
+      "name": "Core Ranger Traits",
+      "desc": "|||\n|---|---|\n|Primary Ability|Dexterity and Wisdom|\n|Hit Point Die|D10 per Ranger level|\n|Saving Throw Proficiencies|Strength and Dexterity|\n|Skill Proficiencies|Choose 3: Animal Handling, Athletics, Insight, Investigation, Nature, Perception, Stealth, or Survival|\n|Weapon Proficiencies|Simple and Martial weapons|\n|Armor Training|Light and Medium armor and Shields|\n|Starting Equipment|Choose A or B: (A) Studded Leather Armor, Scimitar, Shortsword, Longbow, 20 Ar rows, Quiver, Druidic Focus (sprig of mistletoe), Explorer's Pack, and 7 GP; or (B) 150 GP|",
+      "feature_type": "CORE_TRAITS_TABLE",
+      "gained_at": [],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_deft-explorer",
+      "name": "Deft Explorer",
+      "desc": "Thanks to your travels, you gain the following benefits.\n\n**Expertise.** Choose one of your skill proficiencies with which you lack Expertise. You gain Expertise in that skill.\n\n**Languages.** You know two languages of your choice from the language tables in \"Character Creation.\"",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 2,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_epic-boon",
+      "name": "Epic Boon",
+      "desc": "You gain an Epic Boon feat (see \"Feats\") or another feat of your choice for which you qualify. Boon of Dimensional Travel is recommended.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 19,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_expertise",
+      "name": "Expertise",
+      "desc": "Choose two of your skill proficiencies with which you lack Expertise. You gain Expertise in those skills.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 9,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_extra-attack",
+      "name": "Extra Attack",
+      "desc": "You can attack twice instead of once whenever you take the Attack action on your turn.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 5,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_favored-enemy",
+      "name": "Favored Enemy",
+      "desc": "You always have the *Hunter's Mark* spell prepared. You can cast it twice without expending a spell slot, and you regain all expended uses of this ability when you finish a Long Rest.\n\nThe number of times you can cast the spell without a spell slot increases when you reach certain Ranger levels, as shown in the Favored Enemy column of the Ranger Features table.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 1,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_favored-enemy-uses",
+      "name": "Favored Enemy",
+      "desc": "[Column data]",
+      "feature_type": "CLASS_TABLE_DATA",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 1,
+          "column_value": "2"
+        },
+        {
+          "level": 10,
+          "column_value": "4"
+        },
+        {
+          "level": 11,
+          "column_value": "4"
+        },
+        {
+          "level": 12,
+          "column_value": "4"
+        },
+        {
+          "level": 13,
+          "column_value": "5"
+        },
+        {
+          "level": 14,
+          "column_value": "5"
+        },
+        {
+          "level": 15,
+          "column_value": "5"
+        },
+        {
+          "level": 16,
+          "column_value": "5"
+        },
+        {
+          "level": 17,
+          "column_value": "6"
+        },
+        {
+          "level": 18,
+          "column_value": "6"
+        },
+        {
+          "level": 19,
+          "column_value": "6"
+        },
+        {
+          "level": 2,
+          "column_value": "2"
+        },
+        {
+          "level": 20,
+          "column_value": "6"
+        },
+        {
+          "level": 3,
+          "column_value": "2"
+        },
+        {
+          "level": 4,
+          "column_value": "2"
+        },
+        {
+          "level": 5,
+          "column_value": "3"
+        },
+        {
+          "level": 6,
+          "column_value": "3"
+        },
+        {
+          "level": 7,
+          "column_value": "3"
+        },
+        {
+          "level": 8,
+          "column_value": "3"
+        },
+        {
+          "level": 9,
+          "column_value": "4"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_feral-senses",
+      "name": "Feral Senses",
+      "desc": "Your connection to the forces of nature grants you Blindsight with a range of 30 feet.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 18,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_fighting-style",
+      "name": "Fighting Style",
+      "desc": "You gain a Fighting Style feat of your choice (see \"Feats\"). Instead of choosing one of those feats, you can choose the option below.\n\n**Druidic Warrior.** You learn two Druid cantrips of your choice (see the Druid class's section for a list of Druid spells). *Guidance* and *Starry Wisp* are recommended. The chosen cantrips count as Ranger spells for you, and Wisdom is your spellcasting ability for them. Whenever you gain a Ranger level, you can replace one of these cantrips with another Druid cantrip.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 2,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_foe-slayer",
+      "name": "Foe Slayer",
+      "desc": "The damage die of your *Hunter's Mark* is a d10 rather than a d6.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 20,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_natures-veil",
+      "name": "Nature's Veil",
+      "desc": "You invoke spirits of nature to magically hide yourself. As a Bonus Action, you can give yourself the Invisible condition until the end of your next turn.\n\nYou can use this feature a number of times equal to your Wisdom modifier (minimum of once), and you regain all expended uses when you finish a Long Rest.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 14,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_precise-hunter",
+      "name": "Precise Hunter",
+      "desc": "You have Advantage on attack rolls against the creature currently marked by your *Hunter's Mark*.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 17,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_prepared-spells",
+      "name": "Prepared Spells",
+      "desc": "[Column data]",
+      "feature_type": "CLASS_TABLE_DATA",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 1,
+          "column_value": "2"
+        },
+        {
+          "level": 10,
+          "column_value": "9"
+        },
+        {
+          "level": 11,
+          "column_value": "10"
+        },
+        {
+          "level": 12,
+          "column_value": "10"
+        },
+        {
+          "level": 13,
+          "column_value": "11"
+        },
+        {
+          "level": 14,
+          "column_value": "11"
+        },
+        {
+          "level": 15,
+          "column_value": "12"
+        },
+        {
+          "level": 16,
+          "column_value": "12"
+        },
+        {
+          "level": 17,
+          "column_value": "14"
+        },
+        {
+          "level": 18,
+          "column_value": "14"
+        },
+        {
+          "level": 19,
+          "column_value": "15"
+        },
+        {
+          "level": 2,
+          "column_value": "3"
+        },
+        {
+          "level": 20,
+          "column_value": "15"
+        },
+        {
+          "level": 3,
+          "column_value": "4"
+        },
+        {
+          "level": 4,
+          "column_value": "5"
+        },
+        {
+          "level": 5,
+          "column_value": "6"
+        },
+        {
+          "level": 6,
+          "column_value": "6"
+        },
+        {
+          "level": 7,
+          "column_value": "7"
+        },
+        {
+          "level": 8,
+          "column_value": "7"
+        },
+        {
+          "level": 9,
+          "column_value": "9"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_proficiency-bonus",
+      "name": "Proficiency Bonus",
+      "desc": "[Column data]",
+      "feature_type": "PROFICIENCY_BONUS",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 1,
+          "column_value": "+2"
+        },
+        {
+          "level": 10,
+          "column_value": "+4"
+        },
+        {
+          "level": 11,
+          "column_value": "+4"
+        },
+        {
+          "level": 12,
+          "column_value": "+4"
+        },
+        {
+          "level": 13,
+          "column_value": "+5"
+        },
+        {
+          "level": 14,
+          "column_value": "+5"
+        },
+        {
+          "level": 15,
+          "column_value": "+5"
+        },
+        {
+          "level": 16,
+          "column_value": "+5"
+        },
+        {
+          "level": 17,
+          "column_value": "+6"
+        },
+        {
+          "level": 18,
+          "column_value": "+6"
+        },
+        {
+          "level": 19,
+          "column_value": "+6"
+        },
+        {
+          "level": 2,
+          "column_value": "+2"
+        },
+        {
+          "level": 20,
+          "column_value": "+6"
+        },
+        {
+          "level": 3,
+          "column_value": "+2"
+        },
+        {
+          "level": 4,
+          "column_value": "+2"
+        },
+        {
+          "level": 5,
+          "column_value": "+3"
+        },
+        {
+          "level": 6,
+          "column_value": "+3"
+        },
+        {
+          "level": 7,
+          "column_value": "+3"
+        },
+        {
+          "level": 8,
+          "column_value": "+3"
+        },
+        {
+          "level": 9,
+          "column_value": "+4"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_ranger-subclass",
+      "name": "Ranger Subclass",
+      "desc": "You gain a Ranger subclass of your choice. The Hunter subclass is detailed after this class's description. A subclass is a specialization that grants you features at certain Ranger levels. For the rest of your career, you gain each of your subclass's features that are of your Ranger level or lower.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 3,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_relentless-hunter",
+      "name": "Relentless Hunter",
+      "desc": "Taking damage can't break your Concentration on *Hunter's Mark*.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 13,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_roving",
+      "name": "Roving",
+      "desc": "Your Speed increases by 10 feet while you aren't wearing Heavy armor. You also have a Climb Speed and a Swim Speed equal to your Speed.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 6,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_slots-1st",
+      "name": "1st",
+      "desc": "[Column data]",
+      "feature_type": "SPELL_SLOTS",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 1,
+          "column_value": "2"
+        },
+        {
+          "level": 10,
+          "column_value": "4"
+        },
+        {
+          "level": 11,
+          "column_value": "4"
+        },
+        {
+          "level": 12,
+          "column_value": "4"
+        },
+        {
+          "level": 13,
+          "column_value": "4"
+        },
+        {
+          "level": 14,
+          "column_value": "4"
+        },
+        {
+          "level": 15,
+          "column_value": "4"
+        },
+        {
+          "level": 16,
+          "column_value": "4"
+        },
+        {
+          "level": 17,
+          "column_value": "4"
+        },
+        {
+          "level": 18,
+          "column_value": "4"
+        },
+        {
+          "level": 19,
+          "column_value": "4"
+        },
+        {
+          "level": 2,
+          "column_value": "2"
+        },
+        {
+          "level": 20,
+          "column_value": "4"
+        },
+        {
+          "level": 3,
+          "column_value": "3"
+        },
+        {
+          "level": 4,
+          "column_value": "3"
+        },
+        {
+          "level": 5,
+          "column_value": "4"
+        },
+        {
+          "level": 6,
+          "column_value": "4"
+        },
+        {
+          "level": 7,
+          "column_value": "4"
+        },
+        {
+          "level": 8,
+          "column_value": "4"
+        },
+        {
+          "level": 9,
+          "column_value": "4"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_slots-2nd",
+      "name": "2nd",
+      "desc": "[Column data]",
+      "feature_type": "SPELL_SLOTS",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 10,
+          "column_value": "3"
+        },
+        {
+          "level": 11,
+          "column_value": "3"
+        },
+        {
+          "level": 12,
+          "column_value": "3"
+        },
+        {
+          "level": 13,
+          "column_value": "3"
+        },
+        {
+          "level": 14,
+          "column_value": "3"
+        },
+        {
+          "level": 15,
+          "column_value": "3"
+        },
+        {
+          "level": 16,
+          "column_value": "3"
+        },
+        {
+          "level": 17,
+          "column_value": "3"
+        },
+        {
+          "level": 18,
+          "column_value": "3"
+        },
+        {
+          "level": 19,
+          "column_value": "3"
+        },
+        {
+          "level": 20,
+          "column_value": "3"
+        },
+        {
+          "level": 5,
+          "column_value": "2"
+        },
+        {
+          "level": 6,
+          "column_value": "2"
+        },
+        {
+          "level": 7,
+          "column_value": "3"
+        },
+        {
+          "level": 8,
+          "column_value": "3"
+        },
+        {
+          "level": 9,
+          "column_value": "3"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_slots-3rd",
+      "name": "3rd",
+      "desc": "[Column data]",
+      "feature_type": "SPELL_SLOTS",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 10,
+          "column_value": "2"
+        },
+        {
+          "level": 11,
+          "column_value": "3"
+        },
+        {
+          "level": 12,
+          "column_value": "3"
+        },
+        {
+          "level": 13,
+          "column_value": "3"
+        },
+        {
+          "level": 14,
+          "column_value": "3"
+        },
+        {
+          "level": 15,
+          "column_value": "3"
+        },
+        {
+          "level": 16,
+          "column_value": "3"
+        },
+        {
+          "level": 17,
+          "column_value": "3"
+        },
+        {
+          "level": 18,
+          "column_value": "3"
+        },
+        {
+          "level": 19,
+          "column_value": "3"
+        },
+        {
+          "level": 20,
+          "column_value": "3"
+        },
+        {
+          "level": 9,
+          "column_value": "2"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_slots-4th",
+      "name": "4th",
+      "desc": "[Column data]",
+      "feature_type": "SPELL_SLOTS",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 13,
+          "column_value": "1"
+        },
+        {
+          "level": 14,
+          "column_value": "1"
+        },
+        {
+          "level": 15,
+          "column_value": "2"
+        },
+        {
+          "level": 16,
+          "column_value": "2"
+        },
+        {
+          "level": 17,
+          "column_value": "3"
+        },
+        {
+          "level": 18,
+          "column_value": "3"
+        },
+        {
+          "level": 19,
+          "column_value": "3"
+        },
+        {
+          "level": 20,
+          "column_value": "3"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_slots-5th",
+      "name": "5th",
+      "desc": "[Column data]",
+      "feature_type": "SPELL_SLOTS",
+      "gained_at": [],
+      "data_for_class_table": [
+        {
+          "level": 17,
+          "column_value": "1"
+        },
+        {
+          "level": 18,
+          "column_value": "1"
+        },
+        {
+          "level": 19,
+          "column_value": "2"
+        },
+        {
+          "level": 20,
+          "column_value": "2"
+        }
+      ]
+    },
+    {
+      "key": "srd-2024_ranger_spell-list",
+      "name": "Ranger Spell List",
+      "desc": "This section presents the Ranger spell list. The spells are organized by spell level and then alphabetized, and each spell's school of magic is listed. In the Special column, *C* means the spell requires Concentration, *R* means it's a Ritual, and *M* means it requires a specific Material component.\n\nTable: Level 1 Ranger Spells\n\n|Spell|School|Special|\n|---|---|---|\n|Alarm|Abjuration|R|\n|Animal Friendship|Enchantment|—|\n|Cure Wounds|Abjuration|—|\n|Detect Magic|Divination|C, R|\n|Detect Poison and Disease|Divination|C, R|\n|Ensnaring Strike|Conjuration|C|\n|Entangle|Conjuration|C|\n|Fog Cloud|Conjuration|C|\n|Goodberry|Conjuration|—|\n|Hunter's Mark|Divination|C|\n|Jump|Transmutation|—|\n|Longstrider|Transmutation|—|\n|Speak with Animals|Divination|R|\n\nTable: Level 2 Ranger Spells\n\n|Spell|School|Special|\n|---|---|---|\n|Aid|Abjuration|—|\n|Animal Messenger|Enchantment|R|\n|Barkskin|Transmutation|—|\n|Darkvision|Transmutation|—|\n|Enhance Ability|Transmutation|C|\n|Find Traps|Divination|—|\n|Gust of Wind|Evocation|C|\n|Lesser Restoration|Abjuration|—|\n|Locate Animals or Plants|Divination|R|\n|Locate Object|Divination|C|\n|Magic Weapon|Transmutation|—|\n|Pass without Trace|Abjuration|C|\n|Protection from Poison|Abjuration|—|\n|Silence|Illusion|C, R|\n|Spike Growth|Transmutation|C|\n\nTable: Level 3 Ranger Spells\n\n|Spell|School|Special|\n|---|---|---|\n|Conjure Animals|Conjuration|C|\n|Daylight|Evocation|—|\n|Dispel Magic|Abjuration|—|\n|Meld into Stone|Transmutation|R|\n|Nondetection|Abjuration|M|\n|Plant Growth|Transmutation|—|\n|Protection from Energy|Abjuration|C|\n|Revivify|Necromancy|M|\n|Speak with Plants|Transmutation|—|\n|Water Breathing|Transmutation|R|\n|Water Walk|Transmutation|R|\n|Wind Wall|Evocation|C|\n\nTable: Level 4 Ranger Spells\n\n|Spell|School|Special|\n|---|---|---|\n|Conjure Woodland Beings|Conjuration|C|\n|Dominate Beast|Enchantment|C|\n|Freedom of Movement|Abjuration|—|\n|Locate Creature|Divination|C|\n|Stoneskin|Transmutation|C, M|\n\nTable: Level 5 Ranger Spells\n\n|Spell|School|Special|\n|---|---|---|\n|Commune with Nature|Divination|R|\n|Greater Restoration|Abjuration|M|\n|Tree Stride|Conjuration|C|",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_spellcasting",
+      "name": "Spellcasting",
+      "desc": "You have learned to channel the magical essence of nature to cast spells. See \"Spells\" for the rules on spellcasting. The information below details how you use those rules with Ranger spells, which appear in the Ranger spell list later in the class's description.\n\n**Spell Slots.** The Ranger Features table shows how many spell slots you have to cast your level 1+ spells. You regain all expended slots when you finish a Long Rest.\n\n**Prepared Spells of Level 1+**. You prepare the list of level 1+ spells that are available for you to cast with this feature. To start, choose two level 1 Ranger spells. *Cure Wounds* and *Ensnaring Strike* are recommended.\n\nThe number of spells on your list increases as you gain Ranger levels, as shown in the Prepared Spells column of the Ranger Features table. Whenever that number increases, choose additional Ranger spells until the number of spells on your list matches the number in the Ranger Features table. The chosen spells must be of a level for which you have spell slots. For example, if you're a level 5 Ranger, your list of prepared spells can include six Ranger spells of level 1 or 2 in any combination.\n\nIf another Ranger feature gives you spells that you always have prepared, those spells don't count against the number of spells you can prepare with this feature, but those spells otherwise count as Ranger spells for you.\n\n**Changing Your Prepared Spells.** Whenever you finish a Long Rest, you can replace one spell on your list with another Ranger spell for which you have spell slots.\n\n**Spellcasting Ability.** Wisdom is your spellcasting ability for your Ranger spells.\n\n**Spellcasting Focus.** You can use a Druidic Focus as a Spellcasting Focus for your Ranger spells.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 1,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_tireless",
+      "name": "Tireless",
+      "desc": "Primal forces now help fuel you on your journeys, granting you the following benefits.\n\n**Temporary Hit Points.** As a Magic action, you can give yourself a number of Temporary Hit Points equal to 1d8 plus your Wisdom modifier (minimum of 1). You can use this action a number of times equal to your Wisdom modifier (minimum of once), and you regain all expended uses when you finish a Long Rest.\n\n**Decrease Exhaustion.** Whenever you finish a Short Rest, your Exhaustion level, if any, decreases by 1.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 10,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    },
+    {
+      "key": "srd-2024_ranger_weapon-mastery",
+      "name": "Weapon Mastery",
+      "desc": "Your training with weapons allows you to use the mastery properties of two kinds of weapons of your choice with which you have proficiency, such as Longbows and Shortswords.\n\nWhenever you finish a Long Rest, you can change the kinds of weapons you chose. For example, you could switch to using the mastery properties of Scimitars and Longswords.",
+      "feature_type": "CLASS_LEVEL_FEATURE",
+      "gained_at": [
+        {
+          "level": 1,
+          "detail": null
+        }
+      ],
+      "data_for_class_table": []
+    }
+  ],
+  "hit_points": {
+    "hit_dice": "D10",
+    "hit_dice_name": "1D10 per Ranger level",
+    "hit_points_at_1st_level": "10 + your Constitution modifier",
+    "hit_points_at_higher_levels": "1D10 (or 6) + your Constitution modifier per ranger level after 1st"
+  },
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "saving_throws": [
+    {
+      "name": "Dexterity"
+    },
+    {
+      "name": "Strength"
+    }
+  ],
+  "subclass_of": null,
+  "name": "Ranger",
+  "desc": "",
+  "hit_dice": "D10",
+  "caster_type": "HALF",
+  "primary_abilities": [],
+  "crossreferences": {
+    "to": []
+  }
+}

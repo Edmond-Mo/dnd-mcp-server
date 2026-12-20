@@ -1,0 +1,63 @@
+{
+  "key": "srd-2024_glaive",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Graze",
+        "type": "Mastery",
+        "desc": "If your attack roll with this weapon misses a creature, you can deal damage to that creature equal to the ability modifier you used to make the attack roll. This damage is the same type dealt by the weapon, and the damage can be increased only by increasing the ability modifier."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Heavy",
+        "type": null,
+        "desc": "You have Disadvantage on attack rolls with a Heavy weapon if it's a Melee weapon and your Strength score isn't at least 13 or if it's a Ranged weapon and your Dexterity score isn't at least 13."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Reach",
+        "type": null,
+        "desc": "A Reach weapon adds 5 feet to your reach when you attack with it, as well as when determining your reach for Opportunity Attacks with it."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Two-Handed",
+        "type": null,
+        "desc": "A Two-Handed weapon requires two hands when you attack with it."
+      },
+      "detail": null
+    }
+  ],
+  "damage_type": {
+    "name": "Slashing",
+    "key": "slashing"
+  },
+  "distance_unit": "feet",
+  "name": "Glaive",
+  "damage_dice": "1d10",
+  "range": 0,
+  "long_range": 0,
+  "is_simple": false,
+  "is_improvised": false
+}

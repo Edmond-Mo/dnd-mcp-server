@@ -1,0 +1,55 @@
+{
+  "key": "srd-2024_greataxe",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Cleave",
+        "type": "Mastery",
+        "desc": "If you hit a creature with a melee attack roll using this weapon, you can make a melee attack roll with the weapon against a second creature within 5 feet of the first that is also within your reach. On a hit, the second creature takes the weapon's damage, but don't add your ability modifier to that damage unless that modifier is negative. You can make this extra attack only once per turn."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Heavy",
+        "type": null,
+        "desc": "You have Disadvantage on attack rolls with a Heavy weapon if it's a Melee weapon and your Strength score isn't at least 13 or if it's a Ranged weapon and your Dexterity score isn't at least 13."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Two-Handed",
+        "type": null,
+        "desc": "A Two-Handed weapon requires two hands when you attack with it."
+      },
+      "detail": null
+    }
+  ],
+  "damage_type": {
+    "name": "Slashing",
+    "key": "slashing"
+  },
+  "distance_unit": "feet",
+  "name": "Greataxe",
+  "damage_dice": "1d12",
+  "range": 0,
+  "long_range": 0,
+  "is_simple": false,
+  "is_improvised": false
+}

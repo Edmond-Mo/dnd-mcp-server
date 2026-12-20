@@ -1,0 +1,30 @@
+node_modules/
+dist/
+data/
+*.log
+
+# Local agent/editor tooling state -- session checkpoints, worktrees, machine-specific
+# MCP configs with absolute paths. Not source, not portable across machines.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/dm
+.codex/
+.DS_Store
+*.mcpb
+
+# Local planning notes, dry-run write-ups and mockups -- kept out of the repo.
+docs/
+
+# Local research write-ups and code-graph index -- like docs/, kept on disk, out of the repo.
+reports/
+research_notes/
+.codegraph/
+
+# Never commit secrets, coverage output, editor state or atomicWrite leftovers.
+.env
+.env.*
+coverage/
+*.tmp-*
+.vscode/
+.idea/

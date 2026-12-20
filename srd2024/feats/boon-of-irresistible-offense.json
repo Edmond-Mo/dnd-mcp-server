@@ -1,0 +1,37 @@
+{
+  "key": "srd-2024_boon-of-irresistible-offense",
+  "has_prerequisite": true,
+  "benefits": [
+    {
+      "desc": "Increase one ability score of your choice by 1, to a maximum of 30."
+    },
+    {
+      "desc": "The Bludgeoning, Piercing, and Slashing damage you deal always ignores Resistance."
+    },
+    {
+      "desc": "When you roll a 20 on the d20 for an attack roll, you can deal extra damage to the target equal to the ability score increased by this feat. The extra damage's type is the same as the attack's type."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Boon of Irresistible Offense",
+  "desc": "You gain the following benefits.",
+  "prerequisite": "Level 19+",
+  "type": "Epic Boon",
+  "crossreferences": {
+    "to": []
+  }
+}

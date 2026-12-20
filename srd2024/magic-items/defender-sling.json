@@ -1,0 +1,73 @@
+{
+  "key": "srd-2024_defender-sling",
+  "name": "Defender (Sling)",
+  "desc": "You gain a +3 bonus to attack rolls and damage rolls made with this magic weapon.\n\nThe first time you attack with the weapon on each of your turns, you can transfer some or all of the weapon's bonus to your Armor Class. For example, you could reduce the bonus to your attack rolls and damage rolls to +1 and gain a +2 bonus to Armor Class. The adjusted bonuses remain in effect until the start of your next turn, although you must hold the weapon to gain a bonus to AC from it.",
+  "category": {
+    "name": "Weapon",
+    "key": "weapon"
+  },
+  "rarity": {
+    "name": "Legendary",
+    "key": "legendary",
+    "rank": 5
+  },
+  "weapon": {
+    "name": "Sling",
+    "key": "srd-2024_sling",
+    "damage_type": {
+      "name": "Bludgeoning",
+      "key": "bludgeoning"
+    },
+    "damage_dice": "1d4",
+    "properties": [
+      {
+        "property": {
+          "name": "Ammunition",
+          "type": null,
+          "desc": "You can use a weapon that has the Ammunition property to make a ranged attack only if you have ammunition to fire from it. The type of ammunition required is specified with the weapon's range. Each attack expends one piece of ammunition. Drawing the ammunition is part of the attack (you need a free hand to load a one-handed weapon). After a fight, you can spend 1 minute to recover half the ammunition (round down) you used in the fight; the rest is lost."
+        },
+        "detail": "Range 30/120; Bullet"
+      },
+      {
+        "property": {
+          "name": "Slow",
+          "type": "Mastery",
+          "desc": "If you hit a creature with this weapon and deal damage to it, you can reduce its Speed by 10 feet until the start of your next turn. If the creature is hit more than once by weapons that have this property, the Speed reduction doesn't exceed 10 feet."
+        },
+        "detail": null
+      }
+    ],
+    "is_simple": true,
+    "is_martial": false,
+    "is_improvised": false,
+    "distance_unit": "feet"
+  },
+  "armor": null,
+  "size": {
+    "name": "Tiny",
+    "key": "tiny"
+  },
+  "weight": "0.000",
+  "weight_unit": "lb",
+  "cost": "0.00",
+  "requires_attunement": true,
+  "attunement_detail": null,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "crossreferences": {
+    "to": []
+  }
+}

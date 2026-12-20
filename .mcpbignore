@@ -1,0 +1,22 @@
+# Only dist/, the data files the server reads, and production node_modules go into the bundle.
+src/
+scripts/
+docs/
+data/
+reports/
+research_notes/
+.agents/
+.codegraph/
+.claude/
+.claude-plugin/
+.mcp.json
+*.test.*
+node_modules/typescript/
+node_modules/tsx/
+node_modules/esbuild/
+node_modules/@esbuild/
+node_modules/@types/
+.codex/
+AGENTS.md
+ROADMAP.md
+*.mcpb

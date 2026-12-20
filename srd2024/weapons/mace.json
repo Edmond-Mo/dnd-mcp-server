@@ -1,0 +1,39 @@
+{
+  "key": "srd-2024_mace",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Sap",
+        "type": "Mastery",
+        "desc": "If you hit a creature with this weapon, that creature has Disadvantage on its next attack roll before the start of your next turn."
+      },
+      "detail": null
+    }
+  ],
+  "damage_type": {
+    "name": "Bludgeoning",
+    "key": "bludgeoning"
+  },
+  "distance_unit": "feet",
+  "name": "Mace",
+  "damage_dice": "1d6",
+  "range": 0,
+  "long_range": 0,
+  "is_simple": true,
+  "is_improvised": false
+}

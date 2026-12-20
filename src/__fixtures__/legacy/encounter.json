@@ -1,0 +1,45 @@
+{
+  "combatants": [
+    {
+      "name": "Mira",
+      "hp": 11,
+      "maxHp": 11,
+      "ac": 14,
+      "initiative": 17,
+      "isPersistedCharacter": true,
+      "xp": 0,
+      "team": "party",
+      "conditions": [
+        {
+          "name": "Poisoned",
+          "roundsRemaining": 3
+        }
+      ],
+      "sizeCategory": "Medium",
+      "isDead": false,
+      "tempHp": 1
+    },
+    {
+      "name": "Goblin 1",
+      "hp": 7,
+      "maxHp": 7,
+      "ac": 15,
+      "initiative": 13,
+      "isPersistedCharacter": false,
+      "xp": 50,
+      "monsterName": "Goblin",
+      "team": "enemies",
+      "sizeCategory": "Small",
+      "conditions": [
+        {
+          "name": "Prone",
+          "roundsRemaining": 1
+        }
+      ],
+      "zone": "melee"
+    }
+  ],
+  "turnIndex": 0,
+  "round": 1,
+  "version": 2
+}

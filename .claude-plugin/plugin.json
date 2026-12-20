@@ -1,0 +1,17 @@
+{
+  "name": "dnd-mcp",
+  "version": "0.1.0",
+  "description": "Claude as your D&D 5e Dungeon Master: the dnd_mcp server plus the /dm persona skill.",
+  "mcpServers": {
+    "dnd_mcp": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/node_modules/tsx/dist/cli.mjs",
+        "${CLAUDE_PLUGIN_ROOT}/src/index.ts"
+      ],
+      "env": {
+        "DND_MCP_DATA_DIR": "${CLAUDE_PLUGIN_DATA}"
+      }
+    }
+  }
+}

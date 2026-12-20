@@ -1,0 +1,40 @@
+{
+  "manifest_version": "0.3",
+  "name": "dnd-mcp",
+  "display_name": "D&D Dungeon Master",
+  "version": "0.2.0",
+  "description": "Run a D&D 5e campaign with Claude as Dungeon Master: real dice, character sheets, initiative, and campaign memory.",
+  "long_description": "The server owns the mechanics (dice, character sheets, initiative, HP, conditions, XP, SRD rules lookups) and remembers the campaign between sessions. Claude narrates. Pick the `dm` prompt to start a session.",
+  "author": {
+    "name": "dnd-mcp"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/dist/index.js"
+      ],
+      "env": {
+        "DND_MCP_DATA_DIR": "${user_config.data_dir}"
+      }
+    }
+  },
+  "user_config": {
+    "data_dir": {
+      "type": "directory",
+      "title": "Game data folder",
+      "description": "Where characters and campaigns are saved. Back up this folder to back up your games.",
+      "required": true
+    }
+  },
+  "prompts_generated": true,
+  "tools_generated": true,
+  "compatibility": {
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  },
+  "license": "MIT"
+}

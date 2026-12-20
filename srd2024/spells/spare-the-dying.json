@@ -1,0 +1,94 @@
+{
+  "key": "srd-2024_spare-the-dying",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [
+    {
+      "type": "player_level_5",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": "30 feet",
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "player_level_11",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": "60 feet",
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    },
+    {
+      "type": "player_level_17",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": "120 feet",
+      "concentration": null,
+      "shape_size": null,
+      "desc": null
+    }
+  ],
+  "school": {
+    "name": "Necromancy",
+    "key": "necromancy"
+  },
+  "classes": [
+    {
+      "name": "Cleric",
+      "key": "srd-2024_cleric"
+    },
+    {
+      "name": "Druid",
+      "key": "srd-2024_druid"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Spare the Dying",
+  "desc": "Choose a creature within range that has 0 Hit Points and isn't dead. The creature becomes Stable.",
+  "level": 0,
+  "higher_level": "The range doubles when you reach levels 5 (30 feet), 11 (60 feet), and 17 (120 feet).",
+  "target_type": "creature",
+  "range_text": "15 feet",
+  "range": 15,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": false,
+  "material_specified": "",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [],
+  "duration": "instantaneous",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": false,
+  "crossreferences": {
+    "to": []
+  }
+}

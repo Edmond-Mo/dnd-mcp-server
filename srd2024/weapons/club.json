@@ -1,0 +1,47 @@
+{
+  "key": "srd-2024_club",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Light",
+        "type": null,
+        "desc": "When you take the Attack action on your turn and attack with a Light weapon, you can make one extra attack as a Bonus Action later on the same turn. That extra attack must be made with a different Light weapon, and you don't add your ability modifier to the extra attack's damage unless that modifier is negative."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Slow",
+        "type": "Mastery",
+        "desc": "If you hit a creature with this weapon and deal damage to it, you can reduce its Speed by 10 feet until the start of your next turn. If the creature is hit more than once by weapons that have this property, the Speed reduction doesn't exceed 10 feet."
+      },
+      "detail": null
+    }
+  ],
+  "damage_type": {
+    "name": "Bludgeoning",
+    "key": "bludgeoning"
+  },
+  "distance_unit": "feet",
+  "name": "Club",
+  "damage_dice": "1d4",
+  "range": 0,
+  "long_range": 0,
+  "is_simple": true,
+  "is_improvised": false
+}

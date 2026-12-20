@@ -1,0 +1,1343 @@
+/**
+ * Encounter orchestration that sits between the MCP handlers (index.ts) and the storage-agnostic
+ * Encounter class: resolving raw start_encounter input into Combatants (persisted character,
+ * SRD monster, or ad-hoc), the "one active encounter" guard, the delete-character guard, and the
+ * XP award at end_encounter. Lives here, not in index.ts, so it can be tested without an MCP
+ * client. No MCP/transport imports.
+ */
+
+import fs from "fs"
+import path from "path"
+import { atomicWriteFileSync, readJson } from "./atomicWrite.js"
+import type { Campaign } from "./campaign.js"
+import { campaignEncounterFile, getActiveName, logRuling } from "./campaignStore.js"
+import {
+  abilityModifier,
+  exhaustionPenalty,
+  saveConditionEffects,
+  resolveAttack,
+  tickConditionsList,
+  type Ability,
+  type AttackResult,
+  type Character,
+  type InventoryItem,
+  freeCastResource,
+} from "./character.js"
+import { addItemFromCatalog } from "./characterBuilder.js"
+import { exists, loadOrThrow, save, slugify } from "./characterStore.js"
+import { DEFAULT_CHAOS, makeImmune, parseDamageNotation, rollCheck, rollD20, rollDamage, rollNotation, type CheckResult, type DamageRollResult } from "./dice.js"
+import { Encounter, suggestEncounterDifficulty, type Combatant, type EncounterDifficulty, type EncounterSnapshot, type TurnState } from "./encounter.js"
+import { fuzzyMatch } from "./fuzzyMatch.js"
+import { dataDir } from "./paths.js"
+import { generateHoard, inventoryName, lootCreature, lootTables, type CreatureLoot, type Hoard, type HoardSize, type LootItem } from "./loot.js"
+import { prepareSpell, slotResourceName, spellSlotsFor, syncSpellSlots } from "./spellcasting.js"
+import { MAX_COMBATANT_XP, exactName, findCondition, findMonsterExact, monsterStatBlock, srdSlugify, type MonsterAction, type MonsterStatBlock } from "./srd.js"
+import { attackLine, checkLine, conditionsText, damageText, hpText } from "./summary.js"
+import { MASTERY_EFFECTS, findClass2024, findSpecies2024, parseSizeCategory, weaponProfile, type WeaponProfile } from "./srd2024.js"
+
+/** One raw combatant as passed to start_encounter, before it's resolved to a persisted character, SRD monster, or ad-hoc entry. */
+export interface CombatantInput {
+  name: string
+  modifier: number
+  hp?: number
+  maxHp?: number
+  ac?: number
+  xp?: number
+  monster?: string
+  team?: string
+}
+
+/**
+ * Best-effort size category for a persisted-character combatant, sourced from their species' SIZE
+ * trait -- a visual nicety, not a hard requirement, so any failure (no race set, an unmatched
+ * species name, a missing SIZE trait, or a dual-choice species parseSizeCategory can't resolve)
+ * falls back to undefined instead of aborting start_encounter for every combatant.
+ */
+export function resolvePersistedCharacterSizeCategory(race: string | undefined): string | undefined {
+  if (!race) return undefined
+  try {
+    const species = exactName(findSpecies2024(race) as { name: string; traits: Array<{ name: string; desc: string }> }, race, "Species")
+    const sizeTrait = species.traits.find(t => t.name === "Size")
+    return sizeTrait ? parseSizeCategory(sizeTrait.desc) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** A saved character's initiative modifier: 2024 Alert (a feat, or a trait named "Alert"/"Feat: Alert") adds Proficiency Bonus; Exhaustion is -2 per level on every d20 test. */
+export function initiativeModifier(char: Character): number {
+  const alert = [...char.feats, char.backgroundFeat].includes("Alert") || char.traits.some(t => /^(feat:\s*)?alert$/i.test(t.name.trim()))
+  return (
+    char.abilityModifier("dex") +
+    (alert ? char.proficiencyBonus : 0) -
+    char.exhaustionPenalty()
+  )
+}
+
+// A name with no usable slug ("???", an emoji) can't be a saved character, so it's ad-hoc.
+function isSavedName(name: string): boolean {
+  try {
+    return exists(name)
+  } catch {
+    return false
+  }
+}
+
+/** Caller-supplied stats for an ad-hoc combatant stay inside what any SRD creature could have. */
+function assertAdHocStats(c: CombatantInput): void {
+  const check = (field: string, value: number | undefined, min: number, max: number) => {
+    if (value !== undefined && (!Number.isInteger(value) || value < min || value > max)) {
+      throw new Error(`Ad-hoc combatant "${c.name}": ${field} must be a whole number from ${min} to ${max}, got ${value}.`)
+    }
+  }
+  check("maxHp", c.maxHp, 1, 1000)
+  check("hp", c.hp, 0, c.maxHp ?? 1000)
+  check("ac", c.ac, 1, 30)
+  check("modifier", c.modifier, -5, 15)
+}
+
+/** Resolves one raw input to a Combatant: a persisted character's real stats win, then an SRD monster's, else the caller-supplied ad-hoc values. */
+export function resolveCombatant(c: CombatantInput): Combatant {
+  if (c.xp !== undefined && (!Number.isInteger(c.xp) || c.xp < 0 || c.xp > MAX_COMBATANT_XP)) {
+    throw new Error(`Combatant "${c.name}": xp must be a whole number from 0 to ${MAX_COMBATANT_XP}, got ${c.xp}.`)
+  }
+  if (isSavedName(c.name)) {
+    if (c.monster) throw new Error(`"${c.name}" is a saved character, so it can't also be a "${c.monster}" monster: give the monster combatant a different name (e.g. "${c.name} 1").`)
+    const char = loadOrThrow(c.name)
+    return {
+      name: char.name,
+      hp: char.hp,
+      maxHp: char.maxHP,
+      ac: char.effectiveAC(),
+      initiative: rollD20({ modifier: initiativeModifier(char) }).total,
+      isPersistedCharacter: true,
+      xp: c.xp ?? 0,
+      team: c.team,
+      conditions: char.conditions,
+      sizeCategory: resolvePersistedCharacterSizeCategory(char.race),
+      isDead: char.isDead(),
+      ...(char.tempHP ? { tempHp: char.tempHP } : {}),
+    }
+  }
+  if (c.monster) {
+    const monster = findMonsterExact(c.monster) as {
+      name: string
+      hit_points: number
+      armor_class: Array<{ value: number }>
+      xp: number
+      dexterity: number
+      size: string
+    }
+    return {
+      name: c.name,
+      hp: monster.hit_points,
+      maxHp: monster.hit_points,
+      ac: monster.armor_class[0].value,
+      initiative: rollD20({ modifier: abilityModifier(monster.dexterity) }).total,
+      isPersistedCharacter: false,
+      xp: monster.xp,
+      monsterName: monster.name,
+      team: c.team,
+      sizeCategory: monster.size,
+    }
+  }
+  if (c.hp === undefined || c.maxHp === undefined || c.ac === undefined) {
+    throw new Error(`Ad-hoc combatant "${c.name}" must have hp, maxHp, and ac defined (or a monster name).`)
+  }
+  assertAdHocStats(c)
+  return {
+    name: c.name,
+    hp: c.hp,
+    maxHp: c.maxHp,
+    ac: c.ac,
+    initiative: rollD20({ modifier: c.modifier }).total,
+    isPersistedCharacter: false,
+    xp: c.xp ?? 0,
+    team: c.team,
+  }
+}
+
+/** Builds a new Encounter from raw inputs. Refuses to replace one that's still running -- that would silently drop its XP and campaign log entry. */
+export function startEncounter(current: Encounter | null, inputs: CombatantInput[]): Encounter {
+  if (current) {
+    throw new Error("An encounter is already active. Call end_encounter (awards XP) or discard_encounter first.")
+  }
+  const combatants = inputs.map(resolveCombatant)
+  // "Grog" and "grog" resolve to one saved file; two combatants on it would fight over one sheet.
+  const seen = new Set<string>()
+  for (const c of combatants.filter(c => c.isPersistedCharacter)) {
+    if (seen.has(slugify(c.name))) throw new Error(`"${c.name}" is listed twice (names that differ only in case or punctuation are the same saved character).`)
+    seen.add(slugify(c.name))
+  }
+  return new Encounter(combatants)
+}
+
+/** Throws if `name` is a persisted-character combatant in the active encounter -- deleting them would make next_turn/end_encounter fail on every later call. */
+export function assertNotInEncounter(encounter: Encounter | null, name: string, root = dataDir): void {
+  // Compare slugs, not raw names: deleteCharacter resolves the file by slug, so "bob_smith" deletes "Bob Smith".
+  const slug = slugify(name)
+  // Every saved fight, not just this process's: another campaign or session sharing data/ may have them in one.
+  const encountersDir = path.join(root, "encounters")
+  const files = [
+    path.join(root, "active-encounter.json"),
+    ...(fs.existsSync(encountersDir) ? fs.readdirSync(encountersDir).filter(f => f.endsWith(".json")).map(f => path.join(encountersDir, f)) : []),
+  ]
+  for (const fight of [encounter, ...files.map(f => loadEncounterSnapshot(f))]) {
+    const combatant = fight?.combatants.find(c => c.isPersistedCharacter && slugify(c.name) === slug)
+    if (combatant) {
+      throw new Error(`"${combatant.name}" is in the active encounter. Call end_encounter or discard_encounter before deleting them.`)
+    }
+  }
+}
+
+/** Throws if a combatant in the active encounter is the monster `name`: attacks and loot re-resolve it by name, so removing or replacing it mid-fight would silently swap its stat block. */
+export function assertMonsterNotInEncounter(encounter: Encounter | null, name: string): void {
+  const combatant = encounter?.combatants.find(c => c.monsterName && srdSlugify(c.monsterName) === srdSlugify(name))
+  if (combatant) {
+    throw new Error(`"${combatant.name}" in the active encounter is a ${combatant.monsterName}. Call end_encounter or discard_encounter before changing it.`)
+  }
+}
+
+/**
+ * Which combatants are the party: saved characters on the campaign's partyMembers roster, so a saved
+ * villain on the other side neither earns a share nor makes its own team's deaths pay nothing. With
+ * no roster (or none of the fight's saved characters on it), every saved character counts.
+ */
+export function partyCombatantFilter(encounter: Encounter, partyMembers: string[] = []): (c: Combatant) => boolean {
+  const roster = new Set(partyMembers.map(slugify))
+  const onRoster = (c: Combatant) => c.isPersistedCharacter && roster.has(slugify(c.name))
+  return encounter.combatants.some(onRoster) ? onRoster : c => c.isPersistedCharacter
+}
+
+/**
+ * Splits the encounter's earned XP evenly (rounded down) among surviving (not dead) party members (see
+ * partyCombatantFilter) and saves each. Loads every survivor before saving any: a failed load must not
+ * leave half the party paid, since a retry would pay them twice. `beforeSave` runs between the loads and
+ * the saves -- end_encounter clears the fight there, so a save failing part-way can't be retried into a
+ * second payout. `load`/`persist` default to the real character store; tests inject fakes.
+ */
+export function awardEncounterXP(
+  encounter: Encounter,
+  load: (name: string) => Character = loadOrThrow,
+  persist: (character: Character) => void = save,
+  options: { partyMembers?: string[]; beforeSave?: () => void } = {},
+): { total: number; xpEach: number; survivors: string[]; down: string[]; readyToLevel: string[] } {
+  const isParty = partyCombatantFilter(encounter, options.partyMembers)
+  const total = encounter.totalXPEarned(isParty)
+  // A hero at 0 hp who isn't dead (dying or stable) is listed as down, not a survivor, but still earns a share.
+  const living = encounter.combatants.filter(c => isParty(c) && !c.isDead)
+  const paid = living.map(c => load(c.name))
+  const xpEach = paid.length > 0 ? Math.floor(total / paid.length) : 0
+  options.beforeSave?.()
+  for (const character of paid) {
+    character.xp += xpEach
+    persist(character)
+  }
+  return {
+    total,
+    xpEach,
+    survivors: living.filter(c => c.hp > 0).map(c => c.name),
+    down: living.filter(c => c.hp <= 0).map(c => c.name),
+    readyToLevel: paid.filter(c => c.canLevelUp()).map(c => c.name),
+  }
+}
+
+/** True when the party (see partyCombatantFilter) fought and every member ended at 0 HP or dead. */
+export function isPartyDefeated(encounter: Encounter, isParty: (c: Combatant) => boolean = partyCombatantFilter(encounter)): boolean {
+  const party = encounter.combatants.filter(isParty)
+  return party.length > 0 && party.every(c => c.hp <= 0 || c.isDead)
+}
+
+/** end_encounter's guidance when the party fell: the foes' choice is the story, not a game over. */
+export const PARTY_DEFEATED_GUIDANCE =
+  "The whole party is down. Don't end the story: ask the oracle what the foes do with them (capture them, rob them, " +
+  "leave them for dead), then play the result, from waking in chains to a stranger's rescue. " +
+  "Unless the foes finish them, each downed character is stable: heal 1 when they wake (it's hours later)."
+
+/** end_encounter's spoils: the hoard rolled, or why there's none. */
+export interface FightSpoils {
+  difficulty?: EncounterDifficulty
+  size: HoardSize | null
+  hoard?: Hoard
+  reason?: string
+}
+
+/**
+ * The fight's treasure: its difficulty (the party's saved characters' levels against the defeated foes' XP, foes as
+ * totalXPEarned counts them) picks a size from lootTables().spoilsByDifficulty, rolled at the party's rounded average level,
+ * its magic items leaning toward what those characters can use.
+ */
+export function rollFightSpoils(encounter: Encounter, partyMembers?: string[], load: (name: string) => Character = loadOrThrow, recentValuables: string[] = []): FightSpoils {
+  const isParty = partyCombatantFilter(encounter, partyMembers)
+  const isEnemy = encounter.enemyFilter(isParty)
+  const fighters = encounter.combatants.filter(isParty).map(c => load(c.name))
+  const levels = fighters.map(c => c.level ?? 1)
+  const foeXPs = encounter.combatants.filter(c => c.hp <= 0 && isEnemy(c)).map(c => c.xp)
+  if (levels.length === 0) return { size: null, reason: "no saved party character fought" }
+  if (foeXPs.length === 0) return { size: null, reason: "no foe was defeated" }
+  const { difficulty } = suggestEncounterDifficulty(levels, foeXPs)
+  const size = lootTables().spoilsByDifficulty[difficulty]
+  if (!size) return { difficulty, size, reason: `a ${difficulty} fight leaves no treasure` }
+  const partyLevel = Math.round(levels.reduce((sum, l) => sum + l, 0) / levels.length)
+  return { difficulty, size, hoard: generateHoard(partyLevel, { size, party: fighters, recent: recentValuables }) }
+}
+
+/**
+ * end_encounter's payouts, ordered so no failure pays twice or loses the roll: spoilsTo is checked and the spoils rolled
+ * while the fight is whole, then XP is paid (options.beforeSave clears the fight), then the hoard goes onto a fresh load
+ * of spoilsTo, so it keeps the XP just saved.
+ */
+export function endEncounterRewards(
+  encounter: Encounter,
+  options: { partyMembers?: string[]; beforeSave?: () => void; spoils?: boolean; spoilsTo?: string; recentValuables?: string[] } = {},
+): ReturnType<typeof awardEncounterXP> & { partyDefeated: boolean; spoils?: FightSpoils } {
+  if (options.spoilsTo && !options.spoils) throw new Error("spoilsTo needs spoils: true.")
+  if (options.spoilsTo) loadOrThrow(options.spoilsTo)
+  const partyDefeated = isPartyDefeated(encounter, partyCombatantFilter(encounter, options.partyMembers))
+  const spoils = options.spoils ? rollFightSpoils(encounter, options.partyMembers, loadOrThrow, options.recentValuables) : undefined
+  const xp = awardEncounterXP(encounter, undefined, undefined, options)
+  if (spoils?.hoard && options.spoilsTo) depositHoard(spoils.hoard, loadOrThrow(options.spoilsTo), null)
+  return { ...xp, partyDefeated, ...(spoils ? { spoils } : {}) }
+}
+
+/** The persisted-character combatant matching this character's name in the given encounter, or undefined if there isn't one. */
+export function findPersistedCombatant(encounter: Encounter, character: Character): Combatant | undefined {
+  const combatant = encounter.combatants.find(c => c.name === character.name)
+  return combatant?.isPersistedCharacter ? combatant : undefined
+}
+
+/**
+ * Copies a persisted character's live state (hp, max hp, effective AC, conditions) onto its
+ * combatant in the active encounter, after any character_* tool saved it -- so a mid-fight heal,
+ * level-up, or equipped shield shows up in the fight. Silently no-ops with no encounter, or when the
+ * character isn't in it -- the common case, since most character_* calls happen outside combat.
+ */
+export function syncEncounterCombatant(encounter: Encounter | null, character: Character): void {
+  const combatant = encounter && findPersistedCombatant(encounter, character)
+  if (!encounter || !combatant) return
+  combatant.maxHp = character.maxHP
+  combatant.ac = character.effectiveAC()
+  combatant.isDead = character.isDead()
+  combatant.tempHp = character.tempHP || undefined
+  encounter.setHp(character.name, character.hp)
+  encounter.setConditions(character.name, character.conditions)
+}
+
+
+/**
+ * apply_damage. For a persisted character, Character.takeDamage() is the source of truth
+ * (it absorbs tempHP first): the character is saved, then the combatant is synced to it. A monster's
+ * unconditional stat-block defenses against `damageType` scale the amount (see defenseAgainst).
+ */
+export function applyEncounterDamage(
+  encounter: Encounter,
+  name: string,
+  amount: number,
+  options?: { critical?: boolean; damageType?: string },
+): Combatant & { concentrationCheck?: string } {
+  const target = encounter.combatantNamed(name)
+  if (!target.isPersistedCharacter) {
+    const own = options?.damageType ? defenseAgainst(target, options.damageType) : NO_DEFENSE
+    const scaled = own.immune ? 0 : rollDamage(String(amount), false, own.vulnerable, own.resistant).total
+    return encounter.applyDamage(name, scaled)
+  }
+  const character = loadOrThrow(name)
+  character.takeDamage(amount, options)
+  save(character)
+  syncEncounterCombatant(encounter, character)
+  const combatant = encounter.combatantNamed(name)
+  return character.concentrationCheck ? { ...combatant, concentrationCheck: character.concentrationCheck } : combatant
+}
+
+/** The concentration save a hit forced, as a suffix for a reply line. */
+export function concentrationText(target: { concentrationCheck?: string }): string {
+  return target.concentrationCheck ? ` (${target.concentrationCheck})` : ""
+}
+
+/**
+ * heal. Same order as applyEncounterDamage: heal and save the character first (which
+ * throws for a dead one), then sync the combatant -- so a refused heal changes nothing.
+ */
+export function healInEncounter(encounter: Encounter, name: string, amount: number): Combatant {
+  if (!encounter.combatantNamed(name).isPersistedCharacter) {
+    return encounter.heal(name, amount)
+  }
+  const character = loadOrThrow(name)
+  character.heal(amount)
+  save(character)
+  syncEncounterCombatant(encounter, character)
+  return encounter.combatantNamed(name)
+}
+
+/** next_turn: ticks the timed conditions of the combatant whose turn is ending (saving a persisted character), then advances. */
+export function endTurn(encounter: Encounter): string[] {
+  const ending = encounter.getCurrentTurn()
+  if (ending.isPersistedCharacter) {
+    const character = loadOrThrow(ending.name)
+    character.tickConditions()
+    save(character)
+    // tickConditions also expires rounds-based temp HP, so sync it all, not just the conditions.
+    syncEncounterCombatant(encounter, character)
+  } else if (ending.conditions) {
+    encounter.setConditions(ending.name, tickConditionsList(ending.conditions))
+  }
+  return rollRecharges(encounter, encounter.nextTurn())
+}
+
+/** end_encounter: sets a baseline lastSeen on every campaign NPC that fell in the fight (matched by combatant name). Returns their names. */
+export function markDefeatedNPCs(
+  encounter: Encounter,
+  campaign: Campaign,
+  isParty: (c: Combatant) => boolean = partyCombatantFilter(encounter, campaign.partyMembers),
+): string[] {
+  const isEnemy = encounter.enemyFilter(isParty)
+  const defeated = encounter.combatants
+    .filter(c => isEnemy(c) && c.hp <= 0 && campaign.npcs.some(npc => npc.name === c.name))
+    .map(c => c.name)
+  for (const name of defeated) {
+    campaign.updateNPC(name, { lastSeen: "Defeated in the party's last encounter." })
+  }
+  return defeated
+}
+
+/**
+ * end_encounter's baseline campaign log line. A tracked NPC is named by its own name rather than
+ * its monsterName (e.g. "Grung the Butcher", not "Bandit Captain").
+ */
+export function endEncounterLogText(
+  encounter: Encounter,
+  total: number,
+  defeatedNPCs: string[] = [],
+  isParty: (c: Combatant) => boolean = partyCombatantFilter(encounter),
+): string {
+  const names = (list: Combatant[]) => (list.length > 0 ? list.map(c => c.name).join(", ") : "none")
+  const party = encounter.combatants.filter(isParty)
+  const isEnemy = encounter.enemyFilter(isParty)
+  const enemyName = (c: Combatant) => (defeatedNPCs.includes(c.name) ? c.name : c.monsterName ?? c.name)
+  const defeatedEnemies = encounter.combatants.filter(c => isEnemy(c) && c.hp <= 0).map(enemyName)
+  const counts = new Map<string, number>()
+  for (const c of encounter.combatants) if (isEnemy(c) && c.hp > 0) counts.set(enemyName(c), (counts.get(enemyName(c)) ?? 0) + 1)
+  const standing = [...counts].map(([name, n]) => (n > 1 ? `${n} ${name}${/(s|x|ch|sh)$/.test(name) ? "es" : "s"}` : name))
+  const down = party.filter(c => !c.isDead && c.hp <= 0)
+  const fallen = party.filter(c => c.isDead)
+  const outcome = isPartyDefeated(encounter, isParty)
+    ? `The party fell to ${standing.length > 0 ? standing.join(", ") : "their foes"}. ` +
+      (down.length > 0 ? `Down: ${names(down)}. ` : "") +
+      (fallen.length > 0 ? `Fallen: ${names(fallen)}. ` : "")
+    : `Survivors: ${names(party.filter(c => !c.isDead && c.hp > 0))}. ` +
+      (down.length > 0 ? `Down: ${names(down)}. ` : "") +
+      `Fallen: ${names(fallen)}. `
+  return (
+    `Encounter ended: ${total} XP earned. ` +
+    outcome +
+    `Defeated: ${defeatedEnemies.length > 0 ? defeatedEnemies.join(", ") : "none"}.`
+  )
+}
+
+export interface EncounterAttackInput {
+  attacker: string
+  target: string
+  /** Persisted-character attacker: the attack's ability and damage dice, as character_attack takes them. */
+  ability?: Ability
+  damageNotation?: string
+  proficient?: boolean
+  /** Persisted-character attacker: a weapon by exact name (SRD or homebrew) instead of ability + damageNotation; see weaponAttack. */
+  weapon?: string
+  /** Monster attacker: the SRD action to use (fuzzy-matched against its stat block). */
+  action?: string
+  /** A spell already read for its caster (spellcasting.ts's prepareSpell): resolved like a monster action. */
+  spellAction?: MonsterAction
+  advantage?: boolean
+  disadvantage?: boolean
+  vulnerable?: boolean
+  resistant?: boolean
+  immune?: boolean
+  /** Given, it wins; omitted, a target in the "melee" zone is within 5 ft and any other target isn't. */
+  withinFiveFeet?: boolean
+  /** The target's cover: +2 (half) or +5 (three-quarters) to its AC and Dex saves. Total cover can't be targeted at all. */
+  cover?: "half" | "three-quarters"
+}
+
+const COVER_BONUS = { half: 2, "three-quarters": 5 } as const
+
+export interface EncounterAttackOutcome {
+  line: string
+  attack?: AttackResult
+  save?: CheckResult & { ability: string; onSave: string }
+  /** A monster action's full text: effects beyond its damage dice (a poison save, knocking prone, a grapple) are in here for the DM to resolve. */
+  actionText?: string
+  /** A weapon's creature-type extras left unrolled because the target's type is unknown; see WeaponAttackResult. */
+  skippedExtras?: string[]
+  /** Stat-block defenses that mention the damage type but hinge on something untracked (e.g. "from nonmagical weapons"): not applied. */
+  conditionalDefenses?: string[]
+  /** The attacker's mastered weapon property and what to apply; see WeaponAttackResult. */
+  mastery?: string
+  damageTotal: number
+  target: Combatant
+  combatOver: boolean
+  version: number
+}
+
+/** A target combatant's creature type ("dragon", "humanoid (any race)") from its stat block; undefined for saved characters and ad-hoc combatants. */
+export function targetCreatureType(encounter: Encounter, targetName: string): string | undefined {
+  return statBlockFor(encounter.combatantNamed(targetName))?.type
+}
+
+export interface Defense {
+  resistant: boolean
+  vulnerable: boolean
+  immune: boolean
+  /** A stat-block entry naming the type that hinges on something untracked, e.g. "... from nonmagical weapons". */
+  conditional?: string
+}
+
+const NO_DEFENSE: Defense = { resistant: false, vulnerable: false, immune: false }
+
+/**
+ * How a combatant's own defenses meet one damage type. A saved character resists through its items
+ * and traits (`savedResistances`); a monster through its stat block, but only an entry that is
+ * exactly that type -- a conditional one ("bludgeoning, piercing, and slashing from nonmagical
+ * weapons") is reported, not applied, since nothing here tracks a weapon's magic or silvering.
+ */
+export function defenseAgainst(target: Combatant, damageType: string, savedResistances: string[] = []): Defense {
+  const type = damageType.trim().toLowerCase()
+  if (!type) return NO_DEFENSE
+  if (target.isPersistedCharacter) return { ...NO_DEFENSE, resistant: savedResistances.includes(type) }
+  const block = statBlockFor(target)
+  if (!block) return NO_DEFENSE
+  const exact = (entries: string[]) => entries.some(e => e.trim().toLowerCase() === type)
+  const conditional = [...block.immunities, ...block.resistances, ...block.vulnerabilities].find(
+    e => e.trim().toLowerCase() !== type && e.toLowerCase().includes(type),
+  )
+  return {
+    resistant: exact(block.resistances),
+    vulnerable: exact(block.vulnerabilities),
+    immune: exact(block.immunities),
+    ...(conditional ? { conditional } : {}),
+  }
+}
+
+/** An explicit flag (the DM's override) wins over the derived defense; an omitted one leaves it. */
+function withOverrides(own: Defense, flags: { resistant?: boolean; vulnerable?: boolean; immune?: boolean }) {
+  return {
+    resistant: flags.resistant ?? own.resistant,
+    vulnerable: flags.vulnerable ?? own.vulnerable,
+    immune: flags.immune ?? own.immune,
+  }
+}
+
+function statBlockFor(combatant: Combatant): MonsterStatBlock | undefined {
+  // Exact: a combatant's monsterName is the resolved name, so a homebrew monster removed since then fails loudly instead of fuzzy-matching a different creature.
+  return combatant.monsterName ? monsterStatBlock(findMonsterExact(combatant.monsterName)) : undefined
+}
+
+function monsterAction(block: MonsterStatBlock, name: string): MonsterAction {
+  const names = block.actions.map(a => a.name)
+  const match = names.find(n => n.toLowerCase() === name.trim().toLowerCase()) ?? fuzzyMatch(name, names)
+  if (!match) throw new Error(`${block.name} has no action "${name}". Actions: ${names.join(", ")}.`)
+  return block.actions.find(a => a.name === match)!
+}
+
+const ABILITY_KEYS: Record<string, Ability> = { str: "str", dex: "dex", con: "con", int: "int", wis: "wis", cha: "cha" }
+
+/**
+ * Resolves one attack (or one target's save against a monster action) entirely inside the
+ * encounter: the target's AC and conditions come from its combatant, a monster's to-hit, damage
+ * and save DC come from its SRD stat block, "within 5 ft" comes from the target's zone, and any
+ * damage goes through applyEncounterDamage -- so a persisted target's sheet is updated too. An
+ * effect that hits several creatures is resolved once per target.
+ */
+export interface WeaponAttackResult {
+  attack: AttackResult
+  ability: Ability
+  weapon: string
+  /** The weapon's extra parts rolled on a hit, each with its damage type (none on a miss). */
+  extras: Array<DamageRollResult & { type: string }>
+  /** Extras limited to a creature type ("3d6 vs dragon") left unrolled because the target's type is unknown: the DM applies them by hand. */
+  skippedExtras?: string[]
+  damageTotal: number
+  line: string
+  /** The weapon's mastery, when the character has mastered it: what to apply (Graze is already in damageTotal). */
+  mastery?: string
+}
+
+/** A weapon's extra parts that roll against a target of `targetType`; a `vs` part needs that type, and is skipped (listed) when the type is unknown. */
+export function extrasFor(parts: WeaponProfile["damage"], targetType: string | undefined) {
+  const type = targetType?.toLowerCase()
+  return {
+    rolled: parts.filter(d => !d.vs || (type?.includes(d.vs) ?? false)),
+    skipped: type === undefined ? parts.filter(d => d.vs).map(d => `${d.dice} vs ${d.vs}`) : [],
+  }
+}
+
+/** Folds a modifier into damage notation's own ("1d8+1" + 3 -> "1d8+4"); a fixed amount ("1", a Blowgun) stays a number, floored at 0. */
+export function addDamageModifier(dice: string, m: number): string {
+  const { count, sides, modifier } = parseDamageNotation(dice)
+  const total = modifier + m
+  return count === 0 ? String(Math.max(0, total)) : `${count}d${sides}${total > 0 ? `+${total}` : total < 0 ? total : ""}`
+}
+
+/**
+ * A saved character's attack with a named weapon. The ability is STR, DEX for ammunition weapons,
+ * and the better of the two for finesse, unless `ability` is given. The first damage part takes that
+ * modifier and the bonuses; extra parts ("+ 5d10 thunder") share the crit and the resistance flags,
+ * like a monster action's extra components. The weapon's own +N is its inventory copy's
+ * attackBonus/damageBonus when set, else the catalog's, so a +1 weapon never counts twice; the copy's
+ * baseWeapon picks the dice for an "any sword" item. Extras limited to a creature type roll only
+ * when `targetType` includes it.
+ */
+export function weaponAttack(
+  character: Character,
+  weaponName: string,
+  targetAC: number,
+  options: NonNullable<Parameters<Character["attack"]>[3]> & {
+    ability?: Ability
+    targetName?: string
+    targetType?: string
+    /** The target's own defenses against one damage type (see defenseAgainst); the resistant/vulnerable/immune options override them. */
+    defense?: (damageType: string) => Defense
+  },
+): WeaponAttackResult {
+  const key = srdSlugify(weaponName)
+  const pick = (match: (i: InventoryItem) => boolean) => {
+    const copies = character.inventory.filter(match)
+    return copies.find(i => i.equipped) ?? copies[0]
+  }
+  // Fallbacks: an "any sword" item built on this weapon, then a weapon-slot item named "+1 Longsword"/"Longsword +1"/"Longsword (+1)".
+  const item =
+    pick(i => srdSlugify(i.name) === key) ??
+    pick(i => i.baseWeapon !== undefined && srdSlugify(i.baseWeapon) === key) ??
+    pick(i => i.slot === "weapon" && srdSlugify(i.name.replace(/^\s*\+\d+\s*|\s*\(?\+\d+\)?\s*$/g, "")) === key)
+  const weapon = weaponProfile(weaponName, { baseWeapon: item?.baseWeapon })
+  const mod = (a: Ability) => character.abilityModifier(a)
+  const ability = options.ability ?? (weapon.finesse ? (mod("dex") > mod("str") ? "dex" : "str") : weapon.ranged ? "dex" : "str")
+  const [base, ...extraParts] = weapon.damage
+  const { rolled, skipped } = extrasFor(extraParts, options.targetType)
+  // An equipped copy outside the weapon slot is already in the every-attack sum, so its own fields aren't added again.
+  const ownBonus = (b: number | undefined) => (b === undefined ? weapon.bonus : item!.equipped && item!.slot !== "weapon" ? 0 : b)
+  const defended = (type: string) => withOverrides(options.defense?.(type) ?? NO_DEFENSE, options)
+  const attack = character.attack(ability, addDamageModifier(base.dice, mod(ability)), targetAC, {
+    ...options,
+    ...defended(base.type),
+    weaponAttackBonus: ownBonus(item?.attackBonus),
+    weaponDamageBonus: ownBonus(item?.damageBonus),
+    // shortcut: a thrown melee weapon (a javelin) counts as melee here; pass the ranged bonus by hand if it matters.
+    weaponKind: weapon.ranged ? "ranged weapon" : "melee weapon",
+  })
+  const extras = attack.damage
+    ? rolled.map(d => {
+        const { vulnerable, resistant, immune } = defended(d.type)
+        const rolled = rollDamage(d.dice, attack.damage!.critical, vulnerable, resistant)
+        return { ...(immune ? makeImmune(rolled) : rolled), type: d.type }
+      })
+    : []
+  let damageTotal = (attack.damage?.total ?? 0) + extras.reduce((sum, d) => sum + d.total, 0)
+  let line = attackLine(`${character.name} (${weapon.name})`, attack, options.targetName) + extras.map(d => ` + ${damageText(d)} ${d.type}`).join("")
+  const mastered = weapon.mastery && character.weaponMasteries.some(w => srdSlugify(w) === srdSlugify(weapon.mastery!.weapon)) ? weapon.mastery.name : undefined
+  let mastery: string | undefined
+  if (mastered === "Graze" && !attack.hit && mod(ability) > 0) {
+    const { vulnerable, resistant, immune } = defended(base.type)
+    damageTotal = immune ? 0 : rollDamage(String(mod(ability)), false, vulnerable, resistant).total
+    mastery = `Graze: ${damageTotal} ${base.type} on the miss`
+    line += `; ${mastery}`
+  } else if (mastered && mastered !== "Graze" && (attack.hit || mastered === "Nick")) {
+    const dc = 8 + mod(ability) + character.proficiencyBonus
+    mastery = `${mastered}: ${(MASTERY_EFFECTS[mastered] ?? "apply its effect").replace("{dc}", String(dc))}`
+    line += `; mastery ${mastered}`
+  }
+  return { attack, ability, weapon: weapon.name, extras, ...(skipped.length ? { skippedExtras: skipped } : {}), damageTotal, line, ...(mastery ? { mastery } : {}) }
+}
+
+export function encounterAttack(encounter: Encounter, input: EncounterAttackInput): EncounterAttackOutcome {
+  const attacker = encounter.combatantNamed(input.attacker)
+  const target = encounter.combatantNamed(input.target)
+  // Saved characters at 0 hp are already blocked by Unconscious; monsters/ad-hoc combatants have no such condition.
+  if (attacker.isDead) throw new Error(`${attacker.name} is dead and can't attack.`) // e.g. Exhaustion 6: dead with hp > 0, no Unconscious
+  if (!attacker.isPersistedCharacter && attacker.hp <= 0) throw new Error(`${attacker.name} is at 0 HP and can't attack.`)
+  const withinFiveFeet = input.withinFiveFeet ?? target.zone === "melee"
+  const cover = input.cover ? COVER_BONUS[input.cover] : 0
+  const targetAC = target.ac + cover
+  const flags = {
+    advantage: input.advantage,
+    disadvantage: input.disadvantage,
+    vulnerable: input.vulnerable,
+    resistant: input.resistant,
+    immune: input.immune,
+  }
+  // The target's own defenses apply per damage component, here and never again in takeDamage;
+  // an explicit resistant/vulnerable/immune flag overrides them for every component.
+  const targetCharacter = target.isPersistedCharacter ? loadOrThrow(target.name) : undefined
+  const targetResistances = targetCharacter?.resistances() ?? []
+  const conditionalDefenses = new Set<string>()
+  const defense = (type: string): Defense => {
+    const own = defenseAgainst(target, type, targetResistances)
+    if (own.conditional) conditionalDefenses.add(own.conditional)
+    return own
+  }
+  const defended = (type: string) => withOverrides(defense(type), input)
+  const damageType = (part: string) => part.split(" ").slice(1).join(" ")
+
+  let attack: AttackResult | undefined
+  let save: EncounterAttackOutcome["save"]
+  let mastery: string | undefined
+  let damageTotal = 0
+  let line: string
+  let monsterActionText: string | undefined
+  let skippedExtras: string[] | undefined
+
+  if (attacker.isPersistedCharacter && input.weapon) {
+    const result = weaponAttack(loadOrThrow(attacker.name), input.weapon, targetAC, {
+      ...flags,
+      ability: input.ability,
+      proficient: input.proficient,
+      targetConditions: target.conditions,
+      withinFiveFeet,
+      targetName: target.name,
+      targetType: statBlockFor(target)?.type,
+      defense,
+    })
+    skippedExtras = result.skippedExtras
+    mastery = result.mastery
+    attack = result.attack
+    damageTotal = result.damageTotal
+    line = result.line
+  } else if (attacker.isPersistedCharacter && !input.spellAction) {
+    if (!input.ability || !input.damageNotation) {
+      throw new Error(`${attacker.name} is a saved character: pass weapon, or ability and damageNotation (e.g. "str", "1d8+3").`)
+    }
+    attack = loadOrThrow(attacker.name).attack(input.ability, input.damageNotation, targetAC, {
+      ...flags,
+      proficient: input.proficient,
+      targetConditions: target.conditions,
+      withinFiveFeet,
+    })
+    damageTotal = attack.damage?.total ?? 0
+    line = attackLine(attacker.name, attack, target.name)
+  } else {
+    const block = input.spellAction ? undefined : statBlockFor(attacker)
+    if (!input.spellAction && !block) throw new Error(`${attacker.name} has no SRD stat block to act from -- roll with roll_check/roll and apply with apply_damage.`)
+    if (!input.spellAction && !input.action) throw new Error(`Pass action, one of: ${block!.actions.map(a => a.name).join(", ")}.`)
+    const action = input.spellAction ?? monsterAction(block!, input.action!)
+    monsterActionText = action.desc
+    if (action.toHit !== undefined) {
+      const [first, ...extra] = action.damage
+      if (!first) throw new Error(`${action.name} has no damage dice: ${action.desc}`)
+      // Blood Frenzy (a Quipper's, a Shark's): advantage on attacks against a creature missing any hit points.
+      const frenzy = block?.specialAbilities.includes("Blood Frenzy") && target.hp < target.maxHp
+      attack = resolveAttack({
+        ...flags,
+        advantage: flags.advantage || frenzy,
+        ...defended(damageType(first)),
+        attackerName: attacker.name,
+        attackerConditions: attacker.conditions ?? [],
+        modifier: action.toHit,
+        targetAC,
+        damageNotation: first.split(" ")[0],
+        targetConditions: target.conditions,
+        withinFiveFeet,
+      })
+      if (attack.damage) {
+        // Extra components ("+ 2d6 fire") share the hit's crit; the flags apply to every component. An
+        // action with its own save (a rider) leaves those components to that save, which actionText describes.
+        const extras = (action.dc ? [] : extra).map(d => {
+          const { vulnerable, resistant, immune } = defended(damageType(d))
+          const rolled = rollDamage(d.split(" ")[0], attack!.damage!.critical, vulnerable, resistant)
+          return immune ? makeImmune(rolled) : rolled
+        })
+        damageTotal = attack.damage.total + extras.reduce((sum, d) => sum + d.total, 0)
+        line = attackLine(attacker.name, attack, target.name) + extras.map(d => ` + ${damageText(d)}`).join("")
+        if (action.dc || /saving throw|prone|grappled|restrained/i.test(action.desc)) line += " (the hit has an extra effect: see actionText)"
+      } else {
+        line = attackLine(attacker.name, attack, target.name)
+      }
+      if (frenzy) line += " (Blood Frenzy: advantage)"
+    } else if (action.dc) {
+      const ability = ABILITY_KEYS[action.dc.ability]
+      let result: CheckResult
+      if (targetCharacter) {
+        const character = targetCharacter
+        result = character.rollAbilityCheck(ability, action.dc.value, {
+          isSavingThrow: true,
+          bonus: ability === "dex" ? cover : 0,
+          proficient: character.savingThrowProficiencies?.includes(ability) ?? false,
+          advantage: input.advantage,
+          disadvantage: input.disadvantage,
+        })
+      } else {
+        const targetBlock = statBlockFor(target)
+        const conditions = saveConditionEffects(target.conditions ?? [], ability)
+        result = rollCheck(action.dc.value, {
+          modifier: (targetBlock ? (targetBlock.saves[ability] ?? abilityModifier(targetBlock.abilities[ability])) : 0) + (ability === "dex" ? cover : 0) - exhaustionPenalty(target.conditions ?? []),
+          advantage: input.advantage,
+          disadvantage: input.disadvantage || conditions.disadvantage,
+        })
+        if (conditions.autoFail) result.success = false
+      }
+      save = { ...result, ability, onSave: action.dc.onSave }
+      // Halve for the save first, then resistance/vulnerability/immunity (applied through rollDamage's
+      // own scaling), per group of components that share the same defenses.
+      const parts = action.damage.map(d => ({ rolled: rollDamage(d.split(" ")[0]), defended: defended(damageType(d)) }))
+      const rolled = parts.map(p => p.rolled)
+      const afterSave = (full: number) => (!result.success ? full : action.dc!.onSave === "half" ? Math.floor(full / 2) : 0)
+      const groups = new Map<string, { defended: Defense; total: number }>()
+      for (const p of parts) {
+        const key = `${p.defended.resistant}${p.defended.vulnerable}${p.defended.immune}`
+        const group = groups.get(key) ?? { defended: p.defended, total: 0 }
+        group.total += p.rolled.total
+        groups.set(key, group)
+      }
+      damageTotal = [...groups.values()].reduce((sum, g) => {
+        const scaled = rollDamage(String(afterSave(g.total)), false, g.defended.vulnerable, g.defended.resistant)
+        return sum + (g.defended.immune ? 0 : scaled.total)
+      }, 0)
+      const resistedNote = parts.some(p => p.defended.immune) ? " (immune)" : parts.some(p => p.defended.resistant) ? " (resisted)" : ""
+      line =
+        checkLine(`${target.name} ${ability} save vs ${attacker.name}'s ${action.name}`, result) +
+        (rolled.length > 0 ? `, takes ${damageTotal}${result.success && action.dc.onSave === "half" ? " (half)" : ""}${resistedNote} of ${rolled.map(damageText).join(" + ")}` : "")
+    } else {
+      throw new Error(`${action.name} isn't an attack or a save -- resolve its parts one call at a time: ${action.desc}`)
+    }
+  }
+
+  const updated: Combatant & { concentrationCheck?: string } = damageTotal > 0 ? applyEncounterDamage(encounter, target.name, damageTotal, { critical: attack?.damage?.critical }) : target
+  const conditional = [...conditionalDefenses]
+  return {
+    line: `${line} → ${hpText(updated.name, updated.hp, updated.maxHp)}` + concentrationText(updated) + conditional.map(c => ` (not applied, DM's call: ${target.name} has "${c}")`).join(""),
+    ...(conditional.length ? { conditionalDefenses: conditional } : {}),
+    ...(attack ? { attack } : {}),
+    ...(save ? { save } : {}),
+    ...(attacker.isPersistedCharacter ? {} : { actionText: monsterActionText }),
+    ...(skippedExtras ? { skippedExtras } : {}),
+    ...(mastery ? { mastery } : {}),
+    damageTotal,
+    target: updated,
+    combatOver: encounter.isCombatOver(),
+    version: encounter.version,
+  }
+}
+
+/* -- Turn order and action economy -- */
+
+export type TurnCost = "attack" | "action" | "bonus" | "reaction"
+
+/** Total attacks per Attack action granted by these 2024 class features (Fighter's upgrades replace Extra Attack). */
+const EXTRA_ATTACK_FEATURES: Record<string, number> = { "Extra Attack": 2, "Two Extra Attacks": 3, "Three Extra Attacks": 4 }
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }
+
+/**
+ * How many attacks one Attack action allows: a saved character's from its class's Extra Attack
+ * features at its level; a monster's from its Multiattack text ("makes two attacks"); else 1.
+ * shortcut: a Multiattack read as its first number word undercounts "makes one bite and one claw"
+ * (a handful of SRD monsters): resolve those extra attacks with dmOverride.
+ */
+export function attacksPerAction(combatant: Combatant): number {
+  if (combatant.isPersistedCharacter) {
+    const character = loadOrThrow(combatant.name)
+    if (!character.characterClass) return 1
+    let classData: { features: Array<{ name: string; gained_at: Array<{ level: number }> }> }
+    try {
+      classData = findClass2024(character.characterClass) as typeof classData
+    } catch {
+      return 1 // a homebrew or misspelled class: no Extra Attack data
+    }
+    const level = character.level ?? 1
+    return classData.features
+      .filter(f => f.name in EXTRA_ATTACK_FEATURES && f.gained_at.some(g => g.level <= level))
+      .reduce((most, f) => Math.max(most, EXTRA_ATTACK_FEATURES[f.name]), 1)
+  }
+  const multiattack = statBlockFor(combatant)?.actions.find(a => a.name.toLowerCase() === "multiattack")
+  const word = multiattack && /\bmakes? (\w+)/i.exec(multiattack.desc)?.[1]?.toLowerCase()
+  return (word && NUMBER_WORDS[word]) || 1
+}
+
+/**
+ * Checks that `actor` may spend `cost` now and returns the change to make once the action has
+ * actually resolved (so a refused or failed attack spends nothing). On its own turn a combatant has
+ * one action (an Attack action covers attacksPerAction attacks), one bonus action and one reaction;
+ * off its turn, only its reaction. Throws a message naming whose turn it is and what's left.
+ */
+export function checkTurnCost(encounter: Encounter, actor: string, cost: TurnCost, actionName?: string): () => void {
+  const combatant = encounter.combatantNamed(actor)
+  const state: TurnState = combatant.turnState ?? {}
+  const current = encounter.getCurrentTurn().name
+  const left = () =>
+    [!state.actionUsed && "action", state.attacksLeft && `${state.attacksLeft} attack${state.attacksLeft > 1 ? "s" : ""}`, !state.bonusUsed && "bonus action", !state.reactionUsed && "reaction"]
+      .filter(Boolean)
+      .join(", ") || "nothing"
+  if (cost !== "reaction" && combatant.name !== current) {
+    throw new Error(`It's ${current}'s turn, not ${combatant.name}'s: off its turn a combatant can only use its reaction (asReaction), or pass dmOverride with the reason (e.g. "legendary action").`)
+  }
+  const refuse = (what: string) => {
+    throw new Error(`${combatant.name} has already used ${what} this ${cost === "reaction" ? "round" : "turn"} (left: ${left()}). Pass dmOverride with the reason if a feature allows more.`)
+  }
+  let next: TurnState
+  if (cost === "attack") {
+    if (state.attacksLeft) next = { ...state, attacksLeft: state.attacksLeft - 1 }
+    else if (!state.actionUsed) next = { ...state, actionUsed: true, attacksLeft: attacksPerAction(combatant) - 1 }
+    else return refuse("its action")
+  } else if (cost === "action") {
+    // One action can hit several targets, one call each (a breath weapon's save per target).
+    if (actionName && state.actionName === actionName) return () => {}
+    if (state.actionUsed) return refuse("its action")
+    next = { ...state, actionUsed: true, attacksLeft: 0, actionName }
+  } else if (cost === "bonus") {
+    if (state.bonusUsed) return refuse("its bonus action")
+    next = { ...state, bonusUsed: true }
+  } else {
+    if (state.reactionUsed) return refuse("its reaction")
+    next = { ...state, reactionUsed: true }
+  }
+  return () => {
+    encounter.setTurnState(combatant.name, next)
+  }
+}
+
+/**
+ * encounter_attack: one attack on the attacker's turn (or as its reaction), counted against its
+ * action economy; dmOverride skips the turn check and logs the reason as a DM ruling instead.
+ */
+export function attackOnTurn(
+  encounter: Encounter,
+  input: EncounterAttackInput & { asReaction?: boolean; dmOverride?: string },
+): EncounterAttackOutcome {
+  const attacker = encounter.combatantNamed(input.attacker)
+  const action = namedMonsterAction(attacker, input.action)
+  const recharge = action?.usage && /^recharge (\d)/.exec(action.usage)
+  // "N/day" allows N uses a fight; "recharge after rest" one.
+  const perFight = action?.usage ? Number(/^(\d+)\/day/.exec(action.usage)?.[1] ?? (action.usage === "recharge after rest" ? 1 : 0)) : 0
+  // A breath weapon used this turn may still hit its other targets; otherwise it must recharge first.
+  const sameAction = attacker.turnState?.actionName === action?.name
+  if (recharge && attacker.recharging?.includes(action.name) && !sameAction && !input.dmOverride) {
+    throw new Error(`${attacker.name}'s ${action.name} hasn't recharged (${action.usage}): it rolls to recharge at the start of each of its turns.`)
+  }
+  const used = attacker.uses?.[action!.name] ?? 0
+  if (perFight && used >= perFight && !sameAction && !input.dmOverride) {
+    throw new Error(`${attacker.name} has used ${action!.name} ${used} time${used === 1 ? "" : "s"} this fight (${action!.usage}): none left.`)
+  }
+  const commit = input.dmOverride ? undefined : checkTurnCost(encounter, input.attacker, ...turnCostOf(encounter, input))
+  const outcome = encounterAttack(encounter, input)
+  if (commit) commit()
+  else logRuling(`${input.attacker} attacked ${input.target} outside the turn rules: ${input.dmOverride}`)
+  if (recharge && !attacker.recharging?.includes(action.name)) encounter.setRecharging(attacker.name, [...(attacker.recharging ?? []), action.name])
+  if (perFight && !sameAction) encounter.setUses(attacker.name, { ...attacker.uses, [action!.name]: used + 1 })
+  return outcome
+}
+
+/** A monster's stat-block action by its exact name, if the attacker has one. */
+function namedMonsterAction(attacker: Combatant, name: string | undefined): MonsterAction | undefined {
+  const block = !attacker.isPersistedCharacter && name ? statBlockFor(attacker) : undefined
+  return block && block.actions.some(a => a.name.toLowerCase() === name!.trim().toLowerCase()) ? monsterAction(block, name!) : undefined
+}
+
+/** Start of a monster's turn: each used recharge action comes back on a d6 at or above its number. Returns what was rolled. */
+export function rollRecharges(encounter: Encounter, combatant: Combatant): string[] {
+  if (!combatant.recharging) return []
+  const actions = statBlockFor(combatant)?.actions ?? []
+  const waiting: string[] = []
+  const lines = combatant.recharging.map(name => {
+    const min = Number(/^recharge (\d)/.exec(actions.find(a => a.name === name)?.usage ?? "")?.[1] ?? 7)
+    const d6 = rollNotation("1d6").total
+    if (d6 < min) waiting.push(name)
+    return `${combatant.name}'s ${name} recharge: d6 ${d6} → ${d6 >= min ? "recharged" : "not yet"}`
+  })
+  encounter.setRecharging(combatant.name, waiting)
+  return lines
+}
+
+/** A monster's save action (a breath weapon) is one action across all its targets; anything else is one attack. */
+function turnCostOf(encounter: Encounter, input: EncounterAttackInput & { asReaction?: boolean }): [TurnCost, string?] {
+  if (input.asReaction) return ["reaction"]
+  const action = namedMonsterAction(encounter.combatantNamed(input.attacker), input.action)
+  return action && action.toHit === undefined && action.dc ? ["action", action.name] : ["attack"]
+}
+
+export interface CastSpellInput {
+  caster: string
+  spell: string
+  slotLevel?: number
+  /** The damage type picked for a spell that offers a choice (Spirit Guardians). */
+  damageType?: string
+  targets?: string[]
+  asReaction?: boolean
+  dmOverride?: string
+  /** Spend the spell's free-cast resource (a species or feat grant) instead of a slot; cast at the spell's own level. */
+  freeCast?: boolean
+}
+
+/**
+ * cast_spell: checks the spell is on the caster's list, spends the turn cost its casting time names
+ * and a slot of the chosen level, starts concentration (ending any other), then resolves each target
+ * in the fight -- a spell attack or save through encounterAttack, auto-hit damage or healing directly.
+ * Everything is checked before anything is spent; dmOverride waives the list and turn checks and logs why.
+ */
+export function castSpell(encounter: Encounter | null, input: CastSpellInput): { line: string; lines: string[]; slotsLeft?: number; concentration?: string } {
+  const caster = loadOrThrow(input.caster)
+  if (caster.isDead() || caster.hp === 0 || caster.isIncapacitated()) throw new Error(`${caster.name} can't cast: dead, at 0 HP, or incapacitated.`)
+  syncSpellSlots(caster)
+  // Pact Magic casts every spell with the pact slot's level.
+  const { slots, recharge } = spellSlotsFor(caster)
+  const pactLevel = recharge === "both" ? [...slots.keys()][0] : undefined
+  if (pactLevel && input.slotLevel && input.slotLevel !== pactLevel) throw new Error(`${caster.name}'s Pact Magic slots are level ${pactLevel}; they can't cast with a level ${input.slotLevel} slot.`)
+  if (input.freeCast && input.slotLevel) throw new Error("A free cast uses the spell's own level: leave out slotLevel.")
+  const spell = prepareSpell(caster, input.spell, input.freeCast ? undefined : (input.slotLevel ?? pactLevel), input.damageType)
+  const free = input.freeCast && spell.level > 0
+  if (free && !spell.sheet?.free) throw new Error(`${caster.name} has no free casts of ${spell.name}: add them with character_spell freeUses.`)
+  if (spell.offList && !input.dmOverride) {
+    throw new Error(`${spell.name} isn't on the ${caster.characterClass} spell list. Pass dmOverride with the reason if a feature grants it (e.g. "Life Domain spell").`)
+  }
+  const targets = input.targets ?? []
+  const inFight = encounter?.combatants.some(c => c.name === caster.name) ?? false
+  const resolvesAgainstTargets = spell.action.toHit !== undefined || spell.action.dc !== undefined || spell.action.damage.length > 0
+  if (targets.length > 0 && resolvesAgainstTargets && !inFight) {
+    throw new Error(`${spell.name} resolves against combatants: cast it in an encounter that includes ${caster.name}, or roll its dice with roll and apply them yourself.`)
+  }
+  for (const t of targets) {
+    const saved = inFight ? encounter!.combatantNamed(t).isPersistedCharacter && loadOrThrow(encounter!.combatantNamed(t).name) : loadOrThrow(t)
+    if (spell.healing && saved && saved.isDead()) throw new Error(`${saved.name} is dead: ${spell.name} can't heal them.`)
+  }
+
+  // Turn cost: checked now, spent only once the cast is known to go through.
+  let commitTurn: (() => void) | undefined
+  if (inFight && !input.dmOverride) {
+    if (spell.castingTime === "long") throw new Error(`${spell.name} takes longer than an action to cast; it can't be cast in combat.`)
+    const cost = input.asReaction ? "reaction" : spell.castingTime
+    if (cost !== "reaction" && spell.level > 0 && !free && encounter!.combatantNamed(caster.name).turnState?.slotUsed) {
+      throw new Error(`${caster.name} has already spent a spell slot this turn: only one per turn (a cantrip is still fine).`)
+    }
+    // No actionName: every target resolves in this one call, so a repeat cast is a new action.
+    commitTurn = checkTurnCost(encounter!, caster.name, cost)
+  }
+  if (free && !caster.useResource(freeCastResource(spell.name))) {
+    throw new Error(`${caster.name} has no free casts of ${spell.name} left; cast it with a slot or wait for the rest that restores it.`)
+  }
+  if (spell.level > 0 && !free && !caster.useResource(slotResourceName(spell.slotLevel))) {
+    const left = caster.resources.filter(r => r.name.startsWith("Spell slots")).map(r => `${r.name.replace("Spell slots ", "")}: ${r.current}/${r.max}`)
+    throw new Error(`${caster.name} has no level ${spell.slotLevel} spell slots left (${left.join(", ") || "no spell slots"}).`)
+  }
+
+  const lines: string[] = []
+  const slotText = free ? " (free cast)" : spell.level > 0 ? ` with a level ${spell.slotLevel} slot` : ""
+  lines.push(`${caster.name} casts ${spell.name}${slotText}`)
+  // Warn, never block: a sheet that records some spells but not this one is likely missing a pick.
+  if (caster.spells.length && !spell.sheet && spell.level > 0) lines.push(`(${spell.name} isn't on ${caster.name}'s recorded spells)`)
+  if (spell.concentration) {
+    if (caster.concentration && caster.concentration !== spell.name) lines.push(`${caster.name} stops concentrating on ${caster.concentration}`)
+    caster.concentration = spell.name
+  }
+  save(caster)
+  if (commitTurn) {
+    commitTurn()
+    if (spell.level > 0 && !free && !input.asReaction && spell.castingTime !== "reaction") {
+      const combatant = encounter!.combatantNamed(caster.name)
+      encounter!.setTurnState(caster.name, { ...combatant.turnState, slotUsed: true })
+    }
+  } else if (input.dmOverride) {
+    logRuling(`${caster.name} cast ${spell.name} outside the rules: ${input.dmOverride}`)
+  }
+
+  for (const target of targets) {
+    if (spell.healing) {
+      const full = spell.healing === "all"
+      const amount = full ? (inFight ? encounter!.combatantNamed(target).maxHp : loadOrThrow(target).maxHP) : rollDamage(spell.healing).total
+      const after = inFight ? healInEncounter(encounter!, target, amount) : healSaved(target, amount)
+      lines.push(`${target} regains ${full ? "all its HP" : `${amount} (${spell.healing})`} → ${hpText(after.name, after.hp, after.maxHp)}`)
+    } else if (spell.action.toHit !== undefined || spell.action.dc) {
+      lines.push(encounterAttack(encounter!, { attacker: caster.name, target, spellAction: spell.action }).line)
+    } else if (spell.action.damage.length) {
+      const [dice, ...type] = spell.action.damage[0].split(" ")
+      const rolled = rollDamage(dice)
+      const after = applyEncounterDamage(encounter!, target, rolled.total, { damageType: type.join(" ") })
+      lines.push(`${target} takes ${damageText(rolled)} ${type.join(" ")} → ${hpText(after.name, after.hp, after.maxHp)}${concentrationText(after)}`)
+    }
+  }
+  if (targets.length === 0 && (spell.action.damage.length || spell.healing)) {
+    lines.push(`(no targets: ${spell.healing ? `heals ${spell.healing}` : spell.action.damage.join(" + ")}${spell.action.dc ? `, DC ${spell.saveDC} ${spell.action.dc.ability} save` : ""}${spell.action.toHit !== undefined ? `, +${spell.attackBonus} to hit` : ""})`)
+  }
+  const slotsLeft = spell.level > 0 && !free ? loadOrThrow(caster.name).getResource(slotResourceName(spell.slotLevel))?.current : undefined
+  if (slotsLeft !== undefined) lines.push(`${slotsLeft} level ${spell.slotLevel} slot${slotsLeft === 1 ? "" : "s"} left`)
+  const freeLeft = free ? loadOrThrow(caster.name).getResource(freeCastResource(spell.name))?.current : undefined
+  if (freeLeft !== undefined) lines.push(`${freeLeft} free cast${freeLeft === 1 ? "" : "s"} of ${spell.name} left`)
+  return { line: lines.join("; "), lines, slotsLeft, concentration: spell.concentration ? spell.name : undefined }
+}
+
+/** Heals a saved character outside a fight. */
+function healSaved(name: string, amount: number): { name: string; hp: number; maxHp: number } {
+  const character = loadOrThrow(name)
+  character.heal(amount)
+  save(character)
+  return { name: character.name, hp: character.hp, maxHp: character.maxHP }
+}
+
+/** A downed character rolls death saves at the start of its own turn, not at any time. */
+export function assertOwnTurn(encounter: Encounter, name: string, what: string): void {
+  const current = encounter.getCurrentTurn().name
+  if (encounter.combatantNamed(name).name !== current) throw new Error(`${what} happens on ${name}'s own turn; it's ${current}'s turn.`)
+}
+
+/**
+ * The snapshot file for a campaign's fight: one per campaign, since two sessions sharing data/ may
+ * run different campaigns (campaignStore keeps the active campaign per process). With no active
+ * campaign it is the old shared data/active-encounter.json.
+ */
+export function encounterSnapshotFile(campaignName: string | null = activeCampaignOrNull(), root = dataDir): string {
+  const legacy = path.join(root, "active-encounter.json")
+  if (!campaignName) return legacy
+  const file = campaignEncounterFile(campaignName, root)
+  // shortcut: a fight in the old shared file goes to the first campaign that looks for one, even if
+  // another session with no campaign is mid-fight in it; move this to start/switch_campaign if that bites.
+  if (!fs.existsSync(file) && fs.existsSync(legacy)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.renameSync(legacy, file)
+  }
+  return file
+}
+
+/** The active campaign, or null when the campaign store is in a state that throws (a legacy-file conflict), so non-campaign tools keep working. */
+function activeCampaignOrNull(): string | null {
+  try {
+    return getActiveName()
+  } catch {
+    return null
+  }
+}
+
+/** Writes the active encounter to disk (or removes the file when there is none), so a restart mid-fight resumes it. */
+export function saveEncounterSnapshot(encounter: Encounter | null, file = encounterSnapshotFile()): void {
+  if (!encounter) {
+    fs.rmSync(file, { force: true })
+    return
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  atomicWriteFileSync(file, JSON.stringify(encounter))
+}
+
+/** The saved encounter, or null if none -- an unreadable snapshot is moved aside (so the next save can't overwrite it) and reported on stderr rather than blocking startup. */
+export function loadEncounterSnapshot(file = encounterSnapshotFile()): Encounter | null {
+  if (!fs.existsSync(file)) return null
+  try {
+    return Encounter.fromJSON(readJson<EncounterSnapshot>(file))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null // another session deleted it after the exists check
+    const aside = `${file}.corrupt-${Date.now()}`
+    fs.renameSync(file, aside)
+    console.error(`Moved unreadable encounter snapshot ${file} to ${aside}: ${(error as Error).message}`)
+    return null
+  }
+}
+
+/**
+ * One tool call against the saved fight: loads it (another session sharing data/ may have changed it),
+ * hands it over with `set`, runs the call, then saves whatever `get` returns if it was replaced, ended
+ * or changed -- even when the call threw part-way, so a partial change isn't lost on restart.
+ */
+let encounterQueue: Promise<unknown> = Promise.resolve()
+
+/** Runs one call after the previous one finished: two calls started together would otherwise both load the old fight, and the later save would drop the earlier change. */
+export function withSavedEncounter<T>(
+  set: (encounter: Encounter | null) => void,
+  get: () => Encounter | null,
+  run: () => T | Promise<T>,
+  file?: string,
+): Promise<T> {
+  const result = encounterQueue.then(() => runWithSavedEncounter(set, get, run, file))
+  encounterQueue = result.catch(() => {})
+  return result
+}
+
+async function runWithSavedEncounter<T>(
+  set: (encounter: Encounter | null) => void,
+  get: () => Encounter | null,
+  run: () => T | Promise<T>,
+  file?: string,
+): Promise<T> {
+  const loaded = loadEncounterSnapshot(file)
+  const loadedVersion = loaded?.version ?? 0
+  set(loaded)
+  try {
+    return await run()
+  } finally {
+    const current = get()
+    if (current !== loaded || (current?.version ?? 0) !== loadedVersion) saveEncounterSnapshot(current, file)
+  }
+}
+
+/**
+ * The encounter view's HP buttons: a negative delta is damage, a positive one healing, so a saved
+ * character goes through their sheet's rules (temp HP, death saves) like any other damage. A change,
+ * not a target value, so two quick clicks count twice.
+ */
+export function adjustHpInEncounter(encounter: Encounter, name: string, delta: number): Combatant {
+  const { maxHp } = encounter.combatantNamed(name)
+  if (!Number.isInteger(delta) || Math.abs(delta) > maxHp) {
+    throw new Error(`An HP adjustment for ${name} must be a whole number of at most ${maxHp} either way, got ${delta}.`)
+  }
+  if (delta < 0) return applyEncounterDamage(encounter, name, -delta)
+  if (delta > 0) return healInEncounter(encounter, name, delta)
+  return encounter.combatantNamed(name)
+}
+
+/** The encounter view's condition toggle: removes the condition if present, adds it otherwise, on the sheet for a saved character. */
+export function toggleConditionInEncounter(encounter: Encounter, name: string, condition: string): Combatant {
+  const combatant = encounter.combatantNamed(name)
+  const conditionName = (findCondition(condition) as { name: string }).name
+  const has = (combatant.conditions ?? []).some(c => c.name === conditionName)
+  if (!combatant.isPersistedCharacter) {
+    return has ? encounter.removeCondition(name, conditionName) : encounter.addCondition(name, conditionName)
+  }
+  const character = loadOrThrow(name)
+  if (has) character.removeCondition(conditionName)
+  else character.addCondition(conditionName)
+  save(character)
+  syncEncounterCombatant(encounter, character)
+  return encounter.combatantNamed(name)
+}
+
+/**
+ * Where apply_damage/heal/add_condition/remove_condition send a name: true for a combatant of the
+ * active fight (exact name), false for a saved character outside it (or with no fight). A name that
+ * is neither throws the fight's "did you mean" error.
+ */
+function inFight(encounter: Encounter | null, name: string): encounter is Encounter {
+  if (!encounter) return false
+  if (encounter.combatants.some(c => c.name === name)) return true
+  if (!exists(name)) encounter.combatantNamed(name)
+  return false
+}
+
+/** A routed tool's result: the line to show the player, then the JSON. */
+export interface RoutedResult {
+  line: string
+  data: Record<string, unknown>
+}
+
+/** apply_damage: a combatant of the active fight (persisted or ad-hoc), else a saved character's sheet (synced into the fight). */
+export function applyDamage(
+  encounter: Encounter | null,
+  name: string,
+  amount: number,
+  options: { critical?: boolean; damageType?: string } = {},
+): RoutedResult {
+  if (inFight(encounter, name)) {
+    const conditional = options.damageType ? defenseAgainst(encounter.combatantNamed(name), options.damageType).conditional : undefined
+    const updated = applyEncounterDamage(encounter, name, amount, options)
+    const note = conditional ? ` (not applied, DM's call: ${updated.name} has "${conditional}")` : ""
+    return {
+      line: hpText(updated.name, updated.hp, updated.maxHp) + note + concentrationText(updated),
+      data: { ...(conditional ? { conditionalDefense: conditional } : {}), ...updated, combatOver: encounter.isCombatOver(), version: encounter.version },
+    }
+  }
+  const character = loadOrThrow(name)
+  const resistedBy = options.damageType ? character.resistanceSource(options.damageType) : undefined
+  const newHP = character.takeDamage(amount, options)
+  save(character)
+  syncEncounterCombatant(encounter, character)
+  return {
+    line: hpText(character.name, newHP, character.maxHP) + (resistedBy ? ` (${options.damageType} resisted: ${resistedBy})` : "") + concentrationText(character),
+    data: {
+      name: character.name,
+      ...(resistedBy ? { resistedBy } : {}),
+      hp: newHP,
+      maxHP: character.maxHP,
+      tempHP: character.tempHP,
+      deathSaveFailures: character.deathSaveFailures,
+      isDead: character.isDead(),
+    },
+  }
+}
+
+/** heal: same routing as applyDamage. */
+export function healTarget(encounter: Encounter | null, name: string, amount: number): RoutedResult {
+  if (inFight(encounter, name)) {
+    const updated = healInEncounter(encounter, name, amount)
+    return { line: hpText(updated.name, updated.hp, updated.maxHp), data: { ...updated, combatOver: encounter.isCombatOver(), version: encounter.version } }
+  }
+  const character = loadOrThrow(name)
+  const newHP = character.heal(amount)
+  save(character)
+  syncEncounterCombatant(encounter, character)
+  return {
+    line: hpText(character.name, newHP, character.maxHP),
+    data: { name: character.name, hp: newHP, maxHP: character.maxHP, tempHP: character.tempHP, deathSaveFailures: character.deathSaveFailures, isDead: character.isDead() },
+  }
+}
+
+/**
+ * add_condition/remove_condition: an ad-hoc combatant of the active fight keeps the condition on
+ * itself; a saved character (in a fight or not) gets it on the sheet, synced into the fight.
+ */
+export function changeCondition(
+  encounter: Encounter | null,
+  name: string,
+  condition: string,
+  change: { add: true; level?: number; roundsRemaining?: number } | { add: false; levels?: number },
+): RoutedResult {
+  const conditionName = (findCondition(condition) as { name: string }).name
+  if (inFight(encounter, name) && !encounter.combatantNamed(name).isPersistedCharacter) {
+    const combatant = change.add
+      ? encounter.addCondition(name, conditionName, { level: change.level, roundsRemaining: change.roundsRemaining })
+      : encounter.removeCondition(name, conditionName, { levels: change.levels })
+    return { line: conditionsText(combatant.name, combatant.conditions), data: { name: combatant.name, conditions: combatant.conditions } }
+  }
+  const character = loadOrThrow(name)
+  if (change.add) character.addCondition(conditionName, { level: change.level, roundsRemaining: change.roundsRemaining })
+  else character.removeCondition(conditionName, { levels: change.levels })
+  save(character)
+  syncEncounterCombatant(encounter, character)
+  return { line: conditionsText(character.name, character.conditions), data: { name: character.name, conditions: character.conditions } }
+}
+
+/** loot_creature target "all": searches every downed, unsearched non-character combatant, in turn order. Throws when there is none. */
+export function lootAllCombatants(encounter: Encounter, lootedBy?: string, recentTrinkets: string[] = []): (CreatureLoot & { note?: string })[] {
+  if (lootedBy) loadOrThrow(lootedBy)
+  const bodies = encounter.combatants.filter(c => !c.isPersistedCharacter && c.hp <= 0 && !c.looted)
+  if (bodies.length === 0) throw new Error("No downed, unsearched creature is left in this fight.")
+  return bodies.map(c => lootCombatant(encounter, c.name, lootedBy, recentTrinkets))
+}
+
+/**
+ * start_encounter fromCheck: the last encounter_check fight group as combatants ("Goblin 1", "Goblin 2", ...).
+ * Throws when the clock holds none (no fight rolled since, or already started).
+ */
+export function checkFightCombatants(lastFight: { monster: string; count: number } | undefined): CombatantInput[] {
+  if (!lastFight) throw new Error("No encounter_check fight is waiting: roll one with encounter_check, or list the combatants.")
+  const { monster, count } = lastFight
+  return Array.from({ length: count }, (_, i) => ({ name: count === 1 ? monster : `${monster} ${i + 1}`, modifier: 0, monster, team: "enemies" }))
+}
+
+/** end_encounter's optional chaosDelta (kept within 1-9) and logText, applied to the campaign. */
+export function endEncounterNotes(campaign: Campaign, options: { chaosDelta?: number; logText?: string }): { chaos?: number; previousChaos?: number } {
+  if (options.logText) campaign.addLogEntry(options.logText)
+  if (options.chaosDelta === undefined) return {}
+  const previousChaos = campaign.chaos ?? DEFAULT_CHAOS
+  const chaos = Math.min(9, Math.max(1, previousChaos + options.chaosDelta))
+  campaign.setChaos(chaos)
+  return { chaos, previousChaos }
+}
+
+/**
+ * loot_creature in a fight: marks the downed combatant searched (once only), rolls what it carried
+ * from its SRD monster, and with lootedBy puts the items and coins on that character's sheet.
+ */
+export function lootCombatant(encounter: Encounter, name: string, lootedBy?: string, recentTrinkets: string[] = []): CreatureLoot & { note?: string } {
+  // Load the looter before marking the body searched, so a misspelled name doesn't lose the loot.
+  const looter = lootedBy ? loadOrThrow(lootedBy) : undefined
+  const combatant = encounter.markLooted(name)
+  const loot: CreatureLoot & { note?: string } = combatant.monsterName
+    ? { ...lootCreature(findMonsterExact(combatant.monsterName), recentTrinkets), creature: combatant.name }
+    : { creature: combatant.name, items: [], gp: 0, note: "Not an SRD monster: hand out whatever it carried with character_item." }
+  if (looter) depositLoot(loot, looter, encounter)
+  return loot
+}
+
+/** Puts a hoard's coins, valuables and items on a saved character's sheet. */
+export function depositHoard(hoard: Hoard, character: Character, encounter: Encounter | null): void {
+  depositLoot({ items: [...hoard.items, ...hoard.valuables.map(v => ({ name: v.name }))], gp: hoard.gp }, character, encounter)
+}
+
+/** Puts looted items and coins on a saved character's sheet (and the fight, if they're in it). An item without a ruleset (a hoard's gem) goes on as a plain item. */
+export function depositLoot(loot: { items: (Omit<LootItem, "ruleset"> & { ruleset?: LootItem["ruleset"] })[]; gp: number }, character: Character, encounter: Encounter | null): void {
+  for (const item of loot.items) addItemFromCatalog(character, { name: inventoryName(item), ruleset: item.ruleset })
+  if (loot.gp > 0) character.addGold(loot.gp)
+  save(character)
+  syncEncounterCombatant(encounter, character)
+}

@@ -1,0 +1,48 @@
+{
+  "name": "Legacy Campaign",
+  "currentSummary": "",
+  "quests": [
+    {
+      "name": "Find the bell",
+      "status": "active",
+      "notes": "north road"
+    }
+  ],
+  "npcs": [
+    {
+      "name": "Odo",
+      "description": "smith",
+      "disposition": "wary",
+      "motive": "debts",
+      "shop": [
+        {
+          "itemName": "Dagger",
+          "price": 2
+        }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "name": "Ashford",
+      "description": "mill town"
+    }
+  ],
+  "log": [
+    {
+      "timestamp": "2026-12-12T18:51:43.573Z",
+      "text": "The party arrived."
+    }
+  ],
+  "partyMembers": [
+    "Mira"
+  ],
+  "stakes": "heroic",
+  "secrets": [
+    {
+      "text": "Odo forged the key",
+      "revealed": false
+    }
+  ],
+  "chaos": 6
+}

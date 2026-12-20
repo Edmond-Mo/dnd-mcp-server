@@ -1,0 +1,26 @@
+{
+  "key": "srd-2024_shield",
+  "ac_display": "2",
+  "category": "heavy",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Shield",
+  "grants_stealth_disadvantage": false,
+  "strength_score_required": null,
+  "ac_base": 2,
+  "ac_add_dexmod": false,
+  "ac_cap_dexmod": null
+}

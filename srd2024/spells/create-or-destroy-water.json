@@ -1,0 +1,144 @@
+{
+  "key": "srd-2024_create-or-destroy-water",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "casting_options": [
+    {
+      "type": "slot_level_2",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 35,
+      "desc": "create or destroy 20 gallons of water, or affect 35-foot cube"
+    },
+    {
+      "type": "slot_level_3",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 40,
+      "desc": "create or destroy 30 gallons of water, or affect 40-foot cube"
+    },
+    {
+      "type": "slot_level_4",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 45,
+      "desc": "create or destroy 40 gallons of water, or affect 45-foot cube"
+    },
+    {
+      "type": "slot_level_5",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 50,
+      "desc": "create or destroy 50 gallons of water, or affect 50-foot cube"
+    },
+    {
+      "type": "slot_level_6",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 55,
+      "desc": "create or destroy 60 gallons of water, or affect 55-foot cube"
+    },
+    {
+      "type": "slot_level_7",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 60,
+      "desc": "create or destroy 70 gallons of water, or affect 60-foot cube"
+    },
+    {
+      "type": "slot_level_8",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 65,
+      "desc": "create or destroy 80 gallons of water, or affect 65-foot cube"
+    },
+    {
+      "type": "slot_level_9",
+      "damage_roll": null,
+      "target_count": null,
+      "duration": null,
+      "range": null,
+      "concentration": null,
+      "shape_size": 70,
+      "desc": "create or destroy 90 gallons of water, or affect 70-foot cube"
+    }
+  ],
+  "school": {
+    "name": "Transmutation",
+    "key": "transmutation"
+  },
+  "classes": [
+    {
+      "name": "Cleric",
+      "key": "srd-2024_cleric"
+    },
+    {
+      "name": "Druid",
+      "key": "srd-2024_druid"
+    }
+  ],
+  "range_unit": "feet",
+  "shape_size_unit": "feet",
+  "name": "Create or Destroy Water",
+  "desc": "You do one of the following:\n\n**Create Water.** You create up to 10 gallons of clean water within range in an open container. Alternatively, the water falls as rain in a 30-foot Cube within range, extinguishing exposed flames there.\n\n**Destroy Water.** You destroy up to 10 gallons of water in an open container within range. Alternatively, you destroy fog in a 30-foot Cube within range.",
+  "level": 1,
+  "higher_level": "You create or destroy 10 additional gallons of water, or the size of the Cube increases by 5 feet, for each spell slot level above 1.",
+  "target_type": "creature",
+  "range_text": "30 feet",
+  "range": 30,
+  "ritual": false,
+  "casting_time": "action",
+  "reaction_condition": null,
+  "verbal": true,
+  "somatic": true,
+  "material": true,
+  "material_specified": "a mix of water and sand",
+  "material_cost": null,
+  "material_consumed": false,
+  "target_count": 1,
+  "saving_throw_ability": "",
+  "attack_roll": false,
+  "damage_roll": "",
+  "damage_types": [],
+  "duration": "instantaneous",
+  "shape_type": null,
+  "shape_size": null,
+  "concentration": false,
+  "crossreferences": {
+    "to": []
+  }
+}

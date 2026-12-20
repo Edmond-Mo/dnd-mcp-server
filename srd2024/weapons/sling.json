@@ -1,0 +1,47 @@
+{
+  "key": "srd-2024_sling",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Ammunition",
+        "type": null,
+        "desc": "You can use a weapon that has the Ammunition property to make a ranged attack only if you have ammunition to fire from it. The type of ammunition required is specified with the weapon's range. Each attack expends one piece of ammunition. Drawing the ammunition is part of the attack (you need a free hand to load a one-handed weapon). After a fight, you can spend 1 minute to recover half the ammunition (round down) you used in the fight; the rest is lost."
+      },
+      "detail": "Range 30/120; Bullet"
+    },
+    {
+      "property": {
+        "name": "Slow",
+        "type": "Mastery",
+        "desc": "If you hit a creature with this weapon and deal damage to it, you can reduce its Speed by 10 feet until the start of your next turn. If the creature is hit more than once by weapons that have this property, the Speed reduction doesn't exceed 10 feet."
+      },
+      "detail": null
+    }
+  ],
+  "damage_type": {
+    "name": "Bludgeoning",
+    "key": "bludgeoning"
+  },
+  "distance_unit": "feet",
+  "name": "Sling",
+  "damage_dice": "1d4",
+  "range": 30,
+  "long_range": 120,
+  "is_simple": true,
+  "is_improvised": false
+}

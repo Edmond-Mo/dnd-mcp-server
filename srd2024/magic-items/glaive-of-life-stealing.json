@@ -1,0 +1,89 @@
+{
+  "key": "srd-2024_glaive-of-life-stealing",
+  "name": "Glaive of Life Stealing",
+  "desc": "When you attack a creature with this magic weapon and roll a 20 on the d20 for the attack roll, that target takes an extra 15 Necrotic damage if it isn't a Construct or an Undead, and you gain Temporary Hit Points equal to the amount of Necrotic damage taken.",
+  "category": {
+    "name": "Weapon",
+    "key": "weapon"
+  },
+  "rarity": {
+    "name": "Rare",
+    "key": "rare",
+    "rank": 3
+  },
+  "weapon": {
+    "name": "Glaive",
+    "key": "srd-2024_glaive",
+    "damage_type": {
+      "name": "Slashing",
+      "key": "slashing"
+    },
+    "damage_dice": "1d10",
+    "properties": [
+      {
+        "property": {
+          "name": "Graze",
+          "type": "Mastery",
+          "desc": "If your attack roll with this weapon misses a creature, you can deal damage to that creature equal to the ability modifier you used to make the attack roll. This damage is the same type dealt by the weapon, and the damage can be increased only by increasing the ability modifier."
+        },
+        "detail": null
+      },
+      {
+        "property": {
+          "name": "Heavy",
+          "type": null,
+          "desc": "You have Disadvantage on attack rolls with a Heavy weapon if it's a Melee weapon and your Strength score isn't at least 13 or if it's a Ranged weapon and your Dexterity score isn't at least 13."
+        },
+        "detail": null
+      },
+      {
+        "property": {
+          "name": "Reach",
+          "type": null,
+          "desc": "A Reach weapon adds 5 feet to your reach when you attack with it, as well as when determining your reach for Opportunity Attacks with it."
+        },
+        "detail": null
+      },
+      {
+        "property": {
+          "name": "Two-Handed",
+          "type": null,
+          "desc": "A Two-Handed weapon requires two hands when you attack with it."
+        },
+        "detail": null
+      }
+    ],
+    "is_simple": false,
+    "is_martial": true,
+    "is_improvised": false,
+    "distance_unit": "feet"
+  },
+  "armor": null,
+  "size": {
+    "name": "Tiny",
+    "key": "tiny"
+  },
+  "weight": "6.000",
+  "weight_unit": "lb",
+  "cost": "0.00",
+  "requires_attunement": true,
+  "attunement_detail": null,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "crossreferences": {
+    "to": []
+  }
+}

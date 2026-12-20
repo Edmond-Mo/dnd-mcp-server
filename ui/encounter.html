@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encounter</title>
+<!--
+  The live encounter view, served as an MCP App (ui://dnd/encounter). Self-contained on purpose:
+  no external scripts, fonts or bundler. It speaks the MCP Apps postMessage protocol directly:
+  ui/initialize handshake, then on every ui/notifications/tool-result it re-reads get_encounter and
+  re-renders. HP and condition edits go through the app-only ui_adjust_hp / ui_toggle_condition tools,
+  so they hit the same encounter (and character sheets) the DM's tools do.
+-->
+<style>
+  :root {
+    --ink: #1E2530; --ink-soft: #4B5563; --bg: #E7E6DC; --surface: #FBFAF6; --surface-2: #EFEEE4;
+    --border: #C9C7B8; --accent: #A15A2A; --accent-soft: #EADFCF; --good: #4B7A5E; --warn: #A9791F;
+    --danger: #8C2F2F; --danger-soft: #F0DAD5; --arcane: #6B4E71; --arcane-soft: #E7DCE8;
+    --font-display: Georgia, "Times New Roman", serif;
+    --font-body: -apple-system, "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    --ink: #E7E6DC; --ink-soft: #A9AEB8; --bg: #151920; --surface: #1D222B; --surface-2: #242A34;
+    --border: #343B47; --accent: #D08A4C; --accent-soft: #3A2C1C; --good: #7BAE8C; --warn: #D6B04C;
+    --danger: #D97E7E; --danger-soft: #3A2222; --arcane: #B090B8; --arcane-soft: #302638;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font-body); }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  h1 { font: 600 18px var(--font-display); margin: 0; }
+  .round { font-family: var(--font-mono); color: var(--ink-soft); }
+  .banner { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; }
+  .board { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; }
+  @media (max-width: 560px) { .board { grid-template-columns: 1fr; } }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  h2 { font: 600 13px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin: 0 0 8px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li.row { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; padding: 6px; border-radius: 6px; }
+  li.row + li.row { border-top: 1px solid var(--surface-2); }
+  li.current { background: var(--accent-soft); outline: 1px solid var(--accent); }
+  li.out { opacity: .5; }
+  .init { font-family: var(--font-mono); color: var(--ink-soft); text-align: right; }
+  .name { font-weight: 600; }
+  .tag { font-size: 11px; color: var(--ink-soft); margin-left: 6px; }
+  .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .bar > span { display: block; height: 100%; background: var(--good); }
+  .bar.bloodied > span { background: var(--warn); }
+  .bar.down > span { background: var(--danger); }
+  .hp { font-family: var(--font-mono); white-space: nowrap; }
+  .hp button { font: inherit; width: 22px; height: 22px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 4px; cursor: pointer; padding: 0; }
+  .chips { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { font-size: 11px; background: var(--arcane-soft); color: var(--arcane); border-radius: 10px; padding: 1px 7px; border: 0; cursor: pointer; }
+  .chip.add { background: transparent; border: 1px dashed var(--border); color: var(--ink-soft); }
+  .chip input { font: inherit; width: 90px; border: 0; background: transparent; color: var(--ink); outline: none; }
+  .next { margin-top: 8px; color: var(--ink-soft); font-size: 13px; }
+  .zones { display: grid; gap: 6px; }
+  .zone { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px; }
+  .zone b { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin-right: 6px; }
+  .token { display: inline-block; font-size: 12px; background: var(--surface-2); border-radius: 10px; padding: 1px 8px; margin: 2px 3px 0 0; }
+  .token.party { background: var(--accent-soft); }
+  .empty, .error { color: var(--ink-soft); padding: 20px; text-align: center; }
+  .error { color: var(--danger); }
+  .error-banner { border-color: var(--danger); background: var(--danger-soft); }
+  .temp { color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="root"><div class="empty">Waiting for the encounter…</div></div>
+<script>
+  "use strict"
+  const PROTOCOL_VERSION = "2026-01-26"
+  let nextId = 1
+  const pending = new Map()
+  let state = null
+  let lastError = null // the last failed edit, shown until the next successful one
+
+  const send = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve, reject })
+      send({ id, method, params })
+    })
+  const callTool = (name, args = {}) => request("tools/call", { name, arguments: args })
+
+  window.addEventListener("message", event => {
+    const message = event.data
+    if (!message || message.jsonrpc !== "2.0") return
+    if (message.id !== undefined && pending.has(message.id) && !message.method) {
+      const { resolve, reject } = pending.get(message.id)
+      pending.delete(message.id)
+      message.error ? reject(new Error(message.error.message)) : resolve(message.result)
+      return
+    }
+    if (message.method === "ui/notifications/tool-result") refresh()
+    else if (message.method === "ui/notifications/host-context-changed") applyTheme(message.params)
+    else if (message.id !== undefined) send({ id: message.id, result: {} }) // ping, teardown: acknowledge
+  })
+
+  function applyTheme(context) {
+    if (context && context.theme) document.documentElement.dataset.theme = context.theme
+  }
+
+  function reportSize() {
+    send({ method: "ui/notifications/size-changed", params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } })
+  }
+
+  async function refresh() {
+    try {
+      const result = await callTool("get_encounter")
+      const text = result.content && result.content[result.content.length - 1] && result.content[result.content.length - 1].text
+      state = result.isError ? null : JSON.parse(text)
+      render(result.isError ? text : null)
+    } catch (error) {
+      render(error.message)
+    }
+  }
+
+  async function act(name, args) {
+    try {
+      const result = await callTool(name, args)
+      if (result.isError) throw new Error(result.content[0].text)
+      lastError = null
+    } catch (error) {
+      lastError = error.message
+    }
+    refresh()
+  }
+
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props)
+    for (const child of children) node.append(child)
+    return node
+  }
+
+  function render(errorText) {
+    const root = document.getElementById("root")
+    root.replaceChildren()
+    if (!state) {
+      root.append(el("div", { className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty", textContent: errorText && !/No encounter is active/.test(errorText) ? errorText : "No fight in progress." }))
+      return reportSize()
+    }
+    const current = state.currentTurn && state.currentTurn.name
+    root.append(el("header", {}, el("h1", { textContent: "Encounter" }), el("span", { className: "round", textContent: `Round ${state.round}` })))
+    if (lastError) root.append(el("div", { className: "banner error-banner", textContent: lastError }))
+    if (state.combatOver) root.append(el("div", { className: "banner", textContent: "Combat is over." }))
+
+    const ledger = el("ol")
+    for (const c of state.combatants) {
+      const down = c.hp <= 0
+      const out = down && (!c.isPersistedCharacter || c.isDead)
+      const ratio = c.maxHp > 0 ? Math.max(0, c.hp) / c.maxHp : 0
+      const bar = el("div", { className: `bar${down ? " down" : ratio <= 0.5 ? " bloodied" : ""}` }, el("span", { style: `width:${ratio * 100}%` }))
+      const chips = el("div", { className: "chips" })
+      for (const cond of c.conditions || []) {
+        const label = `${cond.name}${cond.level ? " " + cond.level : ""}${cond.roundsRemaining !== undefined ? ` (${cond.roundsRemaining})` : ""} ×`
+        chips.append(el("button", { className: "chip", title: "Remove", textContent: label, onclick: () => act("ui_toggle_condition", { name: c.name, condition: cond.name }) }))
+      }
+      const input = el("input", { placeholder: "+ condition", onkeydown: e => { if (e.key === "Enter" && input.value.trim()) act("ui_toggle_condition", { name: c.name, condition: input.value.trim() }) } })
+      chips.append(el("span", { className: "chip add" }, input))
+      const tags = [c.isDead ? "dead" : down ? (c.isPersistedCharacter ? "dying" : "down") : "", c.zone || ""].filter(Boolean).join(" · ")
+      const hp = el("div", { className: "hp" },
+        el("button", { textContent: "−", title: "1 damage", onclick: () => act("ui_adjust_hp", { name: c.name, delta: -1 }) }),
+        ` ${c.hp}/${c.maxHp} `,
+        c.tempHp ? el("span", { className: "temp", title: "Temporary HP: damage comes off these first", textContent: `+${c.tempHp} ` }) : "",
+        el("button", { textContent: "+", title: "Heal 1", onclick: () => act("ui_adjust_hp", { name: c.name, delta: 1 }) }),
+        el("div", { className: "tag", textContent: `AC ${c.ac}` }))
+      ledger.append(el("li", { className: `row${c.name === current ? " current" : ""}${out ? " out" : ""}` },
+        el("div", { className: "init", textContent: c.initiative }),
+        el("div", {}, el("span", { className: "name", textContent: c.name }), el("span", { className: "tag", textContent: tags }), bar, chips),
+        hp))
+    }
+    const upcoming = (state.upcoming || []).map(u => u.combatant.name)
+    const initiative = el("section", {}, el("h2", { textContent: "Initiative" }), ledger,
+      el("div", { className: "next", textContent: upcoming.length ? `Next: ${upcoming.join(", ")}` : "" }))
+
+    const zones = el("div", { className: "zones" })
+    for (const zone of ["melee", "near", "far"]) {
+      const box = el("div", { className: "zone" }, el("b", { textContent: zone }))
+      for (const c of state.combatants.filter(c => c.zone === zone)) {
+        box.append(el("span", { className: `token${c.isPersistedCharacter ? " party" : ""}`, textContent: c.name }))
+      }
+      zones.append(box)
+    }
+    const unplaced = state.combatants.filter(c => !c.zone).map(c => c.name)
+    const zoneSection = el("section", {}, el("h2", { textContent: "Zones" }), zones,
+      el("div", { className: "next", textContent: unplaced.length ? `Not placed: ${unplaced.join(", ")}` : "" }))
+
+    root.append(el("div", { className: "board" }, initiative, zoneSection))
+    reportSize()
+  }
+
+  ;(async () => {
+    try {
+      const init = await request("ui/initialize", { appInfo: { name: "dnd-encounter", version: "1.0.0" }, appCapabilities: {}, protocolVersion: PROTOCOL_VERSION })
+      applyTheme(init && init.hostContext)
+      send({ method: "ui/notifications/initialized" })
+    } catch (error) {
+      render(`Couldn't connect to the host: ${error.message}`)
+      return
+    }
+    refresh()
+  })()
+</script>
+</body>
+</html>

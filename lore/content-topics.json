@@ -1,0 +1,16 @@
+[
+  { "id": "gore", "label": "graphic violence or gore" },
+  { "id": "torture", "label": "torture" },
+  { "id": "sexual-content", "label": "sexual content" },
+  { "id": "harm-to-children", "label": "harm to children" },
+  { "id": "animal-harm", "label": "animal harm" },
+  { "id": "self-harm", "label": "self-harm" },
+  { "id": "abuse", "label": "abuse" },
+  { "id": "slavery", "label": "slavery" },
+  { "id": "bigotry", "label": "real-world bigotry" },
+  { "id": "drug-use", "label": "drug use" },
+  { "id": "body-horror", "label": "body horror" },
+  { "id": "spiders", "label": "spiders" },
+  { "id": "insects", "label": "insects" },
+  { "id": "drowning", "label": "drowning" }
+]

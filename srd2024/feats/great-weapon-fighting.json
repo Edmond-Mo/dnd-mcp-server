@@ -1,0 +1,31 @@
+{
+  "key": "srd-2024_great-weapon-fighting",
+  "has_prerequisite": true,
+  "benefits": [
+    {
+      "desc": "When you roll damage for an attack you make with a Melee weapon that you are holding with two hands, you can treat any 1 or 2 on a damage die as a 3. The weapon must have the Two-Handed or Versatile property to gain this benefit."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Great Weapon Fighting",
+  "desc": "",
+  "prerequisite": "Fighting Style Feature",
+  "type": "Fighting Style",
+  "crossreferences": {
+    "to": []
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "key": "srd-2024_plate-armor-of-etherealness",
+  "name": "Plate Armor of Etherealness",
+  "desc": "While you're wearing this armor, you can take a Magic action and use a command word to gain the effect of the Etherealness spell. The spell ends immediately if you remove the armor or take a Magic action to repeat the command word. This property of the armor can't be used again until the next dawn.",
+  "category": {
+    "name": "Armor",
+    "key": "armor"
+  },
+  "rarity": {
+    "name": "Legendary",
+    "key": "legendary",
+    "rank": 5
+  },
+  "weapon": null,
+  "armor": {
+    "name": "Plate Armor",
+    "key": "srd-2024_plate-armor",
+    "category": "heavy",
+    "ac_base": 18,
+    "ac_display": "18",
+    "ac_add_dexmod": false,
+    "ac_cap_dexmod": null,
+    "grants_stealth_disadvantage": true,
+    "strength_score_required": 15
+  },
+  "size": {
+    "name": "Tiny",
+    "key": "tiny"
+  },
+  "weight": "0.000",
+  "weight_unit": "lb",
+  "cost": "0.00",
+  "requires_attunement": true,
+  "attunement_detail": null,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "crossreferences": {
+    "to": []
+  }
+}

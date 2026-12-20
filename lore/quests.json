@@ -1,0 +1,881 @@
+[
+  {
+    "name": "The Missing Shipment",
+    "description": "A merchant caravan bound for town vanished on the north road a week ago. Nothing but an overturned cart was found.",
+    "notes": "Good low-level hook; something is guarding the pass.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Blackthorn's Secret",
+    "description": "Townsfolk whisper that Lord Varnas Kell is hiding something in his manor's cellar -- and that his guards have gotten more aggressive lately.",
+    "notes": "Ties into Lord Varnas Kell and Blackthorn Manor.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Chapel's Bell",
+    "description": "The bell in the long-abandoned Sunken Chapel has started ringing at midnight. No one has gone to check why.",
+    "notes": "Ties into the Sunken Chapel; good horror/mystery hook.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Debt of Iron",
+    "description": "Grum Ironhide owes a debt to someone he refuses to name, and the deadline to pay is approaching fast.",
+    "notes": "Ties into Grum Ironhide; can escalate into a confrontation with a creditor.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Silence in the Hollow",
+    "description": "No word has come from the mining village of Ember Hollow in over a week. Messengers sent to check haven't returned either.",
+    "notes": "Ties into Ember Hollow; good hook for a short travel arc.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Vanishing Orchard",
+    "description": "Every tree in a prized orchard went bare overnight -- fruit, leaves, and all -- with no sign of what stripped them.",
+    "notes": "Good low-level mystery; could tie into a fey bargain gone wrong or a hungry blight.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Letters from No One",
+    "description": "A shopkeeper has been receiving threatening letters signed by someone who's been dead for years.",
+    "notes": "Could resolve as impersonation, a haunting, or a very patient grudge passed down.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Second Shadow",
+    "description": "A well-known local has reportedly been seen in two places at once by multiple credible witnesses.",
+    "notes": "Good hook for a doppelganger, illusion magic, or a hidden twin.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Counted Coins",
+    "description": "The town treasury's numbers don't add up, and the ledger keeper responsible for them has gone missing.",
+    "notes": "Can escalate into embezzlement, blackmail, or a cover-up reaching higher than expected.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Painting That Watches",
+    "description": "A portrait hanging in a manor's hall seems to shift expression whenever no one is looking directly at it.",
+    "notes": "Could hide a trapped spirit, a cursed enchantment, or a scrying device.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Echoes in the Well",
+    "description": "Voices have been heard coming from the town well after dark, speaking in a language no one can identify.",
+    "notes": "Ties well to an underground passage, a bound spirit, or something that's been down there longer than the well itself.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Butcher's Silence",
+    "description": "The town butcher has stopped speaking entirely and refuses to explain why, even to family.",
+    "notes": "Could be a curse, a witnessed crime, or a bargain that demanded his silence.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Locked Room",
+    "description": "A room in a well-known inn has stayed locked for a decade, and the innkeeper refuses to say what's inside.",
+    "notes": "Could hide a tragedy, a body, or something the innkeeper is protecting rather than hiding.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "Blood on the Ledger",
+    "description": "A merchant's account books have turned up stained with blood that isn't his own.",
+    "notes": "Good entry point into a larger criminal or political conspiracy.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Repeating Dream",
+    "description": "Several unconnected townsfolk report having had the exact same nightmare on the same night.",
+    "notes": "Could point to a shared magical threat, a prophetic omen, or a creature feeding on dreams.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Ash Without Fire",
+    "description": "A house burned to ash overnight, yet no neighbor reported seeing flame, smoke, or smelling smoke at all.",
+    "notes": "Good hook for a magical assassination or a creature that consumes rather than burns.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Taken at Dusk",
+    "description": "A child went missing from their bed overnight, the window left open with no sign of forced entry.",
+    "notes": "Could involve fey abduction, a kidnapping ring, or something that walked in on its own.",
+    "mood": "grim",
+    "topics": [
+      "harm-to-children"
+    ]
+  },
+  {
+    "name": "The Debtor's Cage",
+    "description": "A local has been imprisoned by a loan shark in a hidden cellar somewhere in town.",
+    "notes": "Good low-stakes rescue with a morally gray target for the party's justice.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Lost in the Deep",
+    "description": "A group of miners is trapped behind a cave-in with dwindling air and no clear way for rescuers to reach them in time.",
+    "notes": "Tense timed rescue; consider pairing with something disturbed by the collapse.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Kidnapped Bride",
+    "description": "A wedding was interrupted the night before the ceremony when the bride vanished from her locked room.",
+    "notes": "Could reveal a jilted suitor, a political plot, or the bride's own hidden secret.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Stranded on the Reef",
+    "description": "Survivors of a shipwreck are stranded on a reef, waiting for rescue before the rising tide takes them.",
+    "notes": "Good timed hook with a naval or coastal flavor.",
+    "mood": "grim",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "The Cultists' Captive",
+    "description": "A prisoner is being held for a ritual planned to take place at the next full moon.",
+    "notes": "Good hook for introducing a recurring cult antagonist.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Behind Enemy Lines",
+    "description": "A scout was captured during a recent border skirmish and now needs to be extracted before questioning turns to worse.",
+    "notes": "Good hook for a military or wartime campaign arc.",
+    "mood": "grim",
+    "topics": [
+      "torture"
+    ]
+  },
+  {
+    "name": "The Forgotten Ward",
+    "description": "An orphaned child has been left alone in a condemned building for days, too afraid to leave.",
+    "notes": "Low-key emotional hook that can lead into a larger investigation of why they were left behind.",
+    "mood": "bittersweet",
+    "topics": [
+      "harm-to-children"
+    ]
+  },
+  {
+    "name": "The Vault That Isn't There",
+    "description": "A wealthy merchant's true vault is rumored to be hidden behind an illusion somewhere within his own estate.",
+    "notes": "Good heist hook built around finding, not just cracking, the vault.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Under the Auctioneer's Nose",
+    "description": "A dangerous artifact is set to be sold at auction to entirely the wrong buyer, and it needs to disappear before the gavel falls.",
+    "notes": "Good hook for a social-stealth heist during a public event.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Guildmaster's Ledger",
+    "description": "A set of incriminating records needs to be stolen from a thieves' guild before they're used as blackmail against an ally.",
+    "notes": "Ironic heist -- stealing from thieves for a change.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "A Crown for a Crown",
+    "description": "A stolen royal heirloom needs to be recovered before it's smuggled out of the region entirely.",
+    "notes": "Good hook with a ticking clock and a political dimension.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Midnight Exchange",
+    "description": "A black-market trade of stolen magic items is set to conclude at midnight, and it needs to be intercepted first.",
+    "notes": "Good hook for a stakeout-turned-heist or ambush.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Bones of the Vault",
+    "description": "A tomb's treasure is sealed behind a series of magical traps that reset every dawn, forcing any thieves to work in a single night.",
+    "notes": "Good timed dungeon-heist hybrid.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Forger's Debt",
+    "description": "A set of forged documents needs to be recovered before they're used to seize a family's ancestral land.",
+    "notes": "Could tie into local nobility and land disputes.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Silver Tongue, Sticky Fingers",
+    "description": "A specific item at a noble's gala needs to be lifted, whether by talking their way in or slipping past the guards.",
+    "notes": "Good flexible hook that rewards both social and stealth approaches.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Succession Games",
+    "description": "A noble's sudden death has thrown the line of inheritance into open dispute among several rival claimants.",
+    "notes": "Good long-arc hook for a political campaign.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Poisoned Feast",
+    "description": "Someone attempted to poison a diplomatic dinner, and suspicion now falls on everyone who was present.",
+    "notes": "Good locked-room mystery with political stakes.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Whispers of Rebellion",
+    "description": "Rumors suggest a faction within the town guard is quietly planning to overthrow local leadership.",
+    "notes": "Good hook for a slow-burn infiltration or loyalty test.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "A Marriage of Convenience",
+    "description": "Two rival noble houses are being pressured into a political marriage that neither side actually wants.",
+    "notes": "Good hook for negotiation, sabotage, or unlikely romance.",
+    "mood": "funny",
+    "topics": [
+      "abuse"
+    ]
+  },
+  {
+    "name": "The Forged Treaty",
+    "description": "A peace treaty between two factions may have been secretly altered before it was signed.",
+    "notes": "Could escalate into open conflict if not resolved quickly.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Loyalty for Sale",
+    "description": "A trusted advisor has been quietly feeding sensitive information to a rival faction.",
+    "notes": "Good hook for a betrayal reveal mid-campaign.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Puppet Council",
+    "description": "A town council appears to be making decisions under duress from an unseen, unnamed influence.",
+    "notes": "Could reveal blackmail, mind control, or a hidden power behind the throne.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Blood Money",
+    "description": "A noble house's considerable wealth turns out to be funded by something far less respectable than trade.",
+    "notes": "Good hook for exposing corruption tied to an established NPC or house.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Wyrmsign",
+    "description": "Villagers report a shadow passing overhead at night, too large to belong to any known bird.",
+    "notes": "Good hook for a young dragon or wyvern establishing territory nearby.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Thing in the Silo",
+    "description": "Something has taken up residence in an abandoned grain silo and refuses to leave quietly.",
+    "notes": "Good contained, low-level monster encounter.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Howls at the Treeline",
+    "description": "Wolves near a logging camp have started behaving unnaturally -- coordinated, bold, and unafraid of fire.",
+    "notes": "Could point to a dire wolf alpha or a druid's influence gone wrong.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Pale Rider",
+    "description": "A ghostly figure on horseback has been seen chasing travelers along a lonely stretch of road.",
+    "notes": "Good undead-flavored hook; consider a wraith or vengeful spirit bound to the road.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Nest in the Rafters",
+    "description": "A creature has built a nest in the rafters of the town's largest building, and it's steadily growing.",
+    "notes": "Good escalating hook -- deal with it now, or deal with a bigger problem later.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Chewed Bridge",
+    "description": "Something has been gnawing through the support beams of a critical bridge, night after night.",
+    "notes": "Good hook for an ankheg, rust monster, or burrowing predator.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Eyes in the Grain",
+    "description": "Farmers report a presence watching them from the fields just past the treeline at dusk.",
+    "notes": "Could be a scout for a larger threat, or a lone predator sizing up prey.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Serpent's Toll",
+    "description": "A river serpent demands a toll of livestock -- or worse -- from any boat that dares pass its stretch of water.",
+    "notes": "Good hook for a negotiation-or-combat encounter with a territorial creature.",
+    "mood": "grim",
+    "topics": [
+      "animal-harm"
+    ]
+  },
+  {
+    "name": "Bounty on the Wind",
+    "description": "A monster hunters' guild has posted a large reward for a creature that no one who's actually seen it has lived to describe.",
+    "notes": "Good open-ended hook that rewards investigation before confrontation.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Map in the Wall",
+    "description": "A hidden map was discovered stuffed inside an old wall during a routine renovation.",
+    "notes": "Good classic treasure-hunt starter hook.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Legacy of the Last Expedition",
+    "description": "A previous adventuring party never returned from a nearby ruin, and their gear was recently found scattered outside it.",
+    "notes": "Good hook for retracing another party's failed steps.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Sunken Manifest",
+    "description": "A shipping company will pay handsomely for cargo lost when one of their vessels sank offshore.",
+    "notes": "Good hook for an underwater recovery job.",
+    "mood": "wondrous",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Riddle of the Twin Peaks",
+    "description": "An old riddle passed down for generations may point to treasure hidden somewhere between two distant mountain peaks.",
+    "notes": "Good hook for a longer overland exploration arc.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Collector's Wishlist",
+    "description": "An eccentric collector is paying handsomely for a very specific list of rare and dangerous items.",
+    "notes": "Good framework hook for stringing together several unrelated smaller quests.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Echoes of a Lost Kingdom",
+    "description": "Scholars believe they've found evidence of a kingdom's true capital, long dismissed as pure myth.",
+    "notes": "Good hook for a large-scale ruin exploration.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Buried Caravan",
+    "description": "A trade caravan vanished decades ago; recent flooding revealed a wagon wheel jutting up out of the earth nearby.",
+    "notes": "Good hook combining mystery and excavation.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Key Without a Door",
+    "description": "An ornate key was recovered with no lock known to match it, and its original owner is a mystery.",
+    "notes": "Good slow-burn hook for a recurring object across multiple sessions.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Last Page",
+    "description": "A recovered journal from a ruin ends abruptly mid-sentence -- the rest of it may still be out there.",
+    "notes": "Good hook for a multi-part exploration arc following the journal's trail.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Under the Old Oak",
+    "description": "Local legend claims treasure is buried beneath the town's oldest tree, though no one has ever dared to check.",
+    "notes": "Good simple hook that can hide something far stranger than gold.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "What the Mirror Shows",
+    "description": "Every mirror in one particular house reflects a room that doesn't actually exist anywhere in the building.",
+    "notes": "Good hook for a pocket dimension, curse, or trapped spirit.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Hollow Choir",
+    "description": "Singing can be heard drifting from the town cemetery on certain nights, always the same mournful hymn.",
+    "notes": "Good hook for restless dead or a ritual gone wrong long ago.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Skin Deep",
+    "description": "A well-known resident has started behaving like a completely different person, and their family is terrified.",
+    "notes": "Good hook for possession, a body swap, or a doppelganger replacement.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Feast That Never Ends",
+    "description": "A dinner party from a week ago apparently never actually stopped -- the guests are still seated, unmoving, at the table.",
+    "notes": "Good disturbing hook for a curse or time-loop effect.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Grave Soil",
+    "description": "Freshly disturbed earth keeps appearing over an already-occupied grave, night after night, with no explanation.",
+    "notes": "Good hook for something trying to dig its way either in or out.",
+    "mood": "eerie",
+    "topics": [
+      "body-horror"
+    ]
+  },
+  {
+    "name": "The Uninvited Guest",
+    "description": "A figure appears in every photograph and painting from a recent wedding, though no one remembers inviting or even seeing them.",
+    "notes": "Good hook for a subtle, unsettling supernatural presence.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Where the Candles Go Out",
+    "description": "Candlelight extinguishes itself in one particular house, always at the exact same hour each night.",
+    "notes": "Good hook for a bound spirit or an old, unresolved tragedy.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Weeping Statue",
+    "description": "A statue in the town square has begun to weep something that isn't water.",
+    "notes": "Good hook that can escalate from curiosity to genuine dread.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Borrowed Time",
+    "description": "Several elderly townsfolk have suddenly grown decades younger overnight, with no memory of how.",
+    "notes": "Good hook for a life-draining curse or a desperate, unethical bargain.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Border Dispute",
+    "description": "Two neighboring settlements are on the verge of open conflict over a disputed stretch of farmland.",
+    "notes": "Good hook for negotiation, sabotage, or outright mediation under pressure.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Deserters",
+    "description": "A group of deserting soldiers has taken refuge nearby, hunted by their former commanders for reasons that aren't entirely clear.",
+    "notes": "Good morally gray hook -- deserters aren't always cowards.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Siege That Wasn't",
+    "description": "An advancing army mysteriously turned back before ever reaching a besieged town, and no one knows why.",
+    "notes": "Good mystery hook layered onto a wartime setting.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Supply Lines",
+    "description": "A vital supply route to a frontier garrison has been repeatedly ambushed, and the garrison is running low.",
+    "notes": "Good escort or investigation hook depending on approach.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Peace That Failed",
+    "description": "A recent ceasefire has broken down, and someone needs to determine who actually fired the first shot.",
+    "notes": "Good hook for a false-flag conspiracy.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Old Grudges",
+    "description": "A conflict thought settled generations ago is reigniting because of a wrong recently uncovered by accident.",
+    "notes": "Good hook tying present conflict to a buried historical event.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Mercenary's Contract",
+    "description": "A mercenary company is deciding whether to honor or break a contract that's turned morally questionable.",
+    "notes": "Good hook for the party to influence from either side.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Scorched Earth",
+    "description": "Retreating forces have been burning everything behind them, including villages that had already surrendered peacefully.",
+    "notes": "Good hook for a wartime moral crisis and a chance to intervene.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Cursed Bloodline",
+    "description": "A noble family's heirs keep dying in the same strange way, generation after generation.",
+    "notes": "Good long-arc hook tying a family's fate to an old, unresolved wrong.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Backfired Blessing",
+    "description": "A well-meaning blessing cast over a newborn has instead brought a steady string of misfortunes to the family.",
+    "notes": "Good hook for identifying and reversing a magical mistake.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Talking Wound",
+    "description": "An injury refuses to heal and has started whispering things the victim doesn't want to hear.",
+    "notes": "Good body-horror hook with a mystery at its core.",
+    "mood": "eerie",
+    "topics": [
+      "body-horror"
+    ]
+  },
+  {
+    "name": "The Shattered Familiar",
+    "description": "A wizard's bond with their familiar broke violently, and both parties are now suffering serious consequences.",
+    "notes": "Good hook for restoring a broken magical bond before it's too late.",
+    "mood": "eerie",
+    "topics": [
+      "animal-harm"
+    ]
+  },
+  {
+    "name": "Wishing Well Gone Wrong",
+    "description": "A well long used by locals for wishes has started granting them -- disastrously literally.",
+    "notes": "Good hook that can be equal parts comedic and dangerous.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Swapped Shadow",
+    "description": "Someone's shadow has begun acting independently of them, apparently with its own intentions.",
+    "notes": "Good hook for a shadow-plane intrusion or a curse taking on a life of its own.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Unraveling",
+    "description": "A powerful old enchantment holding a structure together is failing, and whatever it was containing is not nothing.",
+    "notes": "Good hook combining a countdown with a dungeon-style reveal.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Ambassador's Demands",
+    "description": "A foreign ambassador's requests are growing steadily more unreasonable, and no one wants to be the one to refuse first.",
+    "notes": "Good hook for balancing diplomacy against local pride.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Trade Rights",
+    "description": "Securing fair trade terms with a reclusive community that has always avoided outsiders entirely.",
+    "notes": "Good hook for slow trust-building rather than a quick resolution.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Reluctant Alliance",
+    "description": "Convincing two proud, mutually distrustful factions to cooperate against a shared, greater threat.",
+    "notes": "Good hook for a campaign's midpoint turning point.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "Word of Honor",
+    "description": "Mediating a bitter dispute where both sides insist, with total conviction, that the other broke a sacred oath first.",
+    "notes": "Good hook where the truth is genuinely ambiguous.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Price of Passage",
+    "description": "Negotiating safe passage through territory controlled by a group with no obvious reason to trust strangers.",
+    "notes": "Good hook for a travel arc's opening obstacle.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Debt Unpaid",
+    "description": "A former adventurer wants help fixing a mistake from their past before it finally catches up with them.",
+    "notes": "Good hook for connecting the party to an established NPC's backstory.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "Amends",
+    "description": "A retired criminal is trying to make things right with the family of someone they once wronged.",
+    "notes": "Good quiet, character-driven hook with no combat required.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Last Apprentice",
+    "description": "A dying master wants their estranged apprentice found before it's too late to reconcile.",
+    "notes": "Good hook for a bittersweet, time-sensitive personal quest.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "Breaking the Cycle",
+    "description": "Someone trying to escape a family legacy of crime is being pulled back in against their will.",
+    "notes": "Good hook for a rescue with a strong moral dimension.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "A Name Cleared",
+    "description": "Proving a long-dead ancestor's innocence in a crime that still shadows their living descendants.",
+    "notes": "Good hook combining investigation with a personal, generational stake.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Unfinished Promise",
+    "description": "Fulfilling a dying friend's final request, which turns out to be considerably more complicated than expected.",
+    "notes": "Good emotional hook that can open into a larger adventure.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Drying Wells",
+    "description": "Every well in a village has run dry within days of each other, with no explanation anyone can find.",
+    "notes": "Good hook for an underground disruption or a deliberate act of sabotage.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Blight on the Harvest",
+    "description": "Crops across the region are rotting in the field overnight despite appearing perfectly healthy the day before.",
+    "notes": "Good hook for a curse, disease, or magical contamination.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Restless Ground",
+    "description": "Minor earthquakes have been increasing in frequency near a town with no prior history of seismic activity.",
+    "notes": "Good hook for something large stirring underground.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Foul Tide",
+    "description": "Fish have been washing up dead along the coast, and the water itself has begun to smell distinctly wrong.",
+    "notes": "Good hook for aquatic contamination or an offshore threat.",
+    "mood": "grim",
+    "topics": [
+      "animal-harm"
+    ]
+  },
+  {
+    "name": "The Choking Fog",
+    "description": "An unnatural fog has settled over a valley and refuses to lift, leaving everyone inside it uneasy.",
+    "notes": "Good hook for a slow-building horror or a magical containment breach.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Where the River Turned",
+    "description": "A river changed course overnight, flooding one village and entirely draining another's water source.",
+    "notes": "Good hook connecting two settlements through a single shared disaster.",
+    "mood": "bittersweet",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Silence from the Deep",
+    "description": "Prospectors near the ruins of Karth Molun have stopped sending word. The old watch-wards over the site, quietly tended for generations, have gone dark for the first time in living memory.",
+    "notes": "Ties into the Ruins of Karth Molun; good hook for an ancient, impersonal calamity waking rather than a schemer.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Last Rite of Var'nesh",
+    "description": "Offerings keep disappearing from the ruined Cracked Altar outside town, and no priest has claimed responsibility for them in decades.",
+    "notes": "Ties into Prelate Ashur Vane and Ashen Sanctum; good slow-burn hook building from petty theft to full resurrection horror.",
+    "mood": "eerie",
+    "topics": [
+      "body-horror"
+    ]
+  },
+  {
+    "name": "The Missing Monarch",
+    "description": "The king has been missing for two weeks, and the chancellor governing in his absence has just proposed making the arrangement permanent.",
+    "notes": "Ties into Chancellor Petra Voss and Concord Spire; good hook for a court-intrigue campaign where the 'villain' has a genuinely defensible case.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Blood and Banners",
+    "description": "A generations-old rivalry between two noble houses has stopped being about pride and started leaving bodies.",
+    "notes": "Ties into Baroness Vesper Thorne; good long-arc hook for a political campaign with real stakes.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Where the Trees Turn",
+    "description": "Patrols report patches of forest floor rearranged overnight near Greenspire's sealed lower boughs -- roots pulled up, trees subtly repositioned, as if something is slowly reclaiming the ground.",
+    "notes": "Ties into The Rootbound One and The Bonewood; good escalating wilderness-horror hook.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Taken to the Pit",
+    "description": "A traveler pulled through the Rift of Aeth's unstable tear returned days later, alive but changed, and won't say what happened to them on the other side.",
+    "notes": "Ties into Xaphrenne the Six-Bladed and The Rift of Aeth; good hook for a planar dungeon-crawl campaign.",
+    "mood": "eerie",
+    "topics": [
+      "torture"
+    ]
+  },
+  {
+    "name": "The Falling City",
+    "description": "One of Skyreach Bazaar's four ancient levitation rings has begun to fail, and the only sky-captain offering to fix it wants the city's trust as payment, not coin.",
+    "notes": "Ties into Captain Ysolt Windrazor and Skyreach Bazaar; good hook for an airship-heavy exploration campaign.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Rigged Bracket",
+    "description": "A promising student vanished mid-tournament, and the faculty running Verdant Spire Academy's magical competition have quietly stopped discussing it.",
+    "notes": "Ties into Magus Corvindale Ashthorn and Verdant Spire Academy; good hook for a competition-format campaign.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Silence in the Gearworks",
+    "description": "One district of the Clockwork Undercity has stopped answering its maintenance bell, its constructs still moving -- just no longer to any pattern the gnomes recognize.",
+    "notes": "Ties into The Undercity's Warden and The Clockwork Undercity; good hook for a construct-heavy dungeon crawl.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "A Star That Shouldn't Be",
+    "description": "Astronomers at Starwatch Temple have recorded the same impossible star appearing in the sky three nights running, in exactly the same place each time.",
+    "notes": "Ties into The Star-Fallen Mind and Starwatch Temple; good hook for a slow-build cosmic horror campaign.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "A Very Small Catastrophe",
+    "description": "This year's Festival of Fools has tipped from harmless mischief into real chaos -- swapped stalls, vanished goods, and a prankster clearly in over her head.",
+    "notes": "Ties into Wisp; good lighthearted, low-stakes hook that can still teach a lesson about knowing when to stop.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Sealed Hold",
+    "description": "The Astral Wreck's cargo hold has stayed sealed for generations, its wards weakening every year -- and a notorious pirate captain has just started openly hunting for what's inside.",
+    "notes": "Ties into Captain Blackmoor Reyes and The Astral Wreck; good hook for a race-against-a-rival dungeon delve.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Spillover",
+    "description": "Small magical mishaps around the toppled Cracked Spire have been growing for months: milk that curdles into glass, a well that fills from the bottom of the sky. Last night a farmhouse near the ruin swapped places with somewhere else for an hour.",
+    "notes": "Ties into Archmage Voltaire Sennes and The Cracked Spire; each mishap should be a little bigger than the last, so the tear's growth is visible before anyone names a cause.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Hag's Due",
+    "description": "Livestock at the edge of Gallowmere Fen are being slaughtered in a deliberate pattern, one farm at a time, and the farmers being hit all have a grandparent who once went into the fen to ask for something.",
+    "notes": "Ties into Grizelda of the Fen; the slaughter is payment being collected, not hunting, so tracking a beast leads nowhere and tracing old bargains leads everywhere.",
+    "mood": "eerie",
+    "topics": [
+      "animal-harm"
+    ]
+  },
+  {
+    "name": "The Dragon's Letter",
+    "description": "A letter in careful, elegant handwriting has reached Wolfden's council, offering peace and the return of two lost logging crews in exchange for the forest north of the river.",
+    "notes": "Ties into Ashcaller and Duskwood Thicket; the dragon wins by splitting the council, so every faction in town should have a reason to accept or refuse.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Watch on the Walls",
+    "description": "Every night a woman in an old-fashioned gown paces the walls of Wraithhold, the keep that broke a siege generations ago, and lately she has started calling down to the living by name.",
+    "notes": "Ties into The Lady in the Glass and Wraithhold; she is waiting for a relief force, so proof that the siege ended matters more than any weapon.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Same Week",
+    "description": "Suncrest Vale is living the same week over and over. Most people notice only small wrongnesses, such as wine that tastes of next year or a stranger who greets them like an old friend, and the wrongnesses grow with every loop.",
+    "notes": "Ties into Archivist Nyx Temperance; let the PC keep a little more memory each loop than the locals do, so investigation can build across repeats.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The House Always Wins",
+    "description": "The goblin carnival in Thornwick's square pays out to the house on every game, and purses keep vanishing in the crowd, but the halfling council is reluctant to throw out the only festival act anyone has enjoyed in years.",
+    "notes": "Ties into Ringmaster Cragspittle; the carnival is genuinely fun, so exposing it costs the town something it likes.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Unlit Signal",
+    "description": "Highspire Monastery has missed three signal fires in a row. The single bridge to it is intact, and the monks' code forbids them from crossing it more than once in a lifetime.",
+    "notes": "Ties into Lord Kuroga and Highspire Monastery; the monks inside are split over an oath, and each faction believes the other broke it first.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "What the Ice Gave Back",
+    "description": "The retreating glacier above Frostmere Reach has exposed a frozen village older than any clan's memory, its people dead in their doorways facing north, and the raiding clans that once fought each other are gathering under one frost giant's banner.",
+    "notes": "Ties into Skarde Frostreaver; the frozen village is evidence that his prophecy of a killing winter may be true, which makes him harder to simply oppose.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Disturbed Rest",
+    "description": "Graves around the Hollowmere Catacombs are being opened and closed again with care, the bodies inside rearranged rather than taken, and the town's beloved historian keeps changing the subject.",
+    "notes": "Ties into Thalos Grimm and the Hollowmere Catacombs; the careful rearrangement is ritual work, which points to a scholar, not a ghoul.",
+    "mood": "eerie",
+    "topics": [
+      "body-horror"
+    ]
+  }
+]

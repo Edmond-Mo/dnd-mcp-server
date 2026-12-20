@@ -1,0 +1,31 @@
+{
+  "key": "srd-2024_savage-attacker",
+  "has_prerequisite": false,
+  "benefits": [
+    {
+      "desc": "You've trained to deal particularly damaging strikes. Once per turn when you hit a target with a weapon, you can roll the weapon's damage dice twice and use either roll against the target."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Savage Attacker",
+  "desc": "",
+  "prerequisite": "",
+  "type": "Origin",
+  "crossreferences": {
+    "to": []
+  }
+}

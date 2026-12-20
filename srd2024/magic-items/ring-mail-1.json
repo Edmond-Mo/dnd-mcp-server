@@ -1,0 +1,53 @@
+{
+  "key": "srd-2024_ring-mail-plus-1",
+  "name": "Ring Mail (+1)",
+  "desc": "You have a bonus to Armor Class while wearing this armor. The bonus is determined by its rarity.",
+  "category": {
+    "name": "Armor",
+    "key": "armor"
+  },
+  "rarity": {
+    "name": "Uncommon",
+    "key": "uncommon",
+    "rank": 2
+  },
+  "weapon": null,
+  "armor": {
+    "name": "Ring Mail",
+    "key": "srd-2024_ring-mail",
+    "category": "heavy",
+    "ac_base": 14,
+    "ac_display": "14",
+    "ac_add_dexmod": false,
+    "ac_cap_dexmod": null,
+    "grants_stealth_disadvantage": true,
+    "strength_score_required": null
+  },
+  "size": {
+    "name": "Tiny",
+    "key": "tiny"
+  },
+  "weight": "40.000",
+  "weight_unit": "lb",
+  "cost": "0.00",
+  "requires_attunement": false,
+  "attunement_detail": null,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "crossreferences": {
+    "to": []
+  }
+}

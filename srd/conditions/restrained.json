@@ -1,0 +1,11 @@
+{
+  "index": "restrained",
+  "name": "Restrained",
+  "desc": [
+    "- A restrained creature's speed becomes 0, and it can't benefit from any bonus to its speed.",
+    "- Attack rolls against the creature have advantage, and the creature's attack rolls have disadvantage.",
+    "- The creature has disadvantage on Dexterity saving throws."
+  ],
+  "url": "/api/2014/conditions/restrained",
+  "updated_at": "2026-04-01T20:35:36.710Z"
+}

@@ -1,0 +1,31 @@
+{
+  "key": "srd-2024_two-weapon-fighting",
+  "has_prerequisite": true,
+  "benefits": [
+    {
+      "desc": "When you make an extra attack as a result of using a weapon that has the Light property, you can add your ability modifier to the damage of that attack if you aren't already adding it to the damage."
+    }
+  ],
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "name": "Two-Weapon Fighting",
+  "desc": "",
+  "prerequisite": "Fighting Style Feature",
+  "type": "Fighting Style",
+  "crossreferences": {
+    "to": []
+  }
+}

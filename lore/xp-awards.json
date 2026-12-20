@@ -1,0 +1,10 @@
+{
+  "_note": "What the server pays the party when upsert_quest records a result (party.ts questXP): each character gets their own level's XP threshold for an encounter of this difficulty, as award_xp's difficulty does. Set from scripts/simulatePacing.ts (reports/Narrative cohesion requirements.md, R2.8): quest pay is a small share of a session's XP, so it changes the pace by at most 0.1 session per level; these keep levels 4-10 at 2-2.3 sessions each.",
+  "completion": {
+    "plain": "easy",
+    "mcguffin": "easy",
+    "aftermath": "easy",
+    "villain": "medium"
+  },
+  "stagePushedBack": "easy"
+}

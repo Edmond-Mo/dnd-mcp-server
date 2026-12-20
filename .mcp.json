@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dnd_mcp": {
+      "command": "npx",
+      "args": ["tsx", "src/index.ts"]
+    }
+  }
+}

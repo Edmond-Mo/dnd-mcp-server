@@ -1,0 +1,53 @@
+{
+  "key": "srd-2024_leather-armor-plus-2",
+  "name": "Leather Armor (+2)",
+  "desc": "You have a bonus to Armor Class while wearing this armor. The bonus is determined by its rarity.",
+  "category": {
+    "name": "Armor",
+    "key": "armor"
+  },
+  "rarity": {
+    "name": "Rare",
+    "key": "rare",
+    "rank": 3
+  },
+  "weapon": null,
+  "armor": {
+    "name": "Leather Armor",
+    "key": "srd-2024_leather-armor",
+    "category": "light",
+    "ac_base": 11,
+    "ac_display": "11 + Dex modifier",
+    "ac_add_dexmod": true,
+    "ac_cap_dexmod": null,
+    "grants_stealth_disadvantage": false,
+    "strength_score_required": null
+  },
+  "size": {
+    "name": "Tiny",
+    "key": "tiny"
+  },
+  "weight": "10.000",
+  "weight_unit": "lb",
+  "cost": "0.00",
+  "requires_attunement": false,
+  "attunement_detail": null,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "crossreferences": {
+    "to": []
+  }
+}

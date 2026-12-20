@@ -1,0 +1,47 @@
+{
+  "key": "srd-2024_javelin",
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "properties": [
+    {
+      "property": {
+        "name": "Slow",
+        "type": "Mastery",
+        "desc": "If you hit a creature with this weapon and deal damage to it, you can reduce its Speed by 10 feet until the start of your next turn. If the creature is hit more than once by weapons that have this property, the Speed reduction doesn't exceed 10 feet."
+      },
+      "detail": null
+    },
+    {
+      "property": {
+        "name": "Thrown",
+        "type": null,
+        "desc": "If a weapon has the Thrown property, you can throw the weapon to make a ranged attack, and you can draw that weapon as part of the attack. If the weapon is a Melee weapon, use the same ability modifier for the attack and damage rolls that you use for a melee attack with that weapon."
+      },
+      "detail": "Range 30/120"
+    }
+  ],
+  "damage_type": {
+    "name": "Piercing",
+    "key": "piercing"
+  },
+  "distance_unit": "feet",
+  "name": "Javelin",
+  "damage_dice": "1d6",
+  "range": 30,
+  "long_range": 120,
+  "is_simple": true,
+  "is_improvised": false
+}

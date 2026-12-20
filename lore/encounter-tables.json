@@ -1,0 +1,253 @@
+{
+  "hazards": [
+    {
+      "text": "The path ahead has collapsed or flooded; going around costs time, going through costs a risky check.",
+      "mood": "grim",
+      "topics": [
+        "drowning"
+      ]
+    },
+    {
+      "text": "Sudden foul weather: driving rain, hail or blinding fog rolls in and stays for hours.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "A rotten bridge, a loose ledge or thin ice gives way under the lead traveler.",
+      "mood": "grim",
+      "topics": [
+        "drowning"
+      ]
+    },
+    {
+      "text": "Biting insects, bad water or spoiled food: someone risks falling sick.",
+      "mood": "grim",
+      "topics": [
+        "insects"
+      ]
+    },
+    {
+      "text": "A rockfall, a falling tree or a sinkhole, without warning.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "Something essential breaks or goes missing: a strap, a waterskin, a lantern, a map.",
+      "mood": "funny",
+      "topics": []
+    },
+    {
+      "text": "The party gets turned around; the landmark they were following isn't where it should be.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "A stampede of panicked animals tears through, fleeing something the party can't see yet.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "An old trap, snare or pit dug by someone long gone.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "Smoke on the wind: a wildfire, a burning farm or a pyre, close and spreading.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "Exhaustion bites: the terrain is brutal and everyone feels it.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "Noise carries: the party is overheard by someone they would rather avoid.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "A thick fog settles in, and voices in it call the travelers by name.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "The ground goes cold and the shadows point the wrong way; anyone who rests here wakes up tired.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "Wild magic hangs in the air: spells cast here go a little wrong, or a little too right.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A cloud of glowing spores drifts across the trail; breathing it makes people giddy and careless.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "The river runs uphill for a stretch, and anyone wading across gets pulled the wrong way.",
+      "mood": "wondrous",
+      "topics": [
+        "drowning"
+      ]
+    },
+    {
+      "text": "A flooded village blocks the road; the only way through is wading past homes someone just left.",
+      "mood": "bittersweet",
+      "topics": [
+        "drowning"
+      ]
+    },
+    {
+      "text": "A lame horse, left behind by its owner, follows the party and slows them down.",
+      "mood": "bittersweet",
+      "topics": [
+        "animal-harm"
+      ]
+    },
+    {
+      "text": "The bridge is gone, and the ferry family that replaced it charges what they need, not what's fair.",
+      "mood": "bittersweet",
+      "topics": []
+    },
+    {
+      "text": "A goat steals something from a pack and won't give it back without a chase.",
+      "mood": "funny",
+      "topics": []
+    },
+    {
+      "text": "Someone sits in a patch of itchweed and scratches for the rest of the day.",
+      "mood": "funny",
+      "topics": []
+    },
+    {
+      "text": "A swarm of bees follows the party, drawn to something sweet in one of the packs.",
+      "mood": "funny",
+      "topics": [
+        "insects"
+      ]
+    },
+    {
+      "text": "A meadow of tall flowers turns to watch the travelers, and its pollen makes anyone who breathes it speak only in rhyme until sundown.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A patch of fog where sounds arrive a moment before the things that make them: footsteps, voices and falling rocks all come early.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A magpie learns one traveler's voice and repeats their last sentence, loudly, at the worst possible moments.",
+      "mood": "funny",
+      "topics": []
+    }
+  ],
+  "discoveries": [
+    {
+      "text": "A fresh body, carefully searched by someone else, still clutching one overlooked thing.",
+      "mood": "grim",
+      "topics": [
+        "gore"
+      ]
+    },
+    {
+      "text": "A ruined shrine to a forgotten power, with an offering bowl that isn't empty.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "An abandoned camp, cookfire still warm, packs left behind in a hurry.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "Old stonework half swallowed by earth: a door, a stair, or a carved face going down.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A wrecked wagon or boat, cargo scattered; some of it is valuable and some of it is moving.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "A message left for someone else: a cairn, a carved sign, a letter pinned with a knife.",
+      "mood": "eerie",
+      "topics": []
+    },
+    {
+      "text": "The lair of something that isn't home right now. Bones, nesting and the glint of collected things.",
+      "mood": "grim",
+      "topics": []
+    },
+    {
+      "text": "A battlefield days old, crows still busy, the winners' tracks leading away.",
+      "mood": "grim",
+      "topics": [
+        "gore"
+      ]
+    },
+    {
+      "text": "A lone survivor of something, hiding, hurt and terrified of whoever comes next.",
+      "mood": "bittersweet",
+      "topics": []
+    },
+    {
+      "text": "A strange natural wonder: a hot spring, a singing stone, a tree that bleeds sap like blood.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A map, a key or a token from somewhere the party has heard of but never been.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A grave that has been opened from the inside.",
+      "mood": "eerie",
+      "topics": [
+        "body-horror"
+      ]
+    },
+    {
+      "text": "A ring of standing stones that hum when touched and warm the hands of anyone inside.",
+      "mood": "wondrous",
+      "topics": []
+    },
+    {
+      "text": "A child's toy set carefully on a stone by the road, next to a name scratched into it.",
+      "mood": "bittersweet",
+      "topics": [
+        "harm-to-children"
+      ]
+    },
+    {
+      "text": "An overgrown farmstead, the table still set for a meal nobody came back to eat.",
+      "mood": "bittersweet",
+      "topics": []
+    },
+    {
+      "text": "A tin of letters, never sent, from a soldier to someone back home.",
+      "mood": "bittersweet",
+      "topics": []
+    },
+    {
+      "text": "A scarecrow in surprisingly fine clothes, with a full purse sewn into one pocket.",
+      "mood": "funny",
+      "topics": []
+    },
+    {
+      "text": "A signpost where every arm points the same way, and someone has added a rude drawing.",
+      "mood": "funny",
+      "topics": []
+    },
+    {
+      "text": "A lost pig in a little hat, with a reward notice tied to its collar.",
+      "mood": "funny",
+      "topics": []
+    }
+  ]
+}

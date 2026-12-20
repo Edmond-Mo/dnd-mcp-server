@@ -1,0 +1,207 @@
+{
+  "rarityWeightsByTier": [
+    { "maxLevel": 4, "weights": { "Common": 60, "Uncommon": 40 } },
+    { "maxLevel": 10, "weights": { "Common": 35, "Uncommon": 50, "Rare": 15 } },
+    { "maxLevel": 16, "weights": { "Common": 5, "Uncommon": 35, "Rare": 45, "Very Rare": 15 } },
+    { "maxLevel": 20, "weights": { "Uncommon": 20, "Rare": 35, "Very Rare": 33, "Legendary": 12 } }
+  ],
+  "creatureCoins": [
+    { "minCR": 0, "dice": "1d6", "multiplier": 0.1 },
+    { "minCR": 0.125, "dice": "1d6", "multiplier": 0.25 },
+    { "minCR": 0.25, "dice": "1d6", "multiplier": 0.5 },
+    { "minCR": 0.5, "dice": "1d6", "multiplier": 1 },
+    { "minCR": 1, "dice": "2d6", "multiplier": 1 },
+    { "minCR": 2, "dice": "3d6", "multiplier": 1 },
+    { "minCR": 3, "dice": "4d6", "multiplier": 1 },
+    { "minCR": 4, "dice": "5d6", "multiplier": 1 },
+    { "minCR": 5, "dice": "7d6", "multiplier": 1 },
+    { "minCR": 6, "dice": "10d6", "multiplier": 1 },
+    { "minCR": 7, "dice": "13d6", "multiplier": 1 },
+    { "minCR": 8, "dice": "18d6", "multiplier": 1 },
+    { "minCR": 9, "dice": "24d6", "multiplier": 1 },
+    { "minCR": 10, "dice": "32d6", "multiplier": 1 },
+    { "minCR": 11, "dice": "4d6", "multiplier": 10 },
+    { "minCR": 12, "dice": "6d6", "multiplier": 10 },
+    { "minCR": 13, "dice": "8d6", "multiplier": 10 },
+    { "minCR": 14, "dice": "10d6", "multiplier": 10 },
+    { "minCR": 15, "dice": "14d6", "multiplier": 10 },
+    { "minCR": 16, "dice": "19d6", "multiplier": 10 },
+    { "minCR": 17, "dice": "26d6", "multiplier": 10 },
+    { "minCR": 18, "dice": "34d6", "multiplier": 10 },
+    { "minCR": 19, "dice": "47d6", "multiplier": 10 },
+    { "minCR": 20, "dice": "63d6", "multiplier": 10 },
+    { "minCR": 21, "dice": "7d6", "multiplier": 100 },
+    { "minCR": 22, "dice": "8d6", "multiplier": 100 },
+    { "minCR": 24, "dice": "10d6", "multiplier": 100 },
+    { "minCR": 26, "dice": "12d6", "multiplier": 100 },
+    { "minCR": 28, "dice": "14d6", "multiplier": 100 },
+    { "minCR": 30, "dice": "16d6", "multiplier": 100 }
+  ],
+  "usableWeight": 3,
+  "trinketChance": 0.25,
+  "trinkets": [
+    "A wax seal with a thumbprint pressed where the crest should be",
+    "A child's drawing of a horse, folded small enough to fit in a boot",
+    "A lock of red hair tied with a strip of blue ribbon",
+    "A pottery shard scratched with a tally of debts, every line crossed out but one",
+    "A wooden spoon with bite marks all along the handle",
+    "A pressed violet in a square of oilcloth",
+    "A pebble painted with a crude smiling face",
+    "A recipe for onion bread with a cramped note in the margin: \"less salt, she says\"",
+    "A rusted cowbell with its clapper wrapped in wool",
+    "A clay ocarina shaped like a frog, cracked down the back",
+    "A wanted poster with the face torn out",
+    "A dried wishbone, never pulled",
+    "A wedding ring threaded on a bootlace, too small for any finger here",
+    "A letter that begins \"If you are reading this, I lost the bet\" and goes no further",
+    "A walnut shell glued shut, rattling with something small",
+    "A ledger page listing a week of eggs, by the name of each hen",
+    "A bundle of birthday candles, all burned halfway",
+    "A splinter of plain wood wrapped in silk as though it were a holy relic",
+    "An iron nail bent into a lopsided heart",
+    "A bone fishhook far too big for any fish in these waters",
+    "A list of seven names, the last four in different handwriting",
+    "A ferry ticket for a crossing that sank last spring",
+    "A puppet's wooden hand, its strings cut",
+    "A sketch of the same door drawn twelve times, each one a little more open",
+    "A pouch of salt with a note: \"for the threshold, every night, don't forget\"",
+    "A dented tin cup with one name scratched out and another scratched in",
+    "A love poem, badly spelled, never delivered",
+    "A snail shell daubed with cheap gilt that flakes at a touch",
+    "A knotted cord counting days, the last knot only half tied",
+    "A handful of sunflower seeds sewn into a hidden pocket",
+    "A toy boat whittled from driftwood, with a sail cut from a handkerchief",
+    "A widow's black armband, carefully mended many times",
+    "A note in a child's hand: \"Come home before the bells\"",
+    "A strip of birch bark with one word burned into it: SORRY",
+    "A spoon polished bright on one side, as if someone used it as a mirror",
+    "A cheap brass medal for \"Third Best Pie, Harvest Fair\"",
+    "A hand mirror with a face painted over the glass",
+    "A string of dried mushrooms, now mostly dust",
+    "A single embroidered slipper, very small",
+    "A merchant's receipt for forty sacks of quicklime, paid in full",
+    "A stoppered vial of cloudy water labeled \"From the well. Do not drink.\"",
+    "A wooden trade token from a tavern called the Drowned Goose",
+    "A bundle of letters tied with string, every one returned unopened",
+    "A stub of chalk and a scrap of slate covered in the same three-sided sign",
+    "A comb missing all but four of its teeth",
+    "A paper crown, crushed flat",
+    "A crow's feather wrapped in red thread at the quill",
+    "A clay bear the size of a thumb, its head glued back on crooked",
+    "A little jar of honey with a dead bee suspended in the middle",
+    "A square of blank parchment folded into a careful, perfect swan",
+    "An eviction notice with the nail still through it",
+    "A false mustache with a smear of glue on the back"
+  ],
+  "spoilsByDifficulty": { "trivial": null, "easy": null, "medium": "pocket", "hard": "stash", "deadly": "hoard" },
+  "equipmentExcludedCategories": ["Mounts and Vehicles", "Mount", "Land Vehicle", "Waterborne Vehicle", "Wondrous Item"],
+  "hoard": {
+    "sizeWeights": { "pocket": 40, "stash": 35, "hoard": 20, "legendary": 5 },
+    "valuableCount": { "pocket": "1d2-1", "stash": "1d4", "hoard": "1d6+1", "legendary": "2d6" },
+    "magicItemCount": { "pocket": "1d4-3", "stash": "1d2", "hoard": "1d3+1", "legendary": "1d4+2" },
+    "tiers": [
+      {
+        "maxLevel": 4,
+        "coins": { "pocket": { "dice": "3d6", "multiplier": 1 }, "stash": { "dice": "4d6", "multiplier": 5 }, "hoard": { "dice": "6d6", "multiplier": 20 }, "legendary": { "dice": "6d6", "multiplier": 50 } },
+        "valuableValues": [10, 25, 50]
+      },
+      {
+        "maxLevel": 10,
+        "coins": { "pocket": { "dice": "3d6", "multiplier": 10 }, "stash": { "dice": "4d6", "multiplier": 25 }, "hoard": { "dice": "6d6", "multiplier": 100 }, "legendary": { "dice": "8d6", "multiplier": 200 } },
+        "valuableValues": [25, 50, 100, 250]
+      },
+      {
+        "maxLevel": 16,
+        "coins": { "pocket": { "dice": "3d6", "multiplier": 50 }, "stash": { "dice": "4d6", "multiplier": 150 }, "hoard": { "dice": "6d6", "multiplier": 500 }, "legendary": { "dice": "8d6", "multiplier": 1000 } },
+        "valuableValues": [250, 500, 750, 1000]
+      },
+      {
+        "maxLevel": 20,
+        "coins": { "pocket": { "dice": "3d6", "multiplier": 200 }, "stash": { "dice": "4d6", "multiplier": 600 }, "hoard": { "dice": "8d6", "multiplier": 1000 }, "legendary": { "dice": "10d6", "multiplier": 3000 } },
+        "valuableValues": [750, 1000, 2500, 5000]
+      }
+    ],
+    "valuables": {
+      "10": [
+        "A chip of banded agate worn smooth by a river",
+        "A cloudy blue quartz no bigger than a thumbnail",
+        "A tin brooch shaped like a sleeping fox",
+        "A glossy lump of hematite, black as wet ink",
+        "A copper thimble etched with a ring of wheat ears",
+        "A polished tiger's eye on a leather cord",
+        "A chip of lapis with flecks of gold in it",
+        "A shard of obsidian knapped into an arrowhead",
+        "A pewter ring stamped with a guild mark",
+        "A turquoise bead with a hole drilled through it"
+      ],
+      "25": [
+        "A jade hairpin carved as a coiled river eel",
+        "A palm-sized cut of rose quartz",
+        "A painted wooden icon of a saint with a chipped halo",
+        "A string of freshwater pearls, two of them lopsided",
+        "A silver-backed hand mirror with a cracked corner",
+        "A bone flute with two thin silver bands",
+        "A citrine the color of weak tea",
+        "A brass compass that still points true",
+        "A chalcedony carved into a squatting frog",
+        "A thin silver bracelet worn smooth on the inside"
+      ],
+      "50": [
+        "A dark green bloodstone flecked with red",
+        "A carnelian set in a plain bronze ring",
+        "A small brass astrolabe missing one arm",
+        "A milky moonstone with a blue sheen",
+        "An ivory comb carved with leaping deer"
+      ],
+      "100": [
+        "A violet amethyst cut into a teardrop",
+        "A garnet the color of dark wine",
+        "A silver cup ringed with running hounds",
+        "A silk scarf embroidered with wading herons",
+        "A coral pendant shaped like a curling wave"
+      ],
+      "250": [
+        "A gold locket holding a lock of red hair",
+        "A green tourmaline, long and narrow as a finger bone",
+        "An enameled silver snuffbox showing a sea battle",
+        "A sphere of polished jet held in a silver claw",
+        "A small oil portrait of a stern noblewoman in a gilt frame"
+      ],
+      "500": [
+        "A golden topaz the size of a quail's egg",
+        "A perfectly round black pearl",
+        "A gold-threaded tapestry of a wolf hunt, rolled tight",
+        "A carved ivory chess set missing one knight",
+        "A pair of electrum bracers chased with climbing vines"
+      ],
+      "750": [
+        "A deep blue spinel cut with a hundred facets",
+        "A gold pitcher with a stopper shaped like a swan's head",
+        "A silver music box that plays the first bars of a lullaby",
+        "A fire opal that flickers orange in candlelight",
+        "A jade funeral mask inlaid with mother-of-pearl"
+      ],
+      "1000": [
+        "A flawless aquamarine the color of shallow sea",
+        "A nine-pointed gold crown with one point bent",
+        "A blue sapphire set in a heavy platinum ring",
+        "A painted silk fan showing a mountain shrine in gold leaf",
+        "A ceremonial dagger, too soft to fight with, studded with garnets"
+      ],
+      "2500": [
+        "A fist-sized emerald with a single hairline fracture",
+        "A gold reliquary holding a saint's finger bone",
+        "A platinum torc set with polished moonstones",
+        "A star sapphire whose six-rayed star slides with the light",
+        "A jade scepter capped with a sun of beaten gold"
+      ],
+      "5000": [
+        "A flawless blue-white diamond the size of a walnut",
+        "A ruby so dark it looks black until held to a flame",
+        "A golden idol of a many-armed goddess with emerald eyes",
+        "A crown of platinum leaves dusted with tiny diamonds",
+        "A jacinth that glows orange like a banked coal"
+      ]
+    }
+  }
+}

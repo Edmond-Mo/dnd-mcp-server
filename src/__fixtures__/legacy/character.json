@@ -1,0 +1,147 @@
+{
+  "name": "Mira",
+  "abilityScores": {
+    "str": 15,
+    "dex": 14,
+    "con": 13,
+    "int": 12,
+    "wis": 13,
+    "cha": 8
+  },
+  "maxHP": 11,
+  "hp": 11,
+  "ac": 12,
+  "proficiencyBonus": 2,
+  "deathSaveSuccesses": 0,
+  "deathSaveFailures": 0,
+  "xp": 0,
+  "race": "Elf",
+  "characterClass": "Fighter",
+  "background": "Acolyte",
+  "backgroundFeat": "Magic Initiate",
+  "level": 1,
+  "speed": 30,
+  "proficiencies": [
+    "Athletics",
+    "Perception",
+    "Insight",
+    "Religion",
+    "Weapon Proficiencies: Simple and Martial weapons",
+    "Armor Training: Light, Medium, and Heavy armor and Shields",
+    "Calligrapher's Supplies"
+  ],
+  "savingThrowProficiencies": [
+    "dex",
+    "str"
+  ],
+  "inventory": [
+    {
+      "name": "Chain Mail",
+      "equipped": false
+    },
+    {
+      "name": "Greatsword",
+      "equipped": false
+    },
+    {
+      "name": "Flail",
+      "equipped": false
+    },
+    {
+      "name": "8 Javelins",
+      "equipped": false
+    },
+    {
+      "name": "Dungeoneer's Pack",
+      "equipped": false
+    },
+    {
+      "name": "Calligrapher's Supplies",
+      "equipped": false
+    },
+    {
+      "name": "Book (prayers)",
+      "equipped": false
+    },
+    {
+      "name": "Holy Symbol",
+      "equipped": false
+    },
+    {
+      "name": "Parchment (10 sheets)",
+      "equipped": false
+    },
+    {
+      "name": "Robe",
+      "equipped": false
+    },
+    {
+      "name": "Ring of Protection",
+      "slot": "accessory",
+      "acBonus": 1,
+      "savingThrowBonus": 1,
+      "equipped": true,
+      "equippedAt": 1
+    }
+  ],
+  "traits": [
+    {
+      "name": "Size",
+      "source": "species"
+    },
+    {
+      "name": "Darkvision",
+      "source": "species"
+    },
+    {
+      "name": "Elven Lineage",
+      "source": "species"
+    },
+    {
+      "name": "Fey Ancestry",
+      "source": "species"
+    },
+    {
+      "name": "Keen Senses",
+      "source": "species"
+    },
+    {
+      "name": "Trance",
+      "source": "species"
+    },
+    {
+      "name": "Fighting Style: Defense",
+      "source": "class",
+      "acBonus": 1
+    }
+  ],
+  "conditions": [
+    {
+      "name": "Poisoned",
+      "roundsRemaining": 3
+    }
+  ],
+  "feats": [],
+  "tempHP": 1,
+  "tempHPSource": "Heroism",
+  "tempHPExpiry": {
+    "type": "rounds",
+    "roundsRemaining": 10
+  },
+  "hitDiceRemaining": 1,
+  "resources": [
+    {
+      "name": "Second Wind",
+      "max": 2,
+      "recharge": "both",
+      "current": 2
+    }
+  ],
+  "hasInspiration": true,
+  "gold": 12,
+  "persona": {
+    "voice": "clipped",
+    "quirks": "hums"
+  },
+  "isPlayerCharacter": true
+}

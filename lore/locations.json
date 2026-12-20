@@ -1,0 +1,861 @@
+[
+  {
+    "name": "The Rusty Anchor",
+    "description": "A warm, lively tavern at the center of town, run by Mira Ashworth. The unofficial hub for local gossip.",
+    "notes": "Good place to pick up rumors or a first quest hook.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Blackthorn Manor",
+    "description": "A dark, imposing estate on the town's edge, home to Lord Varnas Kell. Iron gates, overgrown gardens, guarded at all hours.",
+    "notes": "Rumored to hide something in its cellar.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Sunken Chapel",
+    "description": "A half-flooded ruin of an old temple outside town, abandoned for decades. Locals avoid it after dark.",
+    "notes": "Its bell has reportedly started ringing again at midnight.",
+    "mood": "eerie",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Ember Hollow",
+    "description": "A smoky mining village a half-day's travel away, built around a network of iron mines.",
+    "notes": "Recent silence from the mines has worried nearby villages.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Whispering Wood",
+    "description": "A dense forest bordering the region, known for strange sounds at night and travelers who don't come back the way they went in.",
+    "notes": "Possible fey activity.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Skyreach Bazaar",
+    "description": "A merchant city suspended in the clouds by four ancient, humming levitation rings, reachable only by airship or griffon-back. Vendors from a dozen nations trade on rope-bridged platforms hundreds of feet above the ground.",
+    "notes": "One of the levitation rings has started to fail; the city's council is quietly hiring anyone who can fix it before it falls.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Sunken Spire",
+    "description": "A wizard's tower that slid into the sea a century ago during a magical catastrophe, now half-buried in coral and reachable only by diving through a flooded stairwell. Its upper chambers are said to still hold pockets of breathable, arcane-charged air.",
+    "notes": "A merfolk enclave now guards the entrance and won't allow surface-dwellers past without a favor owed.",
+    "mood": "wondrous",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Emberforge Hold",
+    "description": "A dwarven forge-city built into the walls of a dormant volcano's caldera, its furnaces fed by veins of magma channeled through ancient stonework. The clang of hammers never stops, day or night.",
+    "notes": "Tremors have begun again for the first time in three centuries, and the clan elders are split on whether to evacuate or dig deeper.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Glass Dunes",
+    "description": "A desert where an ancient cataclysm fused the sand into sheets of black glass, cracked into a maze of glittering dunes that cut like knives underfoot. Buried ruins occasionally surface after a storm, only to be swallowed again within days.",
+    "notes": "Nomadic glassrunners sell maps to newly surfaced ruins, but the maps are rarely accurate for long.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Thistledown Grove",
+    "description": "A crossing point into the Feywild, marked by a ring of birches whose leaves shimmer between seasons regardless of the actual weather. A fey court holds revels here on certain nights, and mortals who join them don't always return on the same day they left.",
+    "notes": "Time moves strangely here -- a good hook for lost time, cursed bargains, or a missing person who reappears years later unaged.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Hollow Bazaar",
+    "description": "A vast underground trade city carved from a natural cavern deep in the Underdark, lit by beds of luminescent fungus and patrolled by rival drow and duergar merchant houses under an uneasy truce.",
+    "notes": "Surface-dwellers are tolerated only as long as they don't take sides in the houses' constant, quiet feuding.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Frostmere Reach",
+    "description": "A settlement carved directly into the face of a slow-moving glacier, its tunnels lit by trapped will-o'-the-wisps frozen in the ice generations ago. Older, deeper halls occasionally thaw open, revealing rooms no living resident remembers building.",
+    "notes": "The ice is receding faster than usual this year, exposing something the elders would rather stayed buried.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Weeping Titan",
+    "description": "The fossilized skeleton of a colossal giant, so massive that an entire town has been built between its ribs, its skull hollowed into a temple. Locals say it wept when it died, and the spring still flowing from its eye sockets is said to hold a fading trace of magic.",
+    "notes": "Excavators keep finding tunnels bored into the titan's bones from the inside -- something has been living in there for a very long time.",
+    "mood": "wondrous",
+    "topics": [
+      "body-horror"
+    ]
+  },
+  {
+    "name": "Verdant Spire Academy",
+    "description": "A college of magic built into and around a single impossibly tall living tree, its classrooms spiraling up through hollowed-out branches connected by bridges of woven root and vine.",
+    "notes": "A promising student vanished mid-experiment weeks ago, and the faculty have quietly stopped discussing it.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Gallowmere Fen",
+    "description": "A sprawling, fog-choked swamp dotted with drowned gallows from a purge centuries past. Will-o'-the-wisps drift between the dead trees, and a witch is rumored to keep a hut somewhere in the deepest mire.",
+    "notes": "Travelers who follow the wisps are never seen again -- but those who ignore them sometimes miss the only safe path through.",
+    "mood": "eerie",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "The Rift of Aeth",
+    "description": "A town built around a permanent, unstable tear between planes, where the sky occasionally shows glimpses of other worlds. Planar merchants and refugees alike pass through, and the local watch is trained to deal with the odd creature that wanders out.",
+    "notes": "The rift has been widening lately, and something on the other side has started to notice.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Cinderpeak",
+    "description": "An active volcano whose upper slopes are claimed by a tribe of fire giants, and whose lower caves are rumored to house something far older and far more dangerous coiled around the magma chamber.",
+    "notes": "Smoke has changed color in the last month -- a bad omen by local reckoning, and possibly a sign the elder occupant is stirring.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Coral Court",
+    "description": "A merfolk city built from living, cultivated coral in a warm, sheltered bay, its towers grown rather than carved and its streets patrolled by trained reef sharks.",
+    "notes": "The court is currently in mourning for its sovereign and deeply distrustful of surface-dwellers arriving during the succession dispute.",
+    "mood": "wondrous",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Duskmarch",
+    "description": "A sprawling goblinoid warcamp turned semi-permanent trade town on the edge of contested badlands, ruled by whichever warband currently holds the central watchtower.",
+    "notes": "Leadership has changed hands three times this year -- good for anyone looking to make a fast deal or a fast enemy.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Astral Wreck",
+    "description": "The half-buried hull of an astral ship that crashed into a remote canyon generations ago, its silver-wood timbers still humming faintly with dormant magic. Squatters, scavengers, and at least one deranged spellcaster have made homes among its decks.",
+    "notes": "The ship's still-sealed cargo hold has never been opened, and the wards on its door are getting weaker every year.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Moonwell Sanctuary",
+    "description": "A secluded druidic grove built around a still, silver pool that mirrors the moon regardless of weather or time of day, used by the local circle for scrying and rites tied to the lunar cycle.",
+    "notes": "The pool has started showing visions unprompted -- always the same darkened tree line, night after night.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Clockwork Undercity",
+    "description": "A subterranean gnomish city of brass and gearwork beneath an older, abandoned surface settlement, its streets kept running by tireless clockwork constructs whose original purpose no living gnome fully remembers.",
+    "notes": "One district has gone dark and stopped answering the maintenance bell -- the constructs there are still moving, just no longer to any known pattern.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Highspire Monastery",
+    "description": "A monastery perched on an isolated mountain spire, reachable only by a single narrow, wind-scoured bridge. The monks who train there are said to never need to cross it twice.",
+    "notes": "The monastery has gone silent on the usual signal-fire schedule, and messages sent up the mountain haven't come back down.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Bonewood",
+    "description": "A forest of petrified trees, pale and stone-hard, arranged in patterns too deliberate to be natural. Local legend holds it is the remains of a god who died standing and was slowly forgotten into wood and then stone.",
+    "notes": "Cutting or carving the wood is said to bring visions -- or worse, attention from whatever still dreams beneath the roots.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Amberfall",
+    "description": "A hillside human town built around a rich seam of amber, where the light seems to hang warm and golden even in winter.",
+    "notes": "The old miners swear the amber itself is why the light never fades -- and that digging too deep breaks the spell.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "Stormwatch Keep",
+    "description": "A fortified coastal town built around a single tall watchtower, manned around the clock to spot raiders coming in off the sea.",
+    "notes": "The watch hasn't sounded the alarm in years, but the lookouts have started reporting sails that vanish before they can be identified.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Greenspire",
+    "description": "An elven city woven into the canopy of an ancient forest, its walkways and homes grown rather than built, indistinguishable from the living trees.",
+    "notes": "The elders have sealed off the lower boughs after something began climbing up from the forest floor at night.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Sandhaven",
+    "description": "A desert oasis town built around a caravanserai, the only reliable water and shelter for a hundred miles in any direction.",
+    "notes": "Caravans have started arriving late, or not at all, and no one wants to be the one to ride out and find out why.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Millbrook Crossing",
+    "description": "A small farming village clustered around a river ford, prone to flooding every spring but stubbornly rebuilt each time.",
+    "notes": "This year's flood came early and left behind something that wasn't in the river before.",
+    "mood": "bittersweet",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Thornwick",
+    "description": "A halfling burrow-town dug into rolling green hills, famous throughout the region for its orchards and even more famous for its cider.",
+    "notes": "The orchard yield has dropped by half this year, and the trees themselves look subtly wrong.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Grayport",
+    "description": "A permanently fog-shrouded fishing port with a reputation for shipwrecks just offshore, blamed by locals on something living in the wreck field.",
+    "notes": "A new wreck appeared on the reef overnight -- one that no one in town reported losing.",
+    "mood": "eerie",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Suncrest Vale",
+    "description": "A terraced mountainside town built around its famous vineyards, the slopes carved into hundreds of narrow, sun-drenched steps.",
+    "notes": "This season's wine has started causing strange, vivid dreams in everyone who drinks it.",
+    "mood": "wondrous",
+    "topics": [
+      "drug-use"
+    ]
+  },
+  {
+    "name": "Copperreach",
+    "description": "A gnomish tinker-town powered by a network of waterwheels and steam vents, its streets crowded with small, clattering inventions.",
+    "notes": "One of the town's larger automated works has started operating on its own schedule, ignoring its handlers entirely.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Wolfden",
+    "description": "An isolated logging town on the edge of a dense, dangerous forest, its economy entirely dependent on timber crews willing to risk the woods.",
+    "notes": "Two logging crews haven't returned this month, and the foreman refuses to send a third without an escort.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Farrowmere",
+    "description": "A stilt-built swamp town connected entirely by rope bridges and rickety walkways above the waterline.",
+    "notes": "The water level has been rising steadily for weeks with no rain to explain it.",
+    "mood": "grim",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Northwatch",
+    "description": "A hardened garrison town on the edge of a hostile frontier, more barracks and walls than homes and shops.",
+    "notes": "Scouts report enemy movement that doesn't match any known force in the region.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Windmere",
+    "description": "A windswept plains town dotted with grain windmills, its economy and mood both entirely dependent on the wind's mood.",
+    "notes": "The windmills have stopped turning for the first time in living memory, despite a steady breeze.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Saltmarsh Landing",
+    "description": "A coastal town built around salt harvesting, its economy and calendar dictated entirely by the tides.",
+    "notes": "The salt pans have started producing crystals with a faint, unnatural shimmer.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Shattered Vault",
+    "description": "A collapsed treasury dungeon, its ceiling caved in decades ago, leaving fractured chambers still stacked with unclaimed wealth beneath the rubble.",
+    "notes": "Looters who go in report hearing the sound of counting coins from deeper passages that shouldn't still be intact.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Ruins of Karth Molun",
+    "description": "The lost capital of a dwarven kingdom, abandoned generations ago after a disaster no surviving record fully explains.",
+    "notes": "Expedition teams keep finding evidence of recent habitation despite the ruin's supposed abandonment.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Sunless Crypt",
+    "description": "A noble family's mausoleum, sealed for centuries after a scandal the family tried hard to erase from history.",
+    "notes": "The seal was recently found broken from the inside.",
+    "mood": "eerie",
+    "topics": [
+      "body-horror"
+    ]
+  },
+  {
+    "name": "Old Watch Tower Ruins",
+    "description": "A crumbling border fortress long since abandoned by its garrison, now home to whoever's willing to claim it.",
+    "notes": "The latest occupants have been lighting signal fires in a pattern no one recognizes.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Drowned Library",
+    "description": "A once-great archive sunk beneath a lake after the dam holding back its waters failed, its shelves still visible through the murk on a clear day.",
+    "notes": "Divers report the books are somehow still legible, and still being turned by unseen hands.",
+    "mood": "wondrous",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Serpent's Coil Ruins",
+    "description": "An overgrown temple built in the shape of a coiled serpent, its stone scales worn smooth by centuries of wind and rain.",
+    "notes": "The temple's central eye-shaped chamber has begun glowing faintly again after ages of dormancy.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Hollowmere Catacombs",
+    "description": "A vast burial network beneath a city, layered with generations of the dead and a maze of unmapped side-tunnels.",
+    "notes": "Gravediggers report fresh disturbances in sections that have been sealed for a century.",
+    "mood": "grim",
+    "topics": [
+      "body-horror"
+    ]
+  },
+  {
+    "name": "The Cracked Spire",
+    "description": "A toppled wizard's tower, half buried in the hillside it fell into, its wards still stubbornly active despite the ruin around them.",
+    "notes": "Anyone approaching too closely reports a strong sense of being watched from inside.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Ashfall Ruins",
+    "description": "The remains of a town destroyed by dragonfire a generation ago, its ash-blackened foundations now picked over by scavengers.",
+    "notes": "Something has been rebuilding one of the burned houses, brick by brick, at night.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Sundered Bridge",
+    "description": "A once-great stone bridge, now broken in the middle and spanning a deep chasm in two disconnected halves.",
+    "notes": "Travelers on opposite sides swear they've seen figures crossing the missing middle span at night.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Wraithhold",
+    "description": "A haunted keep overtaken by the undead centuries ago, its banners still hanging in tatters from the walls.",
+    "notes": "The keep's bell has started tolling on its own, always at the hour the original siege began.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Buried Colosseum",
+    "description": "An ancient arena swallowed by a sandstorm generations ago, its upper tiers only recently uncovered by shifting dunes.",
+    "notes": "Local excavators refuse to dig past the second tier, citing sounds of a crowd cheering underground.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Thistlegate Ruins",
+    "description": "An overgrown gatehouse marking the border of a kingdom no map remembers the name of.",
+    "notes": "The gate itself still swings shut on its own each night, regardless of how it's propped open.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Cinder Vault",
+    "description": "A dwarven forge-ruin destroyed by an internal explosion decades ago, its walls still warm to the touch.",
+    "notes": "Something in the deepest chamber has kept the forges burning long after any fuel should have run out.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Everflame Canyon",
+    "description": "A deep canyon riddled with natural gas vents that burn in permanent, low blue flames along the canyon floor.",
+    "notes": "One of the flames recently went out for the first time anyone can remember.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Silverleaf Vale",
+    "description": "A quiet valley of trees whose leaves shimmer silver year-round, said locally to never wither or fall.",
+    "notes": "Recently, leaves have started falling for the first time in living memory.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Boiling Marsh",
+    "description": "A swamp heated from below by volcanic activity, its waters simmering gently even in the dead of winter.",
+    "notes": "Steam vents have begun opening in new places, swallowing whole sections of the marsh's usual paths.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Windsong Cliffs",
+    "description": "A stretch of coastal cliffs riddled with wind-carved tunnels that produce an eerie, harmonic hum during strong storms.",
+    "notes": "Sailors say the hum has changed pitch recently, and none of them like what it now sounds like.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Petrified Falls",
+    "description": "A waterfall frozen mid-cascade by an ancient magical catastrophe, its stone spray still perfectly captured in mid-fall.",
+    "notes": "A crack has recently appeared in the frozen water, and something behind it may finally be getting through.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Ashen Steppe",
+    "description": "A vast grey plain of packed volcanic ash, grazed by strange, hardy beasts adapted to the harsh, mineral-rich soil.",
+    "notes": "Nomads who cross it report the ash occasionally shifting in patterns that look deliberately drawn.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Hanging Gardens of Vael",
+    "description": "Overgrown terraced gardens clinging to a cliffside, planted centuries ago by a civilization no one now remembers.",
+    "notes": "The blossoms bloom in colors not found anywhere else in the region.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Duskwood Thicket",
+    "description": "A forest perpetually caught in twilight, regardless of the sun's actual position in the sky.",
+    "notes": "Travelers who camp there overnight often lose track of exactly how many nights have passed.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Glimmering Shoals",
+    "description": "Shallow coastal waters that glow faintly after dark, lit by some luminous organism no scholar has fully identified.",
+    "notes": "The glow has recently started forming shapes that look less and less like random drift.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Whistling Dunes",
+    "description": "A stretch of desert where shifting sand produces an eerie whistling sound whenever the wind picks up.",
+    "notes": "The whistling recently formed something close to words, according to more than one caravan guide.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Emberroot Grove",
+    "description": "A forest whose tree roots glow faintly and radiate warmth, said to be fed by some deep, ancient fire beneath the soil.",
+    "notes": "One of the largest trees has recently gone cold, its roots turning grey and lifeless.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Frozen Maw",
+    "description": "A glacier cave shaped disturbingly like an open mouth, known for swallowing sound entirely once you're deep enough inside.",
+    "notes": "Something has recently been heard echoing back out of it, despite the cave's usual silence.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Willow's Bend",
+    "description": "A quiet, tranquil bend in a slow river, shaded by rows of ancient weeping willows that lean out over the water.",
+    "notes": "A local legend says the willows weep harder whenever a lie is told beneath them.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Scarred Highlands",
+    "description": "Rolling hills scored by deep, claw-like ravines said to have been carved by a battle between beings far larger than any army.",
+    "notes": "One of the ravines has recently widened overnight, as if something clawed it deeper.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Mirrorwood",
+    "description": "A forest that exists simultaneously in the Feywild and the Material Plane, its trees subtly doubled if you know how to look.",
+    "notes": "Stepping wrong between the two overlapping halves can leave a traveler on the wrong side without realizing it.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Threshold",
+    "description": "A settlement built around a stable planar gate to the Elemental Plane of Fire, its buildings fireproofed by necessity and trade.",
+    "notes": "The gate has started flickering unpredictably, occasionally letting more than intended cross through.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Grey Marches",
+    "description": "A desolate borderland where the Material Plane bleeds slowly into the Shadowfell, color and sound both fading the deeper one travels.",
+    "notes": "The border has been advancing faster than usual, swallowing farmland that was fine a season ago.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Concord Spire",
+    "description": "A neutral meeting-tower built at the intersection of three ley lines, historically used for negotiations between factions who trust no other ground.",
+    "notes": "The tower's usual calming magic has started failing during recent meetings, tempers flaring unexpectedly.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Starfall Hollow",
+    "description": "A crater left by a fragment of the Astral Plane crashing to earth generations ago, its center still faintly luminous.",
+    "notes": "Pilgrims who camp at the crater's edge report unusually vivid, prophetic dreams.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Chained Isle",
+    "description": "A small floating island tethered to the ground by massive enchanted chains, drifting only as far as its bindings allow.",
+    "notes": "One of the chains snapped recently, and the island has begun listing dangerously.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Duskgate",
+    "description": "A small town built entirely around a portal that only opens at twilight, connecting briefly to somewhere no one fully agrees on.",
+    "notes": "The portal stayed open five minutes longer than usual last night, and something came through that hasn't left.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Verdant Maze",
+    "description": "An ever-shifting garden labyrinth in the Feywild, its hedges rearranging themselves whenever no one is watching closely enough.",
+    "notes": "Those who enter alone rarely find the same path out twice.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Cinderreach",
+    "description": "A rough mining outpost on the edge of the Elemental Plane of Fire, hauling ash and cinder ore back to the Material Plane for a steep price.",
+    "notes": "The last shipment came back with something still smoldering inside the crates.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Kelp Cathedral",
+    "description": "A vast underwater grove of towering kelp, its fronds forming natural vaulted arches that filter light like stained glass.",
+    "notes": "Something has recently taken up residence in the deepest, darkest arch, and the local merfolk avoid it entirely.",
+    "mood": "wondrous",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Pearlwatch",
+    "description": "A coastal watchtower built atop a reef, home to a modest trading post where merfolk and surface-dwellers barter in relative peace.",
+    "notes": "Trade has slowed sharply since a merfolk trader went missing near the reef's outer edge.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "The Drowned City of Vhalen",
+    "description": "A once-great port city swallowed by a sudden tidal catastrophe, its spires still visible beneath clear water on calm days.",
+    "notes": "Divers report lights moving through the submerged streets at night, long after any survivors should remain.",
+    "mood": "eerie",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Riptide Hollow",
+    "description": "A treacherous whirlpool that conceals the entrance to a hidden underwater cave system, passable only at slack tide.",
+    "notes": "A smuggler's crew is rumored to use the hollow as a hideout, betting outsiders won't risk the currents.",
+    "mood": "grim",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Deepwater Landing",
+    "description": "An underwater trade outpost built inside a massive, magically sustained air bubble deep beneath the waves.",
+    "notes": "The bubble's containment magic has started flickering during the last few high tides.",
+    "mood": "wondrous",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "The Sunken Fleet",
+    "description": "A graveyard of shipwrecks scattered across the seafloor from a decisive naval battle generations ago, long since picked over by scavengers.",
+    "notes": "A newly exposed wreck has been found with cargo that doesn't match any ship lost in that battle.",
+    "mood": "grim",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Tidecaller's Rock",
+    "description": "A small tidal islet, submerged at high tide and exposed at low, where a reclusive hermit is said to read fortunes in the retreating water.",
+    "notes": "The hermit hasn't been seen since the last unusually high tide.",
+    "mood": "eerie",
+    "topics": [
+      "drowning"
+    ]
+  },
+  {
+    "name": "Windward Roost",
+    "description": "A settlement of winged folk built into the ledges and hollows of a towering rock spire, reachable only by flight or a long, dangerous climb.",
+    "notes": "Several roost-members have recently reported strange lights circling the spire at night.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Cloudspire Wayport",
+    "description": "An airship dock suspended among a permanent bank of clouds, kept aloft and anchored by a rotating crew of sky-sailors.",
+    "notes": "One of the anchor-lines has recently gone slack for no discernible reason.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Skyfall Ridge",
+    "description": "A jagged mountain ridge where griffon riders train and the great birds nest, the air constantly filled with wingbeats and cries.",
+    "notes": "A clutch of eggs recently vanished from a heavily guarded nest without a trace.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Floating Gardens of Ilyr",
+    "description": "A series of terraced gardens levitated permanently above the ground by old druidic magic, tended by a small, reclusive order.",
+    "notes": "One garden terrace has begun drifting slowly out of formation with the rest.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Highwind Bridge",
+    "description": "A narrow rope-and-plank bridge strung precariously between two mountain peaks, swaying constantly in the wind.",
+    "notes": "Several planks have recently been found cut rather than worn through.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Storm Citadel",
+    "description": "A fortress built atop a peak that is perpetually wreathed in storm clouds, its walls scorched black from centuries of lightning strikes.",
+    "notes": "The storm has recently begun to calm for the first time anyone can remember, and the garrison finds the silence unsettling.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Featherfall Vale",
+    "description": "A valley known for updrafts strong enough to let a careful traveler glide safely from one side to the other.",
+    "notes": "The updrafts have grown unpredictably stronger this season, tossing gliders off course.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Wyrmwatch Aerie",
+    "description": "An abandoned dragon's eyrie repurposed as a remote lookout post, its scorched stone still faintly warm centuries later.",
+    "notes": "Lookouts have recently reported a shadow passing overhead that matches no known bird or beast.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Glowcap Warrens",
+    "description": "A network of tunnels lit entirely by bioluminescent fungus, home to a peaceable community of myconids.",
+    "notes": "A section of the fungus has recently turned an unnatural shade of red, and the myconids won't go near it.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Deepforge Hollow",
+    "description": "A svirfneblin mining settlement built around a gem-rich cavern, its tunnels lined with glittering, half-excavated veins.",
+    "notes": "A recent cave-in exposed a passage that predates the settlement by centuries.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Whispering Depths",
+    "description": "A cave system where sound carries and distorts strangely, said locally to whisper secrets back to anyone who listens too long.",
+    "notes": "Several miners have started repeating things they insist they never said aloud.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Bonefall Cavern",
+    "description": "A vast cavern floor littered with ancient bones from some long-dead, colossal beast, picked clean generations ago.",
+    "notes": "A fresh set of bone fragments recently appeared among the old ones, far too clean to have aged naturally.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Umbral Market",
+    "description": "A hidden black-market bazaar accessible only through an unmarked cave tunnel, trading in goods no legitimate merchant would touch.",
+    "notes": "The market's usual anonymity has been compromised -- someone's been asking questions about specific buyers.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Grimtide Cistern",
+    "description": "An underground reservoir city built beneath a drought-stricken region, its water carefully rationed and fiercely protected.",
+    "notes": "The water level has begun dropping faster than any drought alone could explain.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "The Chittering Warrens",
+    "description": "A sprawling tunnel network overrun by giant insects, their chittering audible from the surface entrance on quiet nights.",
+    "notes": "The chittering has recently taken on a rhythmic, almost deliberate pattern.",
+    "mood": "eerie",
+    "topics": [
+      "insects"
+    ]
+  },
+  {
+    "name": "Duskstone Hollow",
+    "description": "An abandoned mine now home to a colony of shadow-touched creatures that shun anything but the deepest dark.",
+    "notes": "Lanterns carried into the hollow have started going out on their own, one by one.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Shrine of Silent Bells",
+    "description": "A mountaintop temple whose bells are said to ring only in the dreams of those who visit, never audibly to waking ears.",
+    "notes": "Several pilgrims recently reported hearing the bells while fully awake, for the first time in the shrine's history.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Sunspire Cathedral",
+    "description": "A grand cathedral engineered to track the sun's path precisely, its interior lit in shifting colored light through the solstices.",
+    "notes": "The light pattern has shifted out of alignment with the actual solstice for the first time since its construction.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Cracked Altar",
+    "description": "A ruined shrine to a god whose name has been forgotten, its altar split down the middle but still faintly warm to the touch.",
+    "notes": "Offerings left on the altar overnight are gone by morning, though no one has ever been caught taking them.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Hollowfaith Abbey",
+    "description": "A secluded monastery whose monks have taken a vow of silence about the true purpose of their order.",
+    "notes": "One monk recently broke the vow, and was gone by morning before anyone could ask what he'd said.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Pilgrim's Rest",
+    "description": "A humble waystation temple built along a well-worn pilgrimage route, offering food and shelter to travelers of any faith.",
+    "notes": "The temple's usual generosity has been strained by a sudden, unexplained surge of pilgrims this season.",
+    "mood": "bittersweet",
+    "topics": []
+  },
+  {
+    "name": "Ashen Sanctum",
+    "description": "A temple rebuilt from the literal ashes of its predecessor, burned down generations ago in circumstances the current clergy avoid discussing.",
+    "notes": "The rebuilt walls occasionally show faint scorch marks that no fire has caused since the reconstruction.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Starwatch Temple",
+    "description": "An observatory-temple devoted to reading omens in the stars, its dome open to the sky through a retractable stone aperture.",
+    "notes": "The astronomers have recorded a star that shouldn't exist appearing in the same place three nights running.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Convergence",
+    "description": "A quiet clearing where several ley lines cross, causing small, unpredictable magical effects to ripple through anyone who lingers.",
+    "notes": "The effects have been growing stronger and less predictable in recent weeks.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "Arcanum Row",
+    "description": "A bustling city district devoted entirely to magic shops, academies, and the occasional overambitious experiment gone loud.",
+    "notes": "One shop on the row has been dark for three days straight, its wards still humming from inside.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Glassforge",
+    "description": "A workshop where artisans fuse molten glass with magic to craft enchanted lenses, orbs, and scrying tools.",
+    "notes": "The forgemaster's latest batch of lenses shows things that haven't happened yet.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Sigil Vault",
+    "description": "A hidden chamber covered floor to ceiling in warding sigils, built to contain something no record explicitly names.",
+    "notes": "One of the sigils has started fading, and no one currently knows how to safely renew it.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "Emberglass Foundry",
+    "description": "A forge that channels raw wild magic directly into the weapons and tools it produces, with famously unpredictable results.",
+    "notes": "The foundry's latest commission came out changed in a way the smith refuses to discuss.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "The Fracture",
+    "description": "A stretch of land where reality itself seems unusually thin, small illusions and impossibilities slipping through without warning.",
+    "notes": "The fracture has been slowly widening, and livestock near its edge have started disappearing.",
+    "mood": "eerie",
+    "topics": [
+      "animal-harm"
+    ]
+  },
+  {
+    "name": "Moonglass Hollow",
+    "description": "A clearing where shards of a fallen meteorite -- locally called moonglass -- are carefully harvested for use in magic items.",
+    "notes": "The latest harvest came up glowing a color no one has seen the moonglass produce before.",
+    "mood": "wondrous",
+    "topics": []
+  },
+  {
+    "name": "The Weary Wanderer",
+    "description": "A famous crossroads inn known region-wide for its strictly enforced no-violence policy, respected even by rival factions passing through.",
+    "notes": "The inn's usual neutrality was tested last week when a fight broke out anyway -- and the instigator vanished before the owner could intervene.",
+    "mood": "funny",
+    "topics": []
+  },
+  {
+    "name": "Three Rivers Ford",
+    "description": "A busy river crossing that doubles as an informal trade checkpoint, where tolls are collected and news travels fast.",
+    "notes": "The toll-keeper has started demanding a strange new fee: a single true secret, told quietly, from every traveler.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Hangman's Mile",
+    "description": "A grim stretch of road lined with old, disused gallows, generally avoided by travelers after dark out of habit more than fear.",
+    "notes": "One of the gallows has recently been found freshly repaired, though no one admits to doing the work.",
+    "mood": "grim",
+    "topics": []
+  },
+  {
+    "name": "Cairnwatch",
+    "description": "A waystation marked by a cluster of ancient standing stones, traditionally believed to ward off evil for anyone who camps within the ring.",
+    "notes": "A traveler recently camped there and vanished before dawn regardless.",
+    "mood": "eerie",
+    "topics": []
+  },
+  {
+    "name": "The Long Bridge",
+    "description": "An ancient, well-built stone bridge spanning a deep gorge, tolled by a mysterious keeper who accepts payment in more than just coin.",
+    "notes": "The keeper has recently started refusing coin entirely, insisting on stranger forms of payment instead.",
+    "mood": "eerie",
+    "topics": []
+  }
+]

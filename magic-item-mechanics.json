@@ -1,0 +1,642 @@
+{
+ "Amulet of Health": {
+  "abilityScores": {
+   "con": 19
+  },
+  "slot": "accessory"
+ },
+ "Armor of Invulnerability": {
+  "resistances": [
+   "bludgeoning",
+   "piercing",
+   "slashing"
+  ],
+  "slot": "armor"
+ },
+ "Belt of Dwarvenkind": {
+  "resistances": [
+   "poison"
+  ],
+  "slot": "accessory"
+ },
+ "Belt of Giant Strength (Cloud)": {
+  "abilityScores": {
+   "str": 27
+  },
+  "slot": "accessory"
+ },
+ "Belt of Giant Strength (Fire)": {
+  "abilityScores": {
+   "str": 25
+  },
+  "slot": "accessory"
+ },
+ "Belt of Giant Strength (Frost or Stone)": {
+  "abilityScores": {
+   "str": 23
+  },
+  "slot": "accessory"
+ },
+ "Belt of Giant Strength (Hill)": {
+  "abilityScores": {
+   "str": 21
+  },
+  "slot": "accessory"
+ },
+ "Belt of Giant Strength (Storm)": {
+  "abilityScores": {
+   "str": 29
+  },
+  "slot": "accessory"
+ },
+ "Boots of the Winterlands": {
+  "resistances": [
+   "cold"
+  ],
+  "slot": "accessory"
+ },
+ "Brooch of Shielding": {
+  "resistances": [
+   "force"
+  ],
+  "slot": "accessory"
+ },
+ "Cloak of Arachnida": {
+  "resistances": [
+   "poison"
+  ],
+  "slot": "accessory"
+ },
+ "Cloak of Protection": {
+  "acBonus": 1,
+  "savingThrowBonus": 1,
+  "slot": "accessory"
+ },
+ "Cube of Force": {
+  "charges": {
+   "max": 10
+  }
+ },
+ "Cubic Gate": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Demon Breastplate": {
+  "acBonus": 1
+ },
+ "Demon Chain Mail": {
+  "acBonus": 1
+ },
+ "Demon Chain Shirt": {
+  "acBonus": 1
+ },
+ "Demon Half Plate Armor": {
+  "acBonus": 1
+ },
+ "Demon Hide Armor": {
+  "acBonus": 1
+ },
+ "Demon Leather Armor": {
+  "acBonus": 1
+ },
+ "Demon Padded Armor": {
+  "acBonus": 1
+ },
+ "Demon Plate Armor": {
+  "acBonus": 1
+ },
+ "Demon Ring Mail": {
+  "acBonus": 1
+ },
+ "Demon Scale Mail": {
+  "acBonus": 1
+ },
+ "Demon Splint Armor": {
+  "acBonus": 1
+ },
+ "Demon Studded Leather Armor": {
+  "acBonus": 1
+ },
+ "Dragon Orb": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Dragon Scale Mail": {
+  "acBonus": 1,
+  "slot": "armor"
+ },
+ "Dwarven Half Plate": {
+  "acBonus": 2
+ },
+ "Dwarven Plate": {
+  "acBonus": 2
+ },
+ "Elven Chain Mail": {
+  "acBonus": 1
+ },
+ "Elven Chain Shirt": {
+  "acBonus": 1
+ },
+ "Eyes of Charming": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Frost Brand (Glaive)": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon"
+ },
+ "Frost Brand (Greatsword)": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon"
+ },
+ "Frost Brand (Longsword)": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon"
+ },
+ "Frost Brand (Rapier)": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon"
+ },
+ "Frost Brand (Scimitar)": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon"
+ },
+ "Frost Brand (Shortsword)": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon"
+ },
+ "Gauntlets of Ogre Power": {
+  "abilityScores": {
+   "str": 19
+  },
+  "slot": "accessory"
+ },
+ "Gem of Brightness": {
+  "charges": {
+   "max": 50
+  }
+ },
+ "Gem of Seeing": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Glamoured Studded Leather": {
+  "acBonus": 1,
+  "slot": "armor"
+ },
+ "Hammer of Thunderbolts (Maul)": {
+  "charges": {
+   "max": 5
+  }
+ },
+ "Hammer of Thunderbolts (Warhammer)": {
+  "charges": {
+   "max": 5
+  }
+ },
+ "Headband of Intellect": {
+  "abilityScores": {
+   "int": 19
+  },
+  "slot": "accessory"
+ },
+ "Helm of Teleportation": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Luck Blade (Glaive)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Luck Blade (Greatsword)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Luck Blade (Longsword)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Luck Blade (Rapier)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Luck Blade (Scimitar)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Luck Blade (Shortsword)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Luck Blade (Sickle)": {
+  "savingThrowBonus": 1,
+  "slot": "weapon"
+ },
+ "Mace of Terror": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Medallion of Thoughts": {
+  "charges": {
+   "max": 5
+  }
+ },
+ "Pipes of Haunting": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Pipes of the Sewers": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Ring of Animal Influence": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Ring of Elemental Command": {
+  "charges": {
+   "max": 5
+  }
+ },
+ "Ring of Evasion": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Ring of Protection": {
+  "acBonus": 1,
+  "savingThrowBonus": 1,
+  "slot": "accessory"
+ },
+ "Ring of Shooting Stars": {
+  "charges": {
+   "max": 6
+  }
+ },
+ "Ring of the Ram": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Robe of Scintillating Colors": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Robe of Stars": {
+  "savingThrowBonus": 1,
+  "slot": "accessory"
+ },
+ "Scarab of Protection": {
+  "acBonus": 1,
+  "charges": {
+   "max": 12
+  },
+  "slot": "accessory"
+ },
+ "Staff of Charming": {
+  "charges": {
+   "max": 10
+  }
+ },
+ "Staff of Fire": {
+  "resistances": [
+   "fire"
+  ],
+  "charges": {
+   "max": 10
+  },
+  "slot": "accessory"
+ },
+ "Staff of Frost": {
+  "resistances": [
+   "cold"
+  ],
+  "charges": {
+   "max": 10
+  },
+  "slot": "accessory"
+ },
+ "Staff of Healing": {
+  "charges": {
+   "max": 10
+  }
+ },
+ "Staff of Power": {
+  "charges": {
+   "max": 20
+  },
+  "acBonus": 2,
+  "savingThrowBonus": 2,
+  "slot": "accessory"
+ },
+ "Staff of Striking": {
+  "charges": {
+   "max": 10
+  }
+ },
+ "Staff of Swarming Insects": {
+  "charges": {
+   "max": 10
+  }
+ },
+ "Staff of the Magi": {
+  "charges": {
+   "max": 50
+  }
+ },
+ "Staff of the Woodlands": {
+  "charges": {
+   "max": 6
+  }
+ },
+ "Staff of Withering": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Stone of Good Luck (Luckstone)": {
+  "savingThrowBonus": 1,
+  "abilityCheckBonus": 1,
+  "slot": "accessory"
+ },
+ "Talisman of Pure Good": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Talisman of Ultimate Evil": {
+  "charges": {
+   "max": 6
+  }
+ },
+ "Trident of Fish Command": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Wand of Binding": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Enemy Detection": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Fear": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Fireballs": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Lightning Bolts": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Magic Detection": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Wand of Magic Missiles": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Paralysis": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Polymorph": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Wand of Secrets": {
+  "charges": {
+   "max": 3
+  }
+ },
+ "Wand of Wonder": {
+  "charges": {
+   "max": 7
+  }
+ },
+ "Winged Boots": {
+  "charges": {
+   "max": 4
+  }
+ },
+ "Armor, +1": {
+  "acBonus": 1,
+  "slot": "armor"
+ },
+ "Armor, +2": {
+  "acBonus": 2,
+  "slot": "armor"
+ },
+ "Armor, +3": {
+  "acBonus": 3,
+  "slot": "armor"
+ },
+ "Belt of Cloud Giant Strength": {
+  "abilityScores": {
+   "str": 27
+  },
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Belt of Fire Giant Strength": {
+  "abilityScores": {
+   "str": 25
+  },
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Belt of Frost Giant Strength": {
+  "abilityScores": {
+   "str": 23
+  },
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Belt of Hill Giant Strength": {
+  "abilityScores": {
+   "str": 21
+  },
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Belt of Stone Giant Strength": {
+  "abilityScores": {
+   "str": 23
+  },
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Belt of Storm Giant Strength": {
+  "abilityScores": {
+   "str": 29
+  },
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Demon Armor": {
+  "acBonus": 1,
+  "slot": "armor",
+  "requires_attunement": true
+ },
+ "Elven Chain": {
+  "acBonus": 1,
+  "slot": "armor"
+ },
+ "Frost Brand": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "weapon",
+  "requires_attunement": true
+ },
+ "Glamoured Studded Leather Armor": {
+  "acBonus": 1,
+  "slot": "armor"
+ },
+ "Hammer of Thunderbolts": {
+  "charges": {
+   "max": 5
+  }
+ },
+ "Ioun Stone of Protection": {
+  "acBonus": 1,
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Luck Blade": {
+  "savingThrowBonus": 1,
+  "slot": "weapon",
+  "requires_attunement": true
+ },
+ "Ring of Acid Resistance": {
+  "resistances": [
+   "acid"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Air Elemental Command": {
+  "charges": {
+   "max": 5
+  },
+  "requires_attunement": true
+ },
+ "Ring of Cold Resistance": {
+  "resistances": [
+   "cold"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Earth Elemental Command": {
+  "charges": {
+   "max": 5
+  },
+  "requires_attunement": true
+ },
+ "Ring of Fire Elemental Command": {
+  "charges": {
+   "max": 5
+  },
+  "requires_attunement": true
+ },
+ "Ring of Fire Resistance": {
+  "resistances": [
+   "fire"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Force Resistance": {
+  "resistances": [
+   "force"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Lightning Resistance": {
+  "resistances": [
+   "lightning"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Necrotic Resistance": {
+  "resistances": [
+   "necrotic"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Poison Resistance": {
+  "resistances": [
+   "poison"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Psychic Resistance": {
+  "resistances": [
+   "psychic"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Radiant Resistance": {
+  "resistances": [
+   "radiant"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Thunder Resistance": {
+  "resistances": [
+   "thunder"
+  ],
+  "slot": "accessory",
+  "requires_attunement": true
+ },
+ "Ring of Water Elemental Command": {
+  "charges": {
+   "max": 5
+  },
+  "requires_attunement": true
+ }
+}

@@ -1,0 +1,63 @@
+{
+  "key": "srd-2024_halfling",
+  "is_subspecies": false,
+  "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+      "name": "Wizards of the Coast",
+      "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+      "name": "5th Edition 2024",
+      "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+  },
+  "traits": [
+    {
+      "name": "Size",
+      "desc": "Small (about 2–3 feet tall) ",
+      "type": "SIZE",
+      "order": 1
+    },
+    {
+      "name": "Speed",
+      "desc": "30 feet",
+      "type": "SPEED",
+      "order": 2
+    },
+    {
+      "name": "Brave",
+      "desc": "You have Advantage on saving throws you make to avoid or end the Frightened condition.",
+      "type": null,
+      "order": 3
+    },
+    {
+      "name": "Halfling Nimbleness",
+      "desc": "You can move through the space of any creature that is a size larger than you, but you can't stop in the same space.",
+      "type": null,
+      "order": 4
+    },
+    {
+      "name": "Luck",
+      "desc": "When you roll a 1 on the d20 of a D20 Test, you can reroll the die, and you must use the new roll.",
+      "type": null,
+      "order": 5
+    },
+    {
+      "name": "Naturally Stealthy",
+      "desc": "You can take the Hide action even when you are obscured only by a creature that is at least one size larger than you.",
+      "type": null,
+      "order": 6
+    }
+  ],
+  "name": "Halfling",
+  "desc": "",
+  "subspecies_of": null,
+  "crossreferences": {
+    "to": []
+  }
+}

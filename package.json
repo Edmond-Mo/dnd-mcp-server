@@ -1,0 +1,41 @@
+{
+  "name": "dnd-mcp",
+  "version": "0.2.0",
+  "description": "MCP server exposing D&D dice-rolling and mechanics tools",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "dnd-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "test": "node --import tsx --test --test-concurrency=1 'src/**/*.test.ts'",
+    "fetch-srd": "tsx scripts/fetchSrd.ts",
+    "pack": "npm run build && npx -y @anthropic-ai/mcpb pack",
+    "test:companion-host": "tsx scripts/testCompanionHost.ts",
+    "play": "tsx scripts/play.ts"
+  },
+  "files": [
+    "dist",
+    "srd",
+    "srd2024",
+    "lore",
+    "campaign-seeds.json",
+    "magic-item-mechanics.json",
+    "ui",
+    "skills",
+    "dm-persona.md"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
