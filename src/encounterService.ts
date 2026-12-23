@@ -36,8 +36,9 @@ import { MAX_COMBATANT_XP, exactName, findCondition, findMonsterExact, monsterSt
 import { attackLine, checkLine, conditionsText, damageText, hpText } from "./summary.js"
 import { MASTERY_EFFECTS, findClass2024, findSpecies2024, parseSizeCategory, weaponProfile, type WeaponProfile } from "./srd2024.js"
 import { combatantsInAoe, moveDistanceFeet, normalizeTokenSize, tokenDistanceFeet, tokenOccupiedSpan, zoneFromDistanceFeet } from "./map/geometry.js"
-import { autoPlaceCombatants, generateBattleMap, renderBattleMapSvg, type GenerateMapInput } from "./map/mapGenerator.js"
+import { autoPlaceCombatants, generateBattleMap, getMapCell, renderBattleMapSvg, type GenerateMapInput } from "./map/mapGenerator.js"
 import type { AoeShape, AoeTemplate, BattleMapState, FogRect, MapObject, MapObjectKind } from "./map/types.js"
+import { encounterView } from "./views.js"
 
 /** One raw combatant as passed to start_encounter, before it's resolved to a persisted character, SRD monster, or ad-hoc entry. */
 export interface CombatantInput {
@@ -1445,16 +1446,21 @@ export function generateEncounterMap(encounter: Encounter, options: GenerateEnco
   }
 }
 
-/** Reveal square fog regions around every placed party member (default 30 ft radius). */
+/** Reveal square fog regions around every placed party member (default 30 ft radius). Falls back to the active/first placed combatant when an ad-hoc fight has no party-flagged members. */
 export function revealFogAroundParty(encounter: Encounter, radiusFt = 30): FogRect[] {
   const map = encounter.battleMap
   if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
   const radiusCells = Math.max(1, Math.ceil(radiusFt / map.config.gridScale))
-  const party = encounter.combatants.filter(
+  let anchors = encounter.combatants.filter(
     c => c.position && (c.isPersistedCharacter || c.team?.toLowerCase() === "party"),
   )
+  if (anchors.length === 0) {
+    const active = encounter.getCurrentTurn()
+    const fallback = active.position ? active : encounter.combatants.find(c => c.position)
+    if (fallback) anchors = [fallback]
+  }
   const revealed: FogRect[] = []
-  for (const c of party) {
+  for (const c of anchors) {
     const span = tokenOccupiedSpan(normalizeTokenSize(c.sizeCategory))
     const x = Math.max(0, c.position!.x - radiusCells)
     const y = Math.max(0, c.position!.y - radiusCells)
@@ -1473,34 +1479,54 @@ export function revealFogAroundParty(encounter: Encounter, radiusFt = 30): FogRe
   return revealed
 }
 
-/** Place or move a combatant on the battle map, reporting feet moved, nearby distances, and overlapping AoEs. */
+/** Place or move a combatant on the active battle map, reporting feet moved, distances, overlapping AoEs, and non-blocking terrain/overlap warnings. */
 export function moveTokenInEncounter(encounter: Encounter, name: string, x: number, y: number) {
+  const map = encounter.battleMap
+  if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
   const before = encounter.combatantNamed(name).position
   const combatant = encounter.setTokenPosition(name, x, y)
-  const gridScale = encounter.battleMap?.config.gridScale ?? 5
+  const gridScale = map.config.gridScale
   const movedFt = before ? moveDistanceFeet(before, combatant.position!, gridScale) : undefined
   syncZonesFromBattleMap(encounter)
+
+  const warnings: string[] = []
+  const grid = generateBattleMap(map.config).grid
+  const span = tokenOccupiedSpan(normalizeTokenSize(combatant.sizeCategory))
+  let onWall = false
+  let onFeature = false
+  for (let dy = 0; dy < span; dy++) {
+    for (let dx = 0; dx < span; dx++) {
+      const cell = getMapCell(grid, combatant.position!.x + dx, combatant.position!.y + dy)
+      if (cell === 0) onWall = true
+      else if (cell === 2) onFeature = true
+    }
+  }
+  if (onWall) warnings.push("on wall/rock")
+  else if (onFeature) warnings.push("on blocking terrain")
 
   const distancesFt: Record<string, number> = {}
   for (const other of encounter.combatants) {
     if (other.name === combatant.name || !other.position) continue
-    distancesFt[other.name] = tokenDistanceFeet(
+    const dist = tokenDistanceFeet(
       combatant.position!,
       combatant.sizeCategory,
       other.position,
       other.sizeCategory,
       gridScale,
     )
+    distancesFt[other.name] = dist
+    if (dist === 0) warnings.push(`overlapping ${other.name}`)
   }
 
-  const insideAoes = (encounter.battleMap?.aoes ?? [])
+  const insideAoes = map.aoes
     .filter(aoe => combatantsInAoe([combatant], aoe, gridScale).length > 0)
     .map(aoe => aoe.label ? `${aoe.label} (${aoe.id})` : aoe.id)
 
   const line =
     `${combatant.name} → (${combatant.position!.x}, ${combatant.position!.y})` +
     (movedFt !== undefined ? ` [${movedFt} ft]` : " [placed]") +
-    (insideAoes.length ? ` — inside AoE: ${insideAoes.join(", ")}` : "")
+    (insideAoes.length ? ` — inside AoE: ${insideAoes.join(", ")}` : "") +
+    (warnings.length ? ` (warning: ${warnings.join("; ")})` : "")
 
   return {
     line,
@@ -1508,6 +1534,7 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
     movedFt: movedFt ?? null,
     distancesFt,
     insideAoes,
+    ...(warnings.length ? { warnings } : {}),
     version: encounter.version,
   }
 }
@@ -1662,12 +1689,7 @@ export function buildBattleMapAppPayload(encounter: Encounter) {
     }
   }
   return {
-    encounter: {
-      ...encounter,
-      currentTurn: encounter.getCurrentTurn(),
-      upcoming: encounter.upcomingTurns(),
-      combatOver: encounter.isCombatOver(),
-    },
+    encounter: encounterView(encounter),
     mapSvg,
     aoeHits,
   }

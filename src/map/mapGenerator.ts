@@ -489,10 +489,27 @@ export function autoPlaceCombatants(
   let enemyAnchor = { x: Math.floor(grid.w * 0.72), y: Math.floor(grid.h * 0.5) }
 
   if (rooms.length >= 2) {
-    const r0 = rooms[0]
-    const r1 = rooms[1]
-    partyAnchor = { x: Math.floor(r0.x + r0.w / 2), y: Math.floor(r0.y + r0.h / 2) }
-    enemyAnchor = { x: Math.floor(r1.x + r1.w / 2), y: Math.floor(r1.y + r1.h / 2) }
+    // Pick a distinct room pair closest to an ideal tactical engagement distance (~10 cells = 50 ft),
+    // preferring rooms within 5-16 cells rather than random opposite corners on medium/large dungeons.
+    const IDEAL_DIST = 10
+    const center = (r: RoomRect) => ({ x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) })
+    let bestPair: [RoomRect, RoomRect] = [rooms[0], rooms[1]]
+    let bestScore = Infinity
+    for (let i = 0; i < rooms.length; i++) {
+      const ca = center(rooms[i])
+      for (let j = i + 1; j < rooms.length; j++) {
+        const cb = center(rooms[j])
+        const dist = Math.hypot(cb.x - ca.x, cb.y - ca.y)
+        const penalty = dist < 5 || dist > 16 ? 100 : 0
+        const score = penalty + Math.abs(dist - IDEAL_DIST)
+        if (score < bestScore) {
+          bestScore = score
+          bestPair = [rooms[i], rooms[j]]
+        }
+      }
+    }
+    partyAnchor = center(bestPair[0])
+    enemyAnchor = center(bestPair[1])
   } else if (rooms.length === 1) {
     const r0 = rooms[0]
     partyAnchor = { x: r0.x + 1, y: Math.floor(r0.y + r0.h / 2) }

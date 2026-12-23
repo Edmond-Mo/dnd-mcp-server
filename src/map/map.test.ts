@@ -100,6 +100,26 @@ describe("battle map generator (Campfire port)", () => {
       }
     }
   })
+
+  test("autoPlaceCombatants picks a tactical room pair rather than distant opposite-corner rooms", () => {
+    const w = 40
+    const h = 30
+    const cells = new Array<0 | 1 | 2>(w * h).fill(1)
+    const grid = { w, h, cells }
+    const rooms = [
+      { x: 2, y: 2, w: 5, h: 5 },   // center (4, 4)
+      { x: 32, y: 22, w: 5, h: 5 }, // center (34, 24) -> ~36 cells from room 0
+      { x: 12, y: 2, w: 5, h: 5 },  // center (14, 4)  -> 10 cells from room 0 (ideal!)
+    ]
+    const placements = autoPlaceCombatants(grid, rooms, [
+      { name: "Hero", isParty: true },
+      { name: "Goblin", isParty: false },
+    ])
+    const hero = placements.get("Hero")!
+    const gob = placements.get("Goblin")!
+    const dist = Math.hypot(gob.x - hero.x, gob.y - hero.y)
+    assert.ok(dist >= 5 && dist <= 15, `expected tactical room separation (~10 cells), got ${dist}`)
+  })
 })
 
 describe("battle map geometry, distances & AoE hit-testing", () => {

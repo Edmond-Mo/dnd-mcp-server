@@ -160,6 +160,13 @@
   let mapSvg = null
   let aoeHits = {}
   let lastError = null
+  let isDragging = false
+  let pendingRefresh = false
+  let activeCancelDrag = null
+
+  window.addEventListener("keydown", e => {
+    if (e.key === "Escape" && activeCancelDrag) activeCancelDrag()
+  })
 
   // Interactive UI state (ephemeral; persisted edits go eagerly through ui_* tools)
   const ui = {
@@ -225,6 +232,11 @@
   }
 
   async function refresh() {
+    if (isDragging) {
+      pendingRefresh = true
+      return
+    }
+    pendingRefresh = false
     try {
       const result = await callTool("ui_get_battle_map")
       const text = result.content && result.content[result.content.length - 1] && result.content[result.content.length - 1].text
@@ -277,6 +289,10 @@
     return 0.88
   }
 
+  function isPartyCombatant(c) {
+    return Boolean(c && (c.isPersistedCharacter || (c.team || "").toLowerCase() === "party"))
+  }
+
   function isTokenRevealed(c, fog) {
     if (!fog || !fog.enabled) return true
     if (!c.position) return true
@@ -290,6 +306,22 @@
       }
     }
     return false
+  }
+
+  function isCombatantVisible(c, bm) {
+    if (!c) return false
+    if (!bm || !bm.fog || !bm.fog.enabled) return true
+    if (ui.showHiddenInFog || isPartyCombatant(c)) return true
+    return isTokenRevealed(c, bm.fog)
+  }
+
+  function visibleAoeHits(aoeId, bm) {
+    const raw = aoeHits[aoeId] || []
+    if (!bm || !bm.fog || !bm.fog.enabled || ui.showHiddenInFog) return raw
+    return raw.filter(name => {
+      const c = state && state.combatants.find(x => x.name === name)
+      return isCombatantVisible(c, bm)
+    })
   }
 
   function chebyshevFt(dx, dy, gridScale) {
@@ -607,7 +639,7 @@
     const aoesG = svgEl("g", { class: "aoes-layer" })
     for (const aoe of bm.aoes || []) {
       const color = aoe.color || "#e05a2b"
-      const hits = aoeHits[aoe.id] || []
+      const hits = visibleAoeHits(aoe.id, bm)
       const g = svgEl("g")
       const title = svgEl("title")
       title.textContent = `${aoe.label || aoe.shape} (${aoe.sizeFt} ft) — ${hits.length ? "Hits: " + hits.join(", ") : "No hits"}`
@@ -660,7 +692,7 @@
 
     for (const c of state.combatants) {
       if (!c.position) continue
-      const isParty = c.isPersistedCharacter || (c.team || "").toLowerCase() === "party"
+      const isParty = isPartyCombatant(c)
       const revealed = isParty || isTokenRevealed(c, bm.fog)
       if (!revealed) {
         hiddenInFogCount++
@@ -808,10 +840,21 @@
     // Unified pointer interaction (token drag, pan, ruler, AoE placer, fog reveal)
     let drag = null
 
+    function finishDragCleanup(skipDeferredRefresh) {
+      isDragging = false
+      activeCancelDrag = null
+      if (!skipDeferredRefresh && pendingRefresh) {
+        pendingRefresh = false
+        refresh()
+      }
+    }
+
     svg.addEventListener("pointerdown", e => {
       if (e.button !== 0 && e.button !== 1) return
       e.preventDefault()
       svg.setPointerCapture(e.pointerId)
+      isDragging = true
+      activeCancelDrag = cancelDrag
 
       const tokenNode = e.target && e.target.closest ? e.target.closest(".token-g") : null
       if (e.button === 1 || (ui.mode === "move" && !tokenNode)) {
@@ -828,9 +871,25 @@
       if (ui.mode === "move" && tokenNode) {
         const name = tokenNode.getAttribute("data-name")
         const c = state.combatants.find(x => x.name === name)
-        if (!c || !c.position) return
+        if (!c || !c.position) {
+          finishDragCleanup(false)
+          return
+        }
         ui.selectedName = name
-        drag = { kind: "token", combatant: c, node: tokenNode, startPos: { ...c.position }, targetPos: { ...c.position }, moved: false }
+        const span = tokenSpan(c.sizeCategory)
+        const box = span * CELL_PX
+        const tcx = c.position.x * CELL_PX + box / 2
+        const tcy = c.position.y * CELL_PX + box / 2
+        drag = {
+          kind: "token",
+          combatant: c,
+          node: tokenNode,
+          startPos: { ...c.position },
+          targetPos: { ...c.position },
+          grabOffsetX: w.x - tcx,
+          grabOffsetY: w.y - tcy,
+          moved: false,
+        }
         tokenNode.classList.add("dragging")
         return
       }
@@ -868,8 +927,10 @@
       const w = clientToWorld(e.clientX, e.clientY)
       if (drag.kind === "token") {
         const span = tokenSpan(drag.combatant.sizeCategory)
-        const nx = Math.max(0, Math.min(cfg.widthCells - span, Math.floor(w.x / CELL_PX - (span - 1) / 2)))
-        const ny = Math.max(0, Math.min(cfg.heightCells - span, Math.floor(w.y / CELL_PX - (span - 1) / 2)))
+        const desiredCenterX = (w.x - drag.grabOffsetX) / CELL_PX
+        const desiredCenterY = (w.y - drag.grabOffsetY) / CELL_PX
+        const nx = Math.max(0, Math.min(cfg.widthCells - span, Math.round(desiredCenterX - span / 2)))
+        const ny = Math.max(0, Math.min(cfg.heightCells - span, Math.round(desiredCenterY - span / 2)))
         if (nx !== drag.startPos.x || ny !== drag.startPos.y) drag.moved = true
         drag.targetPos = { x: nx, y: ny }
         const box = span * CELL_PX
@@ -940,8 +1001,10 @@
         active.node.classList.remove("dragging")
         previewG.replaceChildren()
         if (active.moved) {
+          finishDragCleanup(true)
           await act("ui_move_token", { name: active.combatant.name, x: active.targetPos.x, y: active.targetPos.y })
         } else {
+          finishDragCleanup(false)
           render(null)
         }
       } else if (active.kind === "aoe") {
@@ -955,6 +1018,7 @@
           color: ui.aoeColor,
         }
         if (ui.aoeLabel.trim()) args.label = ui.aoeLabel.trim()
+        finishDragCleanup(true)
         await act("ui_aoe", args)
       } else if (active.kind === "fog") {
         previewG.replaceChildren()
@@ -962,7 +1026,10 @@
         const y = Math.min(active.y0, active.y1)
         const w = Math.abs(active.x1 - active.x0) + 1
         const h = Math.abs(active.y1 - active.y0) + 1
+        finishDragCleanup(true)
         await act("ui_fog", { enabled: true, reveal: { x, y, w, h } })
+      } else {
+        finishDragCleanup(false)
       }
     })
 
@@ -978,17 +1045,18 @@
         const box = span * CELL_PX
         active.node.setAttribute("transform", `translate(${active.startPos.x * CELL_PX + box / 2} ${active.startPos.y * CELL_PX + box / 2})`)
       }
+      finishDragCleanup(false)
     }
     svg.addEventListener("pointercancel", cancelDrag)
     svg.addEventListener("lostpointercapture", cancelDrag)
 
     section.append(viewport)
 
-    // Active AoE hit chips + clear button
+    // Active AoE hit chips + clear button (respecting fog visibility)
     if (bm.aoes && bm.aoes.length > 0) {
       const list = el("div", { className: "aoe-list" })
       for (const aoe of bm.aoes) {
-        const hits = aoeHits[aoe.id] || []
+        const hits = visibleAoeHits(aoe.id, bm)
         const swatch = el("span", { className: "swatch" })
         swatch.style.backgroundColor = aoe.color || "#e05a2b"
         list.append(el("span", { className: "aoe-chip" },
@@ -1003,13 +1071,18 @@
       section.append(list)
     }
 
-    // Selected combatant distance readout & map footer metadata
+    // Selected combatant distance readout & map footer metadata (never leaking fog-hidden positions)
     const sel = ui.selectedName ? state.combatants.find(c => c.name === ui.selectedName) : null
-    const refActor = sel && sel.position ? sel : state.currentTurn
+    const refActor =
+      sel && sel.position && isCombatantVisible(sel, bm)
+        ? sel
+        : state.currentTurn && state.currentTurn.position && isCombatantVisible(state.currentTurn, bm)
+          ? state.currentTurn
+          : null
     let distSummary = `Theme: ${cfg.theme} · Seed: ${cfg.seed}`
     if (refActor && refActor.position) {
       const near = state.combatants
-        .filter(c => c.name !== refActor.name && c.position && (ui.showHiddenInFog || c.isPersistedCharacter || (c.team || "").toLowerCase() === "party" || isTokenRevealed(c, bm.fog)))
+        .filter(c => c.name !== refActor.name && c.position && isCombatantVisible(c, bm))
         .map(c => ({ name: c.name, ft: edgeDistanceFt(refActor, c, gridScale) }))
         .sort((a, b) => a.ft - b.ft)
         .slice(0, 4)
@@ -1110,10 +1183,12 @@
       })
       chips.append(el("span", { className: "chip add" }, input))
 
-      const dist = state.currentTurn && c.name !== current ? edgeDistanceFt(state.currentTurn, c, gridScale) : null
+      const vis = isCombatantVisible(c, state.battleMap)
+      const activeVis = isCombatantVisible(state.currentTurn, state.battleMap)
+      const dist = vis && activeVis && state.currentTurn && c.name !== current ? edgeDistanceFt(state.currentTurn, c, gridScale) : null
       const tags = [
         c.isDead ? "dead" : down ? (c.isPersistedCharacter ? "dying" : "down") : "",
-        c.position ? `(${c.position.x},${c.position.y})` : (c.zone || ""),
+        !vis && c.position ? "hidden in fog" : (c.position ? `(${c.position.x},${c.position.y})` : (c.zone || "")),
         dist !== null ? `${dist}ft` : "",
       ].filter(Boolean).join(" · ")
 

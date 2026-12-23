@@ -2189,6 +2189,34 @@ const mapThemeSchema = z.enum(["stone", "cavern", "forest", "crypt"])
 const aoeShapeSchema = z.enum(["circle", "cone", "line", "cube"])
 const mapObjectKindSchema = z.enum(["wall", "door", "pillar", "difficult_terrain", "water", "fire", "trap", "prop", "marker"])
 
+const aoeToolInputSchema = z.object({
+  id: z.string().trim().min(1).max(64).optional().describe("Template id (generated if omitted; pass existing id to update or remove)"),
+  remove: z.literal(true).optional().describe("Remove the template matching `id`"),
+  clear: z.literal(true).optional().describe("Remove all AoE templates from the map"),
+  shape: aoeShapeSchema.optional().describe('AoE shape: "circle" (radius = sizeFt), "cone" (5e cone length = sizeFt), "line" (length = sizeFt), or "cube" (side = sizeFt)'),
+  label: z.string().trim().min(1).max(60).optional().describe('Short label shown on the map, e.g. "Fireball" or "Burning Hands"'),
+  x: z.number().finite().min(0).max(100).optional().describe("Origin X in grid-cell coordinates (e.g. 10.5 for center of col 10, or 10 for grid intersection)"),
+  y: z.number().finite().min(0).max(100).optional().describe("Origin Y in grid-cell coordinates"),
+  sizeFt: z.number().positive().max(300).optional().describe("Radius (circle), length (cone/line), or side length (cube) in feet"),
+  angleDeg: z.number().finite().min(-360).max(360).optional().describe("Direction in degrees for cone/line/cube (0 = east, 90 = south, 180 = west, 270 = north)"),
+  widthFt: z.number().positive().max(100).optional().describe("Line width in feet (default 5)"),
+  color: z.string().trim().min(3).max(32).optional().describe('Optional CSS color, e.g. "#e05a2b"'),
+}).strict()
+
+const fogToolInputSchema = z.object({
+  enabled: z.boolean().optional().describe("Turn fog of war on (true) or off (false)"),
+  reveal: z.object({
+    id: z.string().trim().min(1).max(64).optional(),
+    x: z.number().int().min(0).max(100),
+    y: z.number().int().min(0).max(100),
+    w: z.number().int().min(1).max(100),
+    h: z.number().int().min(1).max(100),
+  }).strict().optional().describe("Reveal a rectangular cell area"),
+  revealPartyRadiusFt: z.number().int().min(5).max(120).optional().describe("Reveal a square radius in feet around each placed party member"),
+  removeId: z.string().trim().min(1).max(64).optional().describe("Hide/remove a previously revealed fog rectangle by id"),
+  clear: z.literal(true).optional().describe("Clear all revealed rectangles (re-shroud the map)"),
+}).strict()
+
 server.registerTool(
   "encounter_generate_map",
   {
@@ -2242,19 +2270,7 @@ server.registerTool(
     title: "Place, update, or remove an AoE template on the battle map",
     description:
       "Place or update an Area of Effect template (circle, 5e cone, line, or cube) on the active battle map and immediately return every placed combatant whose size footprint overlaps it (so you know exact targets for cast_spell or encounter_attack). Pass remove: true with id to delete one, or clear: true to remove all.",
-    inputSchema: z.object({
-      id: z.string().trim().min(1).max(64).optional().describe("Template id (generated if omitted; pass existing id to update or remove)"),
-      remove: z.literal(true).optional().describe("Remove the template matching `id`"),
-      clear: z.literal(true).optional().describe("Remove all AoE templates from the map"),
-      shape: aoeShapeSchema.optional().describe('AoE shape: "circle" (radius = sizeFt), "cone" (5e cone length = sizeFt), "line" (length = sizeFt), or "cube" (side = sizeFt)'),
-      label: z.string().trim().min(1).max(60).optional().describe('Short label shown on the map, e.g. "Fireball" or "Burning Hands"'),
-      x: z.number().finite().min(0).max(100).optional().describe("Origin X in grid-cell coordinates (e.g. 10.5 for center of col 10, or 10 for grid intersection)"),
-      y: z.number().finite().min(0).max(100).optional().describe("Origin Y in grid-cell coordinates"),
-      sizeFt: z.number().positive().max(300).optional().describe("Radius (circle), length (cone/line), or side length (cube) in feet"),
-      angleDeg: z.number().finite().min(-360).max(360).optional().describe("Direction in degrees for cone/line/cube (0 = east, 90 = south, 180 = west, 270 = north)"),
-      widthFt: z.number().positive().max(100).optional().describe("Line width in feet (default 5)"),
-      color: z.string().trim().min(3).max(32).optional().describe('Optional CSS color, e.g. "#e05a2b"'),
-    }).strict(),
+    inputSchema: aoeToolInputSchema,
   },
   async input => {
     assertEncounterActive(currentEncounter)
@@ -2296,19 +2312,7 @@ server.registerTool(
     title: "Manage fog of war on the battle map",
     description:
       "Toggle fog of war, reveal a rectangular region of grid cells, reveal a radius around all placed party tokens, remove a revealed region, or clear all reveals.",
-    inputSchema: z.object({
-      enabled: z.boolean().optional().describe("Turn fog of war on (true) or off (false)"),
-      reveal: z.object({
-        id: z.string().trim().min(1).max(64).optional(),
-        x: z.number().int().min(0).max(100),
-        y: z.number().int().min(0).max(100),
-        w: z.number().int().min(1).max(100),
-        h: z.number().int().min(1).max(100),
-      }).strict().optional().describe("Reveal a rectangular cell area"),
-      revealPartyRadiusFt: z.number().int().min(5).max(120).optional().describe("Reveal a square radius in feet around each placed party member"),
-      removeId: z.string().trim().min(1).max(64).optional().describe("Hide/remove a previously revealed fog rectangle by id"),
-      clear: z.literal(true).optional().describe("Clear all revealed rectangles (re-shroud the map)"),
-    }).strict(),
+    inputSchema: fogToolInputSchema,
   },
   async input => {
     assertEncounterActive(currentEncounter)
@@ -2381,19 +2385,7 @@ server.registerTool(
     _meta: VIEW_ONLY,
     title: "Manage AoE template (encounter view)",
     description: "Used by the encounter view's AoE placement toolbar.",
-    inputSchema: z.object({
-      id: z.string().optional(),
-      remove: z.literal(true).optional(),
-      clear: z.literal(true).optional(),
-      shape: aoeShapeSchema.optional(),
-      label: z.string().optional(),
-      x: z.number().finite().min(0).max(100).optional(),
-      y: z.number().finite().min(0).max(100).optional(),
-      sizeFt: z.number().positive().max(300).optional(),
-      angleDeg: z.number().finite().min(-360).max(360).optional(),
-      widthFt: z.number().positive().max(100).optional(),
-      color: z.string().optional(),
-    }).strict(),
+    inputSchema: aoeToolInputSchema,
   },
   async input => {
     assertEncounterActive(currentEncounter)
@@ -2408,19 +2400,7 @@ server.registerTool(
     _meta: VIEW_ONLY,
     title: "Manage fog of war (encounter view)",
     description: "Used by the encounter view's fog toolbar.",
-    inputSchema: z.object({
-      enabled: z.boolean().optional(),
-      reveal: z.object({
-        id: z.string().optional(),
-        x: z.number().int().min(0).max(100),
-        y: z.number().int().min(0).max(100),
-        w: z.number().int().min(1).max(100),
-        h: z.number().int().min(1).max(100),
-      }).strict().optional(),
-      revealPartyRadiusFt: z.number().int().min(5).max(120).optional(),
-      removeId: z.string().optional(),
-      clear: z.literal(true).optional(),
-    }).strict(),
+    inputSchema: fogToolInputSchema,
   },
   async input => {
     assertEncounterActive(currentEncounter)

@@ -136,4 +136,28 @@ describe("encounter battle-map service integration", () => {
     assert.equal(rect.x + rect.w, 20)
     assert.equal(rect.y + rect.h, 15)
   })
+
+  test("moveTokenInEncounter requires an active battle map and reports non-blocking wall/overlap warnings", () => {
+    const enc = makeTestEncounter()
+    assert.throws(() => moveTokenInEncounter(enc, "Aldric", 4, 4), /No battle map is active/)
+
+    generateEncounterMap(enc, { kind: "dungeon", size: "small", seed: "wall-warn" })
+    // Border cell (0, 0) is always wall/rock in generated dungeons
+    const wallMove = moveTokenInEncounter(enc, "Aldric", 0, 0)
+    assert.ok(wallMove.warnings?.includes("on wall/rock"))
+
+    // Move Goblin 1 onto Aldric's exact cell -> overlapping warning
+    const overlapMove = moveTokenInEncounter(enc, "Goblin 1", 0, 0)
+    assert.ok(overlapMove.warnings?.includes("overlapping Aldric"))
+  })
+
+  test("generateEncounterMap with fogEnabled on an ad-hoc teamless fight reveals around the active combatant", () => {
+    const teamless = new Encounter([
+      { name: "Duelist A", hp: 20, maxHp: 20, ac: 15, initiative: 15, isPersistedCharacter: false, xp: 0 },
+      { name: "Duelist B", hp: 20, maxHp: 20, ac: 15, initiative: 10, isPersistedCharacter: false, xp: 0 },
+    ])
+    const res = generateEncounterMap(teamless, { kind: "wilderness", size: "small", seed: "duel", fogEnabled: true })
+    assert.equal(res.fog.enabled, true)
+    assert.ok(res.fog.revealed.length >= 1, "expected fallback fog reveal around active combatant")
+  })
 })
