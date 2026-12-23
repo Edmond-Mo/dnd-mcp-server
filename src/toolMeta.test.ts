@@ -35,6 +35,13 @@ describe("toolAnnotations", () => {
     assert.deepEqual(toolAnnotations("get_party_sheet"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(toolAnnotations("ui_get_party_sheet"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(toolAnnotations("ui_get_character_portrait"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("get_world_map"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("ui_get_world_map"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("ui_get_map_image"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("upsert_map"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("upsert_map_pin"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("upsert_map_route"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("travel_to"), { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
   });
 
   test("the always-load set names per-turn tools", () => {

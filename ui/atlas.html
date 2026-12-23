@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exploration Atlas &amp; World Map</title>
+<!--
+  Live Exploration Pointcrawl Atlas (ui://dnd/atlas).
+  Supports nested World / Region / Local / Dungeon pointcrawl maps, optional custom illustrated
+  map backgrounds from campaigns/<campaign-slug>/maps/, procedural cartographic parchment SVG
+  fallback, pan/zoom, live Harptos clock, CRPG mouseover tooltips, and stat-hash auto-sync.
+  Self-contained & CSP-safe under default-src 'none'.
+-->
+<style>
+  :root {
+    --background: var(--color-background-secondary, #f3efe6);
+    --card: var(--color-background-primary, #fbf8f1);
+    --foreground: var(--color-text-primary, #1f242c);
+    --muted-foreground: var(--color-text-secondary, #5b626e);
+    --border: var(--color-border-primary, #d5cdb9);
+    --card-border: color-mix(in srgb, var(--border) 68%, transparent);
+    --primary: #9c6628;
+    --primary-foreground: #fffaf0;
+    --success: #3e7b56;
+    --danger: #9f3333;
+    --font-body: var(--font-sans, -apple-system, "Segoe UI", system-ui, sans-serif);
+    --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    --background: var(--color-background-secondary, #12161d);
+    --card: var(--color-background-primary, #1a1f28);
+    --foreground: var(--color-text-primary, #ece8dd);
+    --muted-foreground: var(--color-text-secondary, #9ea5b1);
+    --border: var(--color-border-primary, #303744);
+    --card-border: color-mix(in srgb, var(--border) 72%, transparent);
+    --primary: #d19c4b;
+    --primary-foreground: #14171e;
+    --success: #5ba978;
+    --danger: #df7474;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--background); color: var(--foreground);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; color: inherit; }
+  .font-dnd { font-family: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif; }
+  .font-mono { font-family: var(--font-mono); }
+
+  .page { max-width: 1080px; margin: 0 auto; padding: 14px 14px 24px; display: flex; flex-direction: column; gap: 12px; }
+
+  .dnd-panel {
+    position: relative; border-radius: 12px; padding: 14px;
+    background: color-mix(in srgb, var(--card) 92%, var(--background));
+    border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+    box-shadow:
+      inset 0 0 0 3px color-mix(in srgb, var(--background) 60%, transparent),
+      inset 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent),
+      0 8px 24px -16px rgba(0, 0, 0, 0.38);
+  }
+  .dnd-inset {
+    background: color-mix(in srgb, var(--background) 86%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
+    border-radius: 8px;
+  }
+
+  .top-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .eyebrow { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.16em; color: var(--muted-foreground); font-weight: 600; }
+  .title { font-size: 23px; line-height: 1.15; font-weight: 700; margin: 2px 0 0; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .btn:hover { border-color: var(--primary); }
+  .btn.active { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+  .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); display: inline-block; }
+  .sync-dot.paused { background: var(--muted-foreground); opacity: 0.55; }
+  .sync-dot.pulse { box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 32%, transparent); }
+
+  /* Compact Harptos + Party Status Bar */
+  .meta-bar {
+    padding: 8px 12px; border-radius: 9px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+    font-size: 12px;
+  }
+  .meta-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 6px; font-size: 11px;
+    border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+  }
+  .badge.primary { border-color: transparent; background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+
+  /* Map Switcher Tabs */
+  .map-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .map-tab {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+    transition: border-color 140ms ease;
+  }
+  .map-tab:hover { border-color: var(--primary); }
+  .map-tab.active { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent); font-weight: 700; }
+  .scope-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground); }
+
+  /* Map Stage */
+  .stage-wrap {
+    position: relative; width: 100%; height: 470px; min-height: 340px;
+    border-radius: 10px; overflow: hidden;
+    border: 1.5px solid color-mix(in srgb, var(--primary) 38%, var(--border));
+    background: #1a1814;
+    touch-action: none; user-select: none; cursor: grab;
+    box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.45);
+  }
+  .stage-wrap.panning { cursor: grabbing; }
+  .stage-svg { width: 100%; height: 100%; display: block; }
+
+  .hud-top-left {
+    position: absolute; left: 10px; top: 10px; z-index: 5;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center; pointer-events: none;
+  }
+  .hud-pill {
+    pointer-events: auto;
+    padding: 3px 9px; border-radius: 6px; font-size: 11px;
+    background: rgba(18, 19, 24, 0.82); color: #f2ede2;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(4px);
+  }
+  .hud-btn {
+    pointer-events: auto; cursor: pointer;
+    padding: 3px 8px; border-radius: 5px; font-size: 11px; font-weight: 600;
+    background: rgba(18, 19, 24, 0.84); color: #f2ede2;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+  .hud-btn:hover { border-color: #d19c4b; color: #f7d694; }
+  .hud-btn.on { background: rgba(209, 156, 75, 0.28); border-color: #d19c4b; color: #fce1a6; }
+
+  .hud-bottom-right {
+    position: absolute; right: 10px; bottom: 10px; z-index: 5;
+    display: flex; gap: 4px; padding: 4px; border-radius: 7px;
+    background: rgba(18, 19, 24, 0.82); border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .hud-bottom-right button {
+    min-width: 26px; height: 24px; padding: 0 7px; border-radius: 4px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08);
+    color: #f4efe4; font-family: var(--font-mono); font-size: 11.5px;
+  }
+  .hud-bottom-right button:hover { background: rgba(255, 255, 255, 0.2); }
+
+  .hud-bottom-left {
+    position: absolute; left: 10px; bottom: 10px; z-index: 5;
+    font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 5px;
+    background: rgba(18, 19, 24, 0.78); color: rgba(242, 237, 226, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.14); pointer-events: none;
+  }
+
+  /* Interactive SVG elements */
+  .pin-g { cursor: pointer; }
+  .pin-g:hover .pin-ring { stroke-width: 3; }
+  .route-hit { cursor: help; }
+  @keyframes partyPulse {
+    0% { transform: scale(1); opacity: 0.85; }
+    70% { transform: scale(1.75); opacity: 0; }
+    100% { transform: scale(1.75); opacity: 0; }
+  }
+  .party-pulse { transform-box: fill-box; transform-origin: center; animation: partyPulse 2.2s ease-out infinite; }
+
+  /* Legend & Dossier Drawer */
+  .legend-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted-foreground); margin-top: 8px; }
+  .legend-items { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+  .leg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+  .dossier { display: flex; flex-direction: column; gap: 10px; }
+  .dossier-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 9px; border-bottom: 1px solid var(--card-border); }
+  .dossier-title { font-size: 18px; font-weight: 700; margin: 2px 0 0; }
+  .dossier-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; font-size: 12px; }
+  .dossier-box { padding: 10px 12px; }
+  .dossier-box h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted-foreground); }
+  .route-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--card-border); }
+  .route-item:last-child { border-bottom: 0; }
+  .npc-item { padding: 5px 0; border-bottom: 1px solid var(--card-border); }
+  .npc-item:last-child { border-bottom: 0; }
+
+  /* CRPG Mouseover Tooltip */
+  .crpg-tooltip {
+    position: fixed; left: 0; top: 0; z-index: 250; pointer-events: none;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 10px 12px; border-radius: 10px;
+    background: color-mix(in srgb, var(--card) 96%, var(--background));
+    color: var(--foreground);
+    border: 1px solid color-mix(in srgb, var(--primary) 65%, var(--border));
+    box-shadow:
+      inset 0 0 0 2px color-mix(in srgb, var(--background) 65%, transparent),
+      0 14px 32px -10px rgba(0, 0, 0, 0.6);
+    opacity: 0; transform: translateY(3px);
+    transition: opacity 110ms ease, transform 110ms ease;
+    font-size: 12px; line-height: 1.45;
+  }
+  .crpg-tooltip.visible { opacity: 1; transform: translateY(0); }
+  .tip-title { font-family: Georgia, "Palatino Linotype", serif; font-size: 14px; font-weight: 700; line-height: 1.2; }
+  .tip-sub { font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 2px; }
+  .tip-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tip-pill {
+    font-family: var(--font-mono); font-size: 10.5px; padding: 1px 6px; border-radius: 4px;
+    background: color-mix(in srgb, var(--background) 85%, var(--card));
+    border: 1px solid var(--border); color: var(--muted-foreground);
+  }
+  .tip-body { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--card-border); font-size: 11.5px; line-height: 1.5; }
+
+  .empty { text-align: center; padding: 36px 16px; color: var(--muted-foreground); font-size: 13px; }
+  .err-banner { padding: 9px 12px; border-radius: 8px; border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="root"><div class="empty">Unrolling Exploration Atlas…</div></div>
+<div id="crpg-tooltip" class="crpg-tooltip" role="tooltip" aria-hidden="true"></div>
+<script>
+  "use strict"
+  const PROTOCOL_VERSION = "2026-01-26"
+  const POLL_MS = 2500
+  const BASE_W = 1000
+  const DEFAULT_H = 640
+
+  const THEME_PALETTES = {
+    parchment: { bg1: "#e8dcbf", bg2: "#d2be96", ink: "#3d2f1d", grid: "#8c7248", border: "#6d522f", labelBg: "rgba(250,244,228,0.88)", labelInk: "#2b2013" },
+    fen:       { bg1: "#25312c", bg2: "#161e1b", ink: "#d8decb", grid: "#4d665b", border: "#6d8c77", labelBg: "rgba(18,24,22,0.86)", labelInk: "#e8eedc" },
+    underdark: { bg1: "#1f1c2b", bg2: "#12101a", ink: "#ded8ec", grid: "#534872", border: "#7a68a6", labelBg: "rgba(20,17,30,0.88)", labelInk: "#ece6fa" },
+    frost:     { bg1: "#dbe6ee", bg2: "#b4c8d8", ink: "#1f2d38", grid: "#6a88a0", border: "#486882", labelBg: "rgba(242,248,252,0.88)", labelInk: "#17232c" },
+  }
+
+  let nextId = 1
+  const pending = new Map()
+  let payload = null
+  let lastHash = null
+  let lastError = null
+  let inFlight = false
+  let autoSync = true
+  let pollTimer = null
+  let justSynced = false
+
+  // Interactive UI state
+  let viewedMapId = null
+  let selectedPinId = null
+  let showRouteLabels = true
+  let zoom = 1
+  let panX = 0
+  let panY = 0
+  let cameraMapId = null
+  let stageH = DEFAULT_H
+  let isPanning = false
+  let panStart = null
+  let hoverCoord = null
+
+  // Custom map background cache: `${mapId}|${imageHash}` -> { dataUri, width, height }
+  const imageCache = new Map()
+  const imageLoading = new Set()
+
+  // Tooltip registry
+  let tipSeq = 0
+  let activeTipId = null
+  const tipRegistry = new Map()
+
+  const send = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve, reject })
+      send({ id, method, params })
+    })
+  const callTool = (name, args = {}) => request("tools/call", { name, arguments: args })
+
+  window.addEventListener("message", event => {
+    const message = event.data
+    if (!message || message.jsonrpc !== "2.0") return
+    if (message.id !== undefined && pending.has(message.id) && !message.method) {
+      const { resolve, reject } = pending.get(message.id)
+      pending.delete(message.id)
+      message.error ? reject(new Error(message.error.message)) : resolve(message.result)
+      return
+    }
+    if (message.method === "ui/notifications/tool-result") refresh(true)
+    else if (message.method === "ui/notifications/host-context-changed") applyHostContext(message.params)
+    else if (message.id !== undefined) send({ id: message.id, result: {} })
+  })
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && autoSync) refresh(false)
+  })
+
+  function applyHostContext(context) {
+    if (!context) return
+    if (context.theme) document.documentElement.dataset.theme = context.theme
+    if (context.styles && context.styles.variables) {
+      const style = document.documentElement.style
+      for (const [k, v] of Object.entries(context.styles.variables)) {
+        if (typeof v === "string") style.setProperty(k, v)
+      }
+    }
+  }
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]))
+  const pad2 = n => String(n).padStart(2, "0")
+
+  function regTip(data) {
+    if (!data || (!data.title && !data.body)) return ""
+    const id = `at${++tipSeq}`
+    tipRegistry.set(id, data)
+    return `data-tip-id="${id}"`
+  }
+
+  function hideTooltip() {
+    activeTipId = null
+    const el = document.getElementById("crpg-tooltip")
+    if (el) {
+      el.classList.remove("visible")
+      el.setAttribute("aria-hidden", "true")
+    }
+  }
+
+  function positionTooltip(x, y) {
+    const el = document.getElementById("crpg-tooltip")
+    if (!el) return
+    const pad = 10, off = 14
+    const r = el.getBoundingClientRect()
+    let left = x + off
+    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, x - r.width - off)
+    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - r.width - pad)
+    let top = y + off
+    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, y - r.height - off)
+    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - r.height - pad)
+    el.style.left = `${Math.round(left)}px`
+    el.style.top = `${Math.round(top)}px`
+  }
+
+  function showTooltip(id, x, y) {
+    if (isPanning) return hideTooltip()
+    const data = tipRegistry.get(id)
+    const el = document.getElementById("crpg-tooltip")
+    if (!data || !el) return hideTooltip()
+    if (activeTipId !== id) {
+      activeTipId = id
+      const metaHtml = data.meta && data.meta.length
+        ? `<div class="tip-meta">${data.meta.map(m => `<span class="tip-pill">${esc(m)}</span>`).join("")}</div>`
+        : ""
+      el.innerHTML = `
+        <div class="tip-title">${esc(data.title)}</div>
+        ${data.subtitle ? `<div class="tip-sub">${esc(data.subtitle)}</div>` : ""}
+        ${metaHtml}
+        ${data.body ? `<div class="tip-body">${esc(data.body)}</div>` : ""}
+      `
+    }
+    el.setAttribute("aria-hidden", "false")
+    positionTooltip(x, y)
+    el.classList.add("visible")
+  }
+
+  window.addEventListener("scroll", hideTooltip, true)
+  window.addEventListener("blur", hideTooltip)
+  window.addEventListener("keydown", e => { if (e.key === "Escape") hideTooltip() })
+
+  document.addEventListener("pointerover", e => {
+    const t = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (t) showTooltip(t.getAttribute("data-tip-id"), e.clientX, e.clientY)
+  })
+  document.addEventListener("pointermove", e => {
+    if (!activeTipId) return
+    const t = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (!t) return hideTooltip()
+    const id = t.getAttribute("data-tip-id")
+    if (id !== activeTipId) showTooltip(id, e.clientX, e.clientY)
+    else positionTooltip(e.clientX, e.clientY)
+  })
+  document.addEventListener("pointerout", e => {
+    if (!activeTipId) return
+    const rel = e.relatedTarget instanceof Element ? e.relatedTarget.closest("[data-tip-id]") : null
+    if (!rel) hideTooltip()
+  })
+
+  function imgKey(map) {
+    return `${map.id}|${map.imageHash || "none"}`
+  }
+
+  async function ensureMapImage(map) {
+    if (!map || !map.hasBackgroundImage || !map.imageHash) return
+    const key = imgKey(map)
+    if (imageCache.has(key) || imageLoading.has(key)) return
+    imageLoading.add(key)
+    try {
+      const res = await callTool("ui_get_map_image", { mapId: map.id })
+      const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+      if (!res.isError && text) {
+        const parsed = JSON.parse(text)
+        const probe = new Image()
+        probe.onload = () => {
+          const h = probe.naturalWidth > 0 ? Math.max(420, Math.min(1000, Math.round((BASE_W * probe.naturalHeight) / probe.naturalWidth))) : DEFAULT_H
+          imageCache.set(key, { dataUri: parsed.dataUri, width: BASE_W, height: h })
+          if (payload && payload.activeMap && payload.activeMap.id === map.id) {
+            stageH = h
+            render()
+          }
+        }
+        probe.onerror = () => {
+          imageCache.set(key, { dataUri: parsed.dataUri, width: BASE_W, height: DEFAULT_H })
+          render()
+        }
+        probe.src = parsed.dataUri
+      }
+    } catch {
+      // Fall back to procedural parchment cleanly.
+    } finally {
+      imageLoading.delete(key)
+    }
+  }
+
+  function resetCamera(mapId) {
+    cameraMapId = mapId
+    zoom = 1
+    panX = 0
+    panY = 0
+  }
+
+  function applyCameraTransform() {
+    const svg = document.getElementById("atlas-svg")
+    if (!svg) return
+    const vw = BASE_W / zoom
+    const vh = stageH / zoom
+    svg.setAttribute("viewBox", `${panX.toFixed(1)} ${panY.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`)
+  }
+
+  function zoomAround(factor, clientX, clientY) {
+    const svg = document.getElementById("atlas-svg")
+    const newZoom = Math.min(4, Math.max(0.75, zoom * factor))
+    if (Math.abs(newZoom - zoom) < 0.001) return
+    if (svg && clientX !== undefined && clientY !== undefined) {
+      const rect = svg.getBoundingClientRect()
+      const fx = (clientX - rect.left) / Math.max(1, rect.width)
+      const fy = (clientY - rect.top) / Math.max(1, rect.height)
+      const oldW = BASE_W / zoom, oldH = stageH / zoom
+      const newW = BASE_W / newZoom, newH = stageH / newZoom
+      panX += (oldW - newW) * fx
+      panY += (oldH - newH) * fy
+    } else {
+      const oldW = BASE_W / zoom, oldH = stageH / zoom
+      const newW = BASE_W / newZoom, newH = stageH / newZoom
+      panX += (oldW - newW) / 2
+      panY += (oldH - newH) / 2
+    }
+    zoom = newZoom
+    applyCameraTransform()
+  }
+
+  async function refresh(force = false) {
+    if (inFlight || isPanning) return
+    inFlight = true
+    try {
+      const args = {}
+      if (viewedMapId) args.mapId = viewedMapId
+      else if (!force && lastHash) args.sinceHash = lastHash
+      const res = await callTool("ui_get_world_map", args)
+      const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+      if (res.isError) throw new Error(text || "Failed to load world map")
+      const data = JSON.parse(text)
+      lastError = null
+      if (data.unchanged) return
+      lastHash = data.hash
+      payload = data
+      const am = data.activeMap
+      if (am) {
+        if (cameraMapId !== am.id) {
+          resetCamera(am.id)
+          selectedPinId = am.pins.find(p => p.isPartyHere)?.id || null
+        }
+        const cachedImg = am.hasBackgroundImage ? imageCache.get(imgKey(am)) : null
+        stageH = cachedImg ? cachedImg.height : DEFAULT_H
+      }
+      justSynced = true
+      render()
+      if (am && am.hasBackgroundImage) ensureMapImage(am)
+      setTimeout(() => {
+        justSynced = false
+        const dot = document.querySelector(".sync-dot")
+        if (dot) dot.classList.remove("pulse")
+      }, 600)
+    } catch (err) {
+      lastError = err && err.message ? err.message : String(err)
+      render()
+    } finally {
+      inFlight = false
+    }
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = setInterval(() => {
+      if (autoSync && document.visibilityState === "visible" && !isPanning) refresh(false)
+    }, POLL_MS)
+  }
+
+  function pinGlyph(kind) {
+    switch (kind) {
+      case "city": return `<path d="M-6 5 V-2 L-3 -5 L0 -2 V5 M0 5 V-6 L3 -8 L6 -6 V5 M-7 5 H7" stroke-width="1.5"/>`
+      case "town": return `<path d="M-5 5 V-1 L0 -6 L5 -1 V5 Z M-2 5 V1 H2 V5" stroke-width="1.5"/>`
+      case "village": return `<path d="M-5 5 V0 L0 -5 L5 0 V5 Z" stroke-width="1.5"/>`
+      case "tavern": return `<path d="M-4 -4 H3 V4 A2 2 0 0 1 1 6 H-2 A2 2 0 0 1 -4 4 Z M3 -2 H6 V2 H3" stroke-width="1.5"/>`
+      case "keep": return `<path d="M-6 6 V-5 H-3 V-2 H-1 V-5 H1 V-2 H3 V-5 H6 V6 Z" stroke-width="1.5"/>`
+      case "temple": return `<path d="M0 -7 L6 -2 H-6 Z M-4 -2 V5 M0 -2 V5 M4 -2 V5 M-6 5 H6" stroke-width="1.4"/>`
+      case "ruin": return `<path d="M-6 5 V-4 L-2 -1 V5 M2 5 V-5 L6 -2 V5 M-7 5 H7" stroke-width="1.5"/>`
+      case "dungeon": return `<path d="M-6 6 V-1 A6 6 0 0 1 6 -1 V6 M-3 6 V1 A3 3 0 0 1 3 1 V6" stroke-width="1.5"/>`
+      case "cave": return `<path d="M-7 5 C-6 -5, 6 -5, 7 5 Z" stroke-width="1.5"/>`
+      case "camp": return `<path d="M-6 5 L0 -6 L6 5 Z M0 -6 L0 5" stroke-width="1.5"/>`
+      case "hazard": return `<path d="M0 -6 L6 5 H-6 Z M0 -2 V1 M0 3.2 V3.4" stroke-width="1.6"/>`
+      case "port": return `<path d="M0 -6 V5 M-4 -2 H4 M-5 2 A5 5 0 0 0 5 2" stroke-width="1.5"/>`
+      case "wilds": return `<path d="M0 -7 L-5 1 H5 Z M0 -2 L-6 5 H6 Z" stroke-width="1.4"/>`
+      default: return `<polygon points="0,-6 5,0 0,6 -5,0" stroke-width="1.5"/>`
+    }
+  }
+
+  function routeStyle(kind, isDarkBg) {
+    switch (kind) {
+      case "road": return { color: isDarkBg ? "#c8a468" : "#6f4e28", width: 4, dash: "" }
+      case "water": return { color: isDarkBg ? "#6ca4cc" : "#3a6e96", width: 4.5, dash: "" }
+      case "secret": return { color: isDarkBg ? "#b48ee0" : "#6c488f", width: 2.6, dash: "4 6" }
+      case "dangerous": return { color: isDarkBg ? "#e07068" : "#9e2e2a", width: 3, dash: "8 5" }
+      default: return { color: isDarkBg ? "#9eb098" : "#69593e", width: 2.8, dash: "7 5" }
+    }
+  }
+
+  function toPx(pt) {
+    return { x: (pt.x / 100) * BASE_W, y: (pt.y / 100) * stageH }
+  }
+
+  function buildRoutePath(fromPin, toPin, waypoints) {
+    const pts = [toPx(fromPin), ...(waypoints || []).map(toPx), toPx(toPin)]
+    if (pts.length === 2) {
+      const mx = (pts[0].x + pts[1].x) / 2
+      const my = (pts[0].y + pts[1].y) / 2
+      const dx = pts[1].x - pts[0].x
+      const dy = pts[1].y - pts[0].y
+      // Subtle organic cartographic arc so parallel/straight routes feel hand-drawn
+      const bend = Math.min(26, Math.hypot(dx, dy) * 0.09)
+      const len = Math.max(1, Math.hypot(dx, dy))
+      const cx = mx - (dy / len) * bend
+      const cy = my + (dx / len) * bend
+      return {
+        d: `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`,
+        mid: { x: 0.25 * pts[0].x + 0.5 * cx + 0.25 * pts[1].x, y: 0.25 * pts[0].y + 0.5 * cy + 0.25 * pts[1].y },
+      }
+    }
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`
+    for (let i = 1; i < pts.length - 1; i++) {
+      const xc = (pts[i].x + pts[i + 1].x) / 2
+      const yc = (pts[i].y + pts[i + 1].y) / 2
+      d += ` Q ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)} ${xc.toFixed(1)} ${yc.toFixed(1)}`
+    }
+    const last = pts[pts.length - 1]
+    d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`
+    const midPt = pts[Math.floor(pts.length / 2)]
+    return { d, mid: midPt }
+  }
+
+  function renderProceduralBackdrop(map, pal) {
+    const w = BASE_W, h = stageH
+    const gridLines = []
+    for (let x = 100; x < w; x += 100) gridLines.push(`<line x1="${x}" y1="16" x2="${x}" y2="${h - 16}" stroke="${pal.grid}" stroke-opacity="0.16" stroke-width="1"/>`)
+    for (let y = 100; y < h; y += 100) gridLines.push(`<line x1="16" y1="${y}" x2="${w - 16}" y2="${y}" stroke="${pal.grid}" stroke-opacity="0.16" stroke-width="1"/>`)
+
+    return `
+      <defs>
+        <radialGradient id="atlas-bg-grad" cx="50%" cy="46%" r="72%">
+          <stop offset="0%" stop-color="${pal.bg1}"/>
+          <stop offset="100%" stop-color="${pal.bg2}"/>
+        </radialGradient>
+      </defs>
+      <rect x="0" y="0" width="${w}" height="${h}" fill="url(#atlas-bg-grad)"/>
+      <!-- Subtle cartographic contour rings -->
+      <g fill="none" stroke="${pal.grid}" stroke-opacity="0.13" stroke-width="1.2">
+        <ellipse cx="${w * 0.22}" cy="${h * 0.3}" rx="170" ry="95"/>
+        <ellipse cx="${w * 0.22}" cy="${h * 0.3}" rx="120" ry="65"/>
+        <ellipse cx="${w * 0.78}" cy="${h * 0.72}" rx="190" ry="105"/>
+        <ellipse cx="${w * 0.78}" cy="${h * 0.72}" rx="130" ry="70"/>
+      </g>
+      ${gridLines.join("")}
+      <!-- Decorative double cartographic frame -->
+      <rect x="12" y="12" width="${w - 24}" height="${h - 24}" rx="6" fill="none" stroke="${pal.border}" stroke-width="2" stroke-opacity="0.65"/>
+      <rect x="18" y="18" width="${w - 36}" height="${h - 36}" rx="4" fill="none" stroke="${pal.border}" stroke-width="1" stroke-dasharray="6 4" stroke-opacity="0.45"/>
+      <!-- Compass rose (top-right corner) -->
+      <g transform="translate(${w - 64}, 64)" opacity="0.72">
+        <circle cx="0" cy="0" r="24" fill="none" stroke="${pal.border}" stroke-width="1.2"/>
+        <polygon points="0,-28 5,-5 0,0 -5,-5" fill="${pal.border}"/>
+        <polygon points="0,28 4,5 0,0 -4,5" fill="${pal.grid}" opacity="0.55"/>
+        <polygon points="24,0 5,4 0,0 5,-4" fill="${pal.grid}" opacity="0.55"/>
+        <polygon points="-24,0 -5,4 0,0 -5,-4" fill="${pal.grid}" opacity="0.55"/>
+        <text x="0" y="-31" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="${pal.ink}">N</text>
+      </g>
+      ${map.scaleLabel ? `
+        <g transform="translate(36, ${h - 32})" opacity="0.78">
+          <line x1="0" y1="0" x2="110" y2="0" stroke="${pal.ink}" stroke-width="1.6"/>
+          <line x1="0" y1="-4" x2="0" y2="4" stroke="${pal.ink}" stroke-width="1.6"/>
+          <line x1="55" y1="-3" x2="55" y2="3" stroke="${pal.ink}" stroke-width="1.2"/>
+          <line x1="110" y1="-4" x2="110" y2="4" stroke="${pal.ink}" stroke-width="1.6"/>
+          <text x="0" y="-8" font-family="Georgia,serif" font-size="11" fill="${pal.ink}">${esc(map.scaleLabel)}</text>
+        </g>
+      ` : ""}
+    `
+  }
+
+  function renderMapSvg(map) {
+    const pal = THEME_PALETTES[map.theme] || THEME_PALETTES.parchment
+    const cachedImg = map.hasBackgroundImage ? imageCache.get(imgKey(map)) : null
+    const isDarkBg = Boolean(cachedImg) || map.theme === "fen" || map.theme === "underdark"
+    const pinById = new Map(map.pins.map(p => [p.id, p]))
+
+    const routesSvg = map.routes.map(r => {
+      const a = pinById.get(r.from), b = pinById.get(r.to)
+      if (!a || !b) return ""
+      const { d, mid } = buildRoutePath(a, b, r.waypoints)
+      const st = routeStyle(r.kind, isDarkBg)
+      const tipAttr = regTip({
+        title: r.label || `${r.fromName} ↔ ${r.toName}`,
+        subtitle: `${r.kind.charAt(0).toUpperCase() + r.kind.slice(1)} Route${r.travelLabel ? ` · ${r.travelLabel}` : ""}`,
+        meta: [r.bidirectional !== false ? "Two-way" : "One-way", ...(r.travelLabel ? [`Travel: ${r.travelLabel}`] : [])],
+        body: r.notes || `Connects ${r.fromName} and ${r.toName}.`,
+      })
+      const pillText = [r.label && r.label.length <= 22 ? r.label : null, r.travelLabel].filter(Boolean).join(" · ")
+      const pillW = Math.max(44, pillText.length * 6.4 + 14)
+      return `
+        <g class="route-hit" ${tipAttr}>
+          <path d="${d}" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="${st.width + 2.5}" stroke-linecap="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""}/>
+          <path d="${d}" fill="none" stroke="${st.color}" stroke-width="${st.width}" stroke-linecap="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""}/>
+          <path d="${d}" fill="none" stroke="transparent" stroke-width="16"/>
+          ${showRouteLabels && pillText ? `
+            <g transform="translate(${mid.x.toFixed(1)}, ${mid.y.toFixed(1)})">
+              <rect x="${(-pillW / 2).toFixed(1)}" y="-10" width="${pillW.toFixed(1)}" height="20" rx="10" fill="${isDarkBg ? "rgba(18,20,26,0.86)" : pal.labelBg}" stroke="${st.color}" stroke-width="1"/>
+              <text x="0" y="3.5" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" font-weight="600" fill="${isDarkBg ? "#f2ede2" : pal.labelInk}">${esc(pillText)}</text>
+            </g>
+          ` : ""}
+        </g>
+      `
+    }).join("")
+
+    const pinsSvg = map.pins.map(p => {
+      const pt = toPx(p)
+      const isSelected = p.id === selectedPinId
+      const isRumored = p.status === "rumored"
+      const isVisited = p.status === "visited"
+      const fill = p.isPartyHere
+        ? "#d19c4b"
+        : isVisited
+          ? (isDarkBg ? "#2b3630" : "#5e3f1c")
+          : isRumored
+            ? (isDarkBg ? "rgba(35,38,48,0.75)" : "rgba(245,238,220,0.78)")
+            : (isDarkBg ? "#232a36" : "#f7f1e1")
+      const stroke = p.isPartyHere
+        ? "#fff2cc"
+        : isSelected
+          ? "#e0a94f"
+          : isRumored
+            ? (isDarkBg ? "#9ea5b1" : "#7c6a4d")
+            : (isDarkBg ? "#d4a65a" : "#7a5324")
+      const glyphColor = p.isPartyHere
+        ? "#1a140a"
+        : isVisited
+          ? "#f7ecd4"
+          : (isDarkBg ? "#ebe6d8" : "#3b2c1a")
+
+      const outgoing = map.routes
+        .filter(r => r.from === p.id || (r.bidirectional !== false && r.to === p.id))
+        .map(r => `${r.from === p.id ? r.toName : r.fromName}${r.travelLabel ? ` (${r.travelLabel})` : ""}`)
+
+      const tipBodyParts = []
+      if (p.summary) tipBodyParts.push(p.summary)
+      if (p.locationDescription && p.locationDescription !== p.summary) tipBodyParts.push(p.locationDescription)
+      if (p.npcsHere && p.npcsHere.length) tipBodyParts.push(`NPCs here: ${p.npcsHere.map(n => n.name).join(", ")}`)
+      if (outgoing.length) tipBodyParts.push(`Routes: ${outgoing.join(" · ")}`)
+
+      const tipAttr = regTip({
+        title: p.name,
+        subtitle: `${p.kind.charAt(0).toUpperCase() + p.kind.slice(1)} · ${p.status.charAt(0).toUpperCase() + p.status.slice(1)}${p.isPartyHere ? " · Party Here" : ""}`,
+        meta: [
+          `(${Math.round(p.x)}, ${Math.round(p.y)})`,
+          ...(p.childMapName ? [`Sub-map: ${p.childMapName}`] : []),
+          ...(p.npcsHere && p.npcsHere.length ? [`${p.npcsHere.length} NPC${p.npcsHere.length > 1 ? "s" : ""}`] : []),
+        ],
+        body: tipBodyParts.join("\n"),
+      })
+
+      const labelW = Math.max(54, p.name.length * 7.2 + 16)
+      return `
+        <g class="pin-g" data-select-pin="${esc(p.id)}" transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" ${tipAttr}>
+          ${p.isPartyHere ? `<circle class="party-pulse" r="20" fill="none" stroke="#f0be63" stroke-width="2.5"/>` : ""}
+          ${isSelected ? `<circle r="21" fill="none" stroke="#f0be63" stroke-width="2" stroke-dasharray="4 3"/>` : ""}
+          <circle class="pin-ring" r="15" fill="${fill}" stroke="${stroke}" stroke-width="${p.isPartyHere || isSelected ? 2.6 : 2}" ${isRumored ? 'stroke-dasharray="4 3"' : ""} filter="drop-shadow(0 3px 5px rgba(0,0,0,0.45))"/>
+          <g fill="none" stroke="${glyphColor}" stroke-linecap="round" stroke-linejoin="round">${pinGlyph(p.kind)}</g>
+          ${isRumored ? `<circle cx="12" cy="-12" r="6" fill="#6b5c43" stroke="#fff" stroke-width="1"/><text x="12" y="-8.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">?</text>` : ""}
+          ${p.childMapId ? `<circle cx="12" cy="12" r="6.5" fill="#d19c4b" stroke="#181b22" stroke-width="1.2"/><text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="700" fill="#181b22">+</text>` : ""}
+          ${p.isPartyHere ? `
+            <g transform="translate(0, -25)">
+              <rect x="-26" y="-9" width="52" height="16" rx="8" fill="#d19c4b" stroke="#1a140a" stroke-width="1"/>
+              <text x="0" y="2" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9.5" font-weight="800" fill="#1a140a">PARTY</text>
+            </g>
+          ` : ""}
+          <g transform="translate(0, 26)">
+            <rect x="${(-labelW / 2).toFixed(1)}" y="-9" width="${labelW.toFixed(1)}" height="18" rx="5" fill="${isDarkBg ? "rgba(16,19,24,0.84)" : pal.labelBg}" stroke="${stroke}" stroke-opacity="0.55" stroke-width="1"/>
+            <text x="0" y="3.5" text-anchor="middle" font-family="Georgia,serif" font-size="11.5" font-weight="700" fill="${isDarkBg ? "#f4efe4" : pal.labelInk}">${esc(p.name)}</text>
+          </g>
+        </g>
+      `
+    }).join("")
+
+    const vw = BASE_W / zoom, vh = stageH / zoom
+    return `
+      <svg id="atlas-svg" class="stage-svg" viewBox="${panX.toFixed(1)} ${panY.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}" preserveAspectRatio="xMidYMid meet">
+        ${cachedImg
+          ? `<image href="${cachedImg.dataUri}" x="0" y="0" width="${BASE_W}" height="${stageH}" preserveAspectRatio="none"/>`
+          : renderProceduralBackdrop(map, pal)}
+        <g id="routes-layer">${routesSvg}</g>
+        <g id="pins-layer">${pinsSvg}</g>
+      </svg>
+    `
+  }
+
+  function renderSelectedPinDossier(map) {
+    const pin = selectedPinId ? map.pins.find(p => p.id === selectedPinId) : null
+    if (!pin) return ""
+    const routes = map.routes.filter(r => r.from === pin.id || (r.bidirectional !== false && r.to === pin.id))
+    return `
+      <section class="dnd-panel dossier">
+        <div class="dossier-head">
+          <div>
+            <div class="eyebrow">${esc(pin.kind)} · ${esc(pin.status)}${pin.isPartyHere ? " · Party Current Location" : ""}</div>
+            <h3 class="font-dnd dossier-title">${esc(pin.name)}</h3>
+          </div>
+          <div class="controls">
+            ${pin.childMapId ? `<button type="button" class="btn active" data-switch-map="${esc(pin.childMapId)}">⊕ Open ${esc(pin.childMapName || "Local Map")}</button>` : ""}
+            <span class="badge font-mono">(${Math.round(pin.x)}, ${Math.round(pin.y)})</span>
+            <button type="button" class="btn" data-close-dossier="1">✕</button>
+          </div>
+        </div>
+        ${(pin.summary || pin.locationDescription || pin.locationNotes) ? `
+          <div style="font-size:12.5px;line-height:1.5;display:flex;flex-direction:column;gap:5px;">
+            ${pin.summary ? `<div>${esc(pin.summary)}</div>` : ""}
+            ${pin.locationDescription && pin.locationDescription !== pin.summary ? `<div style="color:var(--muted-foreground);">${esc(pin.locationDescription)}</div>` : ""}
+            ${pin.locationNotes ? `<div style="color:var(--primary);font-size:12px;"><strong>Notes:</strong> ${esc(pin.locationNotes)}</div>` : ""}
+          </div>
+        ` : ""}
+        <div class="dossier-grid">
+          <div class="dnd-inset dossier-box">
+            <h4>Routes from Here</h4>
+            ${routes.length ? routes.map(r => {
+              const otherId = r.from === pin.id ? r.to : r.from
+              const otherName = r.from === pin.id ? r.toName : r.fromName
+              return `
+                <div class="route-item">
+                  <div>
+                    <button type="button" class="btn" style="padding:2px 7px;font-size:11.5px;" data-select-pin="${esc(otherId)}">${esc(otherName)}</button>
+                    <div style="font-size:11px;color:var(--muted-foreground);margin-top:2px;">${esc(r.label || r.kind)}${r.notes ? ` — ${esc(r.notes)}` : ""}</div>
+                  </div>
+                  ${r.travelLabel ? `<span class="badge font-mono">${esc(r.travelLabel)}</span>` : ""}
+                </div>
+              `
+            }).join("") : `<div style="color:var(--muted-foreground);">No charted routes yet.</div>`}
+          </div>
+          <div class="dnd-inset dossier-box">
+            <h4>NPCs Last Seen Here</h4>
+            ${pin.npcsHere && pin.npcsHere.length ? pin.npcsHere.map(n => `
+              <div class="npc-item">
+                <div class="font-dnd" style="font-weight:700;font-size:13px;">${esc(n.name)}</div>
+                <div style="font-size:11.5px;color:var(--muted-foreground);">${esc(n.disposition)}</div>
+              </div>
+            `).join("") : `<div style="color:var(--muted-foreground);">No tracked NPCs currently listed here.</div>`}
+          </div>
+        </div>
+      </section>
+    `
+  }
+
+  function render() {
+    const root = document.getElementById("root")
+    if (!root) return
+    tipRegistry.clear()
+    tipSeq = 0
+    hideTooltip()
+
+    if (!payload) {
+      root.innerHTML = `<div class="page">${lastError ? `<div class="err-banner">${esc(lastError)}</div>` : `<div class="empty">Loading Exploration Atlas…</div>`}</div>`
+      return
+    }
+    if (!payload.hasCampaign) {
+      root.innerHTML = `<div class="page"><div class="dnd-panel empty"><div class="font-dnd" style="font-size:17px;font-weight:700;margin-bottom:6px;">No Active Campaign</div><div>${esc(payload.message)}</div></div></div>`
+      return
+    }
+
+    const camp = payload.campaign
+    const wc = camp.worldClock
+    const clockText = wc
+      ? `${wc.festival ? `${wc.festival}, ${wc.year} DR` : `${wc.day} ${wc.month}, ${wc.year} DR`} · ${pad2(wc.hour)}:${pad2(wc.minute)} (${wc.timeOfDay})`
+      : "Harptos Clock Unset"
+
+    const partyText = payload.partyLocation
+      ? `Party at ${payload.partyLocation.pinName} (${payload.partyLocation.mapName})`
+      : "Party location unset"
+
+    if (!payload.hasAtlas || !payload.activeMap) {
+      root.innerHTML = `
+        <div class="page">
+          <div class="top-row">
+            <div>
+              <div class="eyebrow">${esc(camp.setting ? `Exploration Atlas · ${camp.setting}` : "Exploration Atlas")}</div>
+              <h1 class="font-dnd title">${esc(camp.name)}</h1>
+            </div>
+            <div class="controls">
+              <button type="button" class="btn" data-refresh="1">↻ Refresh</button>
+            </div>
+          </div>
+          <div class="dnd-panel empty">
+            <div class="font-dnd" style="font-size:17px;font-weight:700;margin-bottom:6px;">No Exploration Maps Yet</div>
+            <div>${esc(payload.message || "Ask the DM to chart the region with upsert_map, upsert_map_pin, and upsert_map_route.")}</div>
+            ${payload.availableMapImages && payload.availableMapImages.length ? `
+              <div style="margin-top:10px;font-size:12px;">Available custom map art in <code>maps/</code>: ${esc(payload.availableMapImages.join(", "))}</div>
+            ` : ""}
+          </div>
+        </div>
+      `
+      return
+    }
+
+    const map = payload.activeMap
+    const maps = payload.maps || []
+
+    root.innerHTML = `
+      <div class="page">
+        <header style="display:flex;flex-direction:column;gap:9px;">
+          <div class="top-row">
+            <div>
+              <div class="eyebrow">${esc(camp.setting ? `Exploration Atlas · ${camp.setting}` : "Exploration Atlas")}</div>
+              <h1 class="font-dnd title">${esc(camp.name)}</h1>
+            </div>
+            <div class="controls">
+              <button type="button" class="btn" data-toggle-sync="1" title="Toggle live auto-refresh">
+                <span class="sync-dot ${autoSync ? (justSynced ? "pulse" : "") : "paused"}"></span>
+                <span>${autoSync ? "Live" : "Paused"}</span>
+              </button>
+              <button type="button" class="btn" data-refresh="1" title="Refresh now">↻</button>
+            </div>
+          </div>
+
+          <div class="dnd-inset meta-bar">
+            <div class="meta-group">
+              <span class="font-dnd" style="font-weight:700;">${esc(clockText)}</span>
+              ${wc && wc.weather ? `<span class="badge">${esc(wc.weather)}</span>` : ""}
+            </div>
+            <div class="meta-group">
+              <span class="badge primary">★ ${esc(partyText)}</span>
+            </div>
+          </div>
+
+          ${maps.length > 1 ? `
+            <nav class="map-tabs" aria-label="Switch Exploration Map">
+              ${maps.map(m => `
+                <button type="button" class="map-tab ${m.id === map.id ? "active" : ""}" data-switch-map="${esc(m.id)}">
+                  <span>${m.hasParty ? "★ " : ""}${esc(m.name)}</span>
+                  <span class="scope-tag">${esc(m.scope)}</span>
+                </button>
+              `).join("")}
+            </nav>
+          ` : ""}
+          ${lastError ? `<div class="err-banner">${esc(lastError)}</div>` : ""}
+        </header>
+
+        <section class="dnd-panel" style="padding:12px;">
+          <div id="atlas-stage" class="stage-wrap ${isPanning ? "panning" : ""}">
+            <div class="hud-top-left">
+              <span class="hud-pill font-dnd" style="font-weight:700;">${esc(map.name)} · <span style="opacity:.75;font-family:var(--font-body);font-weight:500;text-transform:uppercase;font-size:10px;">${esc(map.scope)}</span></span>
+              ${map.parentMapId ? `<button type="button" class="hud-btn" data-switch-map="${esc(map.parentMapId)}">↑ ${esc(map.parentMapName || "Parent Map")}</button>` : ""}
+              <button type="button" class="hud-btn ${showRouteLabels ? "on" : ""}" data-toggle-labels="1">Route Labels</button>
+            </div>
+            ${renderMapSvg(map)}
+            <div id="coord-hud" class="hud-bottom-left">${hoverCoord ? `x:${hoverCoord.x} y:${hoverCoord.y}` : `${map.pins.length} pins · ${map.routes.length} routes`}</div>
+            <div class="hud-bottom-right">
+              <button type="button" data-zoom="in" title="Zoom in">+</button>
+              <button type="button" data-zoom="out" title="Zoom out">−</button>
+              <button type="button" data-zoom="fit" title="Reset view">Fit</button>
+            </div>
+          </div>
+
+          <div class="legend-row">
+            <div class="legend-items">
+              <span class="leg-item"><span class="leg-dot" style="background:#d19c4b;"></span>Party</span>
+              <span class="leg-item"><span class="leg-dot" style="background:#5e3f1c;border:1px solid #d19c4b;"></span>Visited</span>
+              <span class="leg-item"><span class="leg-dot" style="background:transparent;border:1.5px solid #d19c4b;"></span>Known</span>
+              <span class="leg-item"><span class="leg-dot" style="background:transparent;border:1.5px dashed #8a8f9a;"></span>Rumored</span>
+            </div>
+            <span>${map.hasBackgroundImage ? `Custom Art: ${esc(map.backgroundImageName)}` : `Theme: ${esc(map.theme)}`} · Click any pin for details</span>
+          </div>
+        </section>
+
+        ${renderSelectedPinDossier(map)}
+      </div>
+    `
+  }
+
+  // Pan & zoom + coordinate readout handlers
+  document.addEventListener("wheel", e => {
+    const stage = e.target instanceof Element ? e.target.closest("#atlas-stage") : null
+    if (!stage) return
+    e.preventDefault()
+    hideTooltip()
+    zoomAround(e.deltaY < 0 ? 1.18 : 1 / 1.18, e.clientX, e.clientY)
+  }, { passive: false })
+
+  document.addEventListener("pointerdown", e => {
+    const stage = e.target instanceof Element ? e.target.closest("#atlas-stage") : null
+    if (!stage || e.button !== 0) return
+    if (e.target.closest("button") || e.target.closest(".pin-g")) return
+    isPanning = true
+    hideTooltip()
+    stage.classList.add("panning")
+    panStart = { x: e.clientX, y: e.clientY, panX, panY }
+    stage.setPointerCapture?.(e.pointerId)
+  })
+
+  document.addEventListener("pointermove", e => {
+    const svg = document.getElementById("atlas-svg")
+    if (svg && e.target instanceof Element && e.target.closest("#atlas-stage")) {
+      const rect = svg.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        const vw = BASE_W / zoom, vh = stageH / zoom
+        const sx = panX + ((e.clientX - rect.left) / rect.width) * vw
+        const sy = panY + ((e.clientY - rect.top) / rect.height) * vh
+        const nx = Math.round(Math.min(100, Math.max(0, (sx / BASE_W) * 100)))
+        const ny = Math.round(Math.min(100, Math.max(0, (sy / stageH) * 100)))
+        hoverCoord = { x: nx, y: ny }
+        const hud = document.getElementById("coord-hud")
+        if (hud) hud.textContent = `x:${nx} y:${ny}`
+      }
+    }
+    if (!isPanning || !panStart || !svg) return
+    const rect = svg.getBoundingClientRect()
+    const scaleX = (BASE_W / zoom) / Math.max(1, rect.width)
+    const scaleY = (stageH / zoom) / Math.max(1, rect.height)
+    panX = panStart.panX - (e.clientX - panStart.x) * scaleX
+    panY = panStart.panY - (e.clientY - panStart.y) * scaleY
+    applyCameraTransform()
+  })
+
+  function endPan() {
+    if (!isPanning) return
+    isPanning = false
+    panStart = null
+    const stage = document.getElementById("atlas-stage")
+    if (stage) stage.classList.remove("panning")
+  }
+  window.addEventListener("pointerup", endPan)
+  window.addEventListener("pointercancel", endPan)
+
+  document.addEventListener("click", e => {
+    const target = e.target instanceof Element ? e.target : null
+    if (!target) return
+
+    const pinEl = target.closest("[data-select-pin]")
+    if (pinEl) {
+      selectedPinId = pinEl.getAttribute("data-select-pin")
+      render()
+      return
+    }
+    if (target.closest("[data-close-dossier]")) {
+      selectedPinId = null
+      render()
+      return
+    }
+    const switchEl = target.closest("[data-switch-map]")
+    if (switchEl) {
+      viewedMapId = switchEl.getAttribute("data-switch-map")
+      selectedPinId = null
+      refresh(true)
+      return
+    }
+    if (target.closest("[data-toggle-labels]")) {
+      showRouteLabels = !showRouteLabels
+      render()
+      return
+    }
+    if (target.closest("[data-toggle-sync]")) {
+      autoSync = !autoSync
+      render()
+      if (autoSync) refresh(false)
+      return
+    }
+    if (target.closest("[data-refresh]")) {
+      refresh(true)
+      return
+    }
+    const zoomBtn = target.closest("[data-zoom]")
+    if (zoomBtn) {
+      const action = zoomBtn.getAttribute("data-zoom")
+      if (action === "in") zoomAround(1.25)
+      else if (action === "out") zoomAround(1 / 1.25)
+      else {
+        resetCamera(cameraMapId)
+        applyCameraTransform()
+      }
+    }
+  })
+
+  ;(async () => {
+    try {
+      const init = await request("ui/initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        appInfo: { name: "dnd-world-map", version: "0.1.0" },
+        appCapabilities: {},
+      })
+      applyHostContext(init && init.hostContext)
+      send({ method: "ui/notifications/initialized" })
+      await refresh(true)
+      startPolling()
+    } catch (err) {
+      lastError = err && err.message ? err.message : String(err)
+      render()
+    }
+  })()
+</script>
+</body>
+</html>

@@ -9,6 +9,20 @@ import { CompanionDispatchSession } from "./companionDispatch.js"
 import { conversationOptionsSchema, sceneBlockSchema } from "./conversation.js"
 import { type Campaign, DEFAULT_MCGUFFIN_CHANCE, campaignConstraints, wanderersFor } from "./campaign.js"
 import { ADVANCE_UNTIL_TARGETS, HARPTOS_FESTIVALS, HARPTOS_MONTHS, worldClockView } from "./calendar.js"
+import {
+  MAP_PIN_KINDS,
+  MAP_SCOPES,
+  MAP_THEMES,
+  PIN_DISCOVERY_STATES,
+  ROUTE_KINDS,
+  removeAtlasMap,
+  removeAtlasPin,
+  removeAtlasRoute,
+  upsertAtlasMap,
+  upsertAtlasPin,
+  upsertAtlasRoute,
+} from "./atlas.js"
+import { buildAtlasPayload, listAvailableMapImages, loadMapBackgroundImage, travelPartyTo } from "./atlasService.js"
 import { buildPartySheetPayload, loadCharacterPortrait } from "./partySheet.js"
 import { contentTopics } from "./topics.js"
 
@@ -187,7 +201,7 @@ const server = new McpServer(
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
         "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
         "upsert_quest, upsert_npc (give NPCs a motive) and upsert_location (remove: true deletes); add_log_entry; add_secret/reveal_secret for truths the party hasn't " +
-        "found; set_time / advance_time track the Forgotten Realms Calendar of Harptos (year DR, month/festival, day, hour, season, weather; party rests auto-advance when set); close_session when the player stops or says \"checkpoint\" (update NPCs/quests/locations/secrets first, then pass recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, and optional chaosDelta so a new conversation resumes seamlessly); set_campaign for session zero (stakes, lines, veils, setting) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
+        "found; set_time / advance_time track the Forgotten Realms Calendar of Harptos (year DR, month/festival, day, hour, season, weather; party rests auto-advance when set); upsert_map / upsert_map_pin / upsert_map_route / travel_to / get_world_map manage pointcrawl world/region/local/dungeon exploration maps with optional custom map art in campaigns/<slug>/maps/ and auto-advance Harptos time on travel; close_session when the player stops or says \"checkpoint\" (update NPCs/quests/locations/secrets first, then pass recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, and optional chaosDelta so a new conversation resumes seamlessly); set_campaign for session zero (stakes, lines, veils, setting) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
         "question about the world that no rule answers -- oracle, instead of choosing yourself; set_campaign chaos at scene ends (+1 if the " +
         "party lost control, -1 if they held it; chaos affects only the oracle).",
       "",
@@ -221,6 +235,9 @@ const NO_ENCOUNTER_QUEUE = new Set([
   "get_party_sheet",
   "ui_get_party_sheet",
   "ui_get_character_portrait",
+  "get_world_map",
+  "ui_get_world_map",
+  "ui_get_map_image",
 ])
 server.registerTool = ((name: string, config: Record<string, unknown>, handler: (...args: unknown[]) => unknown) =>
   registerToolRaw(
@@ -292,6 +309,30 @@ server.registerResource(
   },
   async uri => ({
     contents: [{ uri: uri.href, mimeType: MCP_APP_MIME, text: fs.readFileSync(path.join(repoRoot, "ui/party.html"), "utf8") }],
+  }),
+)
+
+/* -- Exploration Atlas view (MCP Apps): live pointcrawl world/local map with optional custom map art -- */
+
+const ATLAS_VIEW_URI = "ui://dnd/atlas"
+const ATLAS_VIEW_PANE = {
+  ui: { resourceUri: ATLAS_VIEW_URI },
+  "com.google.antigravity/ui": {
+    entrypoints: [{ type: "aux_pane", title: "World Map" }],
+  },
+}
+const ATLAS_VIEW_ONLY = { ui: { resourceUri: ATLAS_VIEW_URI, visibility: ["app"] } }
+
+server.registerResource(
+  "atlas-view",
+  ATLAS_VIEW_URI,
+  {
+    title: "Exploration atlas & world map",
+    description: "Interactive pointcrawl world/region/local/dungeon exploration map with optional custom map art, routes, discovery states, and live party marker.",
+    mimeType: MCP_APP_MIME,
+  },
+  async uri => ({
+    contents: [{ uri: uri.href, mimeType: MCP_APP_MIME, text: fs.readFileSync(path.join(repoRoot, "ui/atlas.html"), "utf8") }],
   }),
 )
 
@@ -2990,6 +3031,207 @@ server.registerTool(
     }).strict(),
   },
   async ({ characterName, variant }) => json(loadCharacterPortrait(characterName, variant)),
+)
+
+server.registerTool(
+  "get_world_map",
+  {
+    _meta: ATLAS_VIEW_PANE,
+    title: "Open live Exploration Atlas & World Map",
+    description:
+      "Open or refresh the interactive Pointcrawl Exploration Atlas side panel (ui://dnd/atlas) showing the active campaign's world/region/local/dungeon maps, discovered pins, routes with travel times, live party pin, Harptos clock, and optional custom map art from campaigns/<slug>/maps/. Hidden pins and undiscovered secret routes are excluded from this view.",
+    inputSchema: z.object({
+      mapId: z.string().optional().describe("Optional map id or name to view instead of the active map"),
+    }).strict(),
+  },
+  async ({ mapId }) => {
+    const payload = buildAtlasPayload({ mapId })
+    if (!payload.hasCampaign || !payload.hasAtlas || !payload.activeMap) {
+      return reply(payload.message ?? "No exploration map yet.", payload)
+    }
+    const partyPart = payload.partyLocation ? ` · Party at ${payload.partyLocation.pinName}` : ""
+    return reply(
+      `${payload.activeMap.name} (${payload.activeMap.scope}, ${payload.activeMap.pins.length} visible pins, ${payload.activeMap.routes.length} routes)${partyPart}`,
+      payload,
+    )
+  },
+)
+
+server.registerTool(
+  "ui_get_world_map",
+  {
+    _meta: ATLAS_VIEW_ONLY,
+    title: "Fetch live Exploration Atlas payload (atlas view)",
+    description:
+      "App-only polling endpoint for ui://dnd/atlas. Pass sinceHash for a fast stat-based check returning { unchanged: true } when nothing on disk changed.",
+    inputSchema: z.object({
+      sinceHash: z.string().optional().describe("Previous fingerprint hash; returns unchanged: true when identical"),
+      mapId: z.string().optional().describe("Optional specific map id to view"),
+    }).strict(),
+  },
+  async ({ sinceHash, mapId }) => json(buildAtlasPayload({ sinceHash, mapId })),
+)
+
+server.registerTool(
+  "ui_get_map_image",
+  {
+    _meta: ATLAS_VIEW_ONLY,
+    title: "Fetch custom map background image (atlas view)",
+    description:
+      "App-only loader for ui://dnd/atlas. Reads the map's custom backgroundImage from campaigns/<campaign-slug>/maps/ as a base64 data URI.",
+    inputSchema: z.object({
+      mapId: z.string().optional().describe("Map id (defaults to active map)"),
+    }).strict(),
+  },
+  async ({ mapId }) => json(loadMapBackgroundImage(mapId)),
+)
+
+server.registerTool(
+  "upsert_map",
+  {
+    title: "Create, update, or remove an exploration pointcrawl map",
+    description:
+      "Create, update, or remove a world/region/local/dungeon pointcrawl map in the active campaign's atlas. " +
+      "Renders a crisp built-in cartographic parchment SVG by default (theme: parchment/fen/underdark/frost), or pass `backgroundImage` (a filename inside campaigns/<campaign-slug>/maps/, e.g. \"gallowmere_fen.jpg\") to overlay pointcrawl pins, routes, and the live party marker on top of custom illustrated map art. " +
+      "Use parentMapId (and childMapId on pins) to nest local/dungeon maps inside regional maps.",
+    inputSchema: z.object({
+      name: z.string().min(1).max(120).describe('Map title, e.g. "Gallowmere Fen" or "Sword Coast"'),
+      id: z.string().max(80).optional().describe("Optional stable kebab-case map id (derived from name when omitted)"),
+      scope: z.enum(MAP_SCOPES).optional().describe("world, region (default), local, or dungeon"),
+      theme: z.enum(MAP_THEMES).optional().describe("Procedural parchment style when no custom art is set: parchment, fen, underdark, or frost"),
+      scaleLabel: z.string().max(80).optional().describe('Scale bar caption, e.g. "1 inch ≈ 1 mile". Pass "" to clear.'),
+      backgroundImage: z.string().max(160).optional().describe('Optional image filename inside campaigns/<campaign-slug>/maps/ (e.g. "gallowmere_fen.jpg"). Pass "" to revert to procedural parchment.'),
+      parentMapId: z.string().max(80).optional().describe('Optional parent map id for a "↑ Back to Parent" breadcrumb. Pass "" to clear.'),
+      setActive: z.boolean().optional().describe("Make this map the active map shown by default"),
+      remove: z.boolean().optional().describe("Delete this map from the atlas"),
+    }).strict(),
+  },
+  async ({ name, id, scope, theme, scaleLabel, backgroundImage, parentMapId, setActive, remove }) => {
+    return withCampaign(campaign => {
+      if (remove) {
+        const res = removeAtlasMap(campaign.atlas, id ?? name)
+        campaign.atlas = res.atlas
+        return json({ removed: true, map: res.removed })
+      }
+      const res = upsertAtlasMap(campaign.atlas, { id, name, scope, theme, scaleLabel, backgroundImage, parentMapId, setActive })
+      campaign.atlas = res.atlas
+      const availableMapImages = listAvailableMapImages(campaign.name)
+      return json({
+        created: res.created,
+        map: res.map,
+        activeMapId: campaign.atlas.activeMapId,
+        ...(availableMapImages.length ? { availableMapImages } : {}),
+      })
+    })
+  },
+)
+
+server.registerTool(
+  "upsert_map_pin",
+  {
+    title: "Place, update, or remove a location pin on a pointcrawl map",
+    description:
+      "Place, update, or remove a pointcrawl location pin on an exploration map (defaults to the active map). " +
+      "Coordinates x and y are normalized 0-100 (% of width and height; top-left is 0,0, bottom-right is 100,100) so pins stay aligned across both procedural parchment and custom map art. " +
+      'Use status "visited" / "known" / "rumored" (shown with a dashed ? badge) / "hidden" (DM-only, invisible on the player World Map until revealed or traveled to). ' +
+      "Name pins identically to upsert_location entries so descriptions, notes, and NPCs lastSeen cross-reference automatically.",
+    inputSchema: z.object({
+      name: z.string().min(1).max(120).describe('Location pin name, e.g. "The Drowned Reed"'),
+      mapId: z.string().max(80).optional().describe("Map id or name (defaults to the active map)"),
+      id: z.string().max(80).optional().describe("Optional stable pin id"),
+      x: z.number().min(0).max(100).optional().describe("Horizontal position 0-100 (required when creating a new pin)"),
+      y: z.number().min(0).max(100).optional().describe("Vertical position 0-100 (required when creating a new pin)"),
+      kind: z.enum(MAP_PIN_KINDS).optional().describe("Icon kind: city, town, village, tavern, keep, temple, ruin, dungeon, cave, camp, landmark, hazard, port, or wilds"),
+      status: z.enum(PIN_DISCOVERY_STATES).optional().describe("Discovery state: visited, known, rumored, or hidden (DM-only)"),
+      summary: z.string().max(260).optional().describe('Short hover/card summary for this pin. Pass "" to clear.'),
+      childMapId: z.string().max(80).optional().describe('Optional sub-map id to zoom into when clicking this pin. Pass "" to clear.'),
+      setPartyHere: z.boolean().optional().describe("Place the live party marker on this pin immediately (without advancing time)"),
+      remove: z.boolean().optional().describe("Remove this pin (and any routes attached to it)"),
+    }).strict(),
+  },
+  async ({ name, mapId, id, x, y, kind, status, summary, childMapId, setPartyHere, remove }) => {
+    return withCampaign(campaign => {
+      if (remove) {
+        const res = removeAtlasPin(campaign.atlas, id ?? name, mapId)
+        return json({ removed: true, mapId: res.map.id, pin: res.removed })
+      }
+      const res = upsertAtlasPin(campaign.atlas, { mapId, id, name, x, y, kind, status, summary, childMapId, setPartyHere })
+      campaign.atlas = res.atlas
+      return json({
+        created: res.created,
+        mapId: res.map.id,
+        pin: res.pin,
+        ...(campaign.atlas.partyLocation ? { partyLocation: campaign.atlas.partyLocation } : {}),
+      })
+    })
+  },
+)
+
+server.registerTool(
+  "upsert_map_route",
+  {
+    title: "Create, update, or remove a route between two map pins",
+    description:
+      "Connect two pins on an exploration pointcrawl map with a route (road, trail, water, secret, or dangerous), travel time in hours, optional label/notes, and optional curved waypoints (0-100). " +
+      "Set discovered: false to keep a secret path hidden on the player World Map until discovered or traversed via travel_to.",
+    inputSchema: z.object({
+      from: z.string().min(1).describe("Starting pin name or id"),
+      to: z.string().min(1).describe("Ending pin name or id"),
+      mapId: z.string().max(80).optional().describe("Map id or name (defaults to the active map)"),
+      kind: z.enum(ROUTE_KINDS).optional().describe("Route style: road, trail (default), water, secret, or dangerous"),
+      travelHours: z.number().min(0).max(2400).optional().describe("Travel duration in hours (e.g. 0.5 for 30 min, 4 for a watch, 24 for 1 day)"),
+      label: z.string().max(80).optional().describe('Short route label shown on the map, e.g. "Willow Causeway". Pass "" to clear.'),
+      notes: z.string().max(260).optional().describe('Hover/dossier notes (hazards, landmarks, toll, directions). Pass "" to clear.'),
+      bidirectional: z.boolean().optional().describe("Whether the route can be traveled both ways (default true)"),
+      discovered: z.boolean().optional().describe("Whether the route is visible on the player World Map (default true; false = hidden secret path)"),
+      waypoints: z.array(z.object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100) }).strict()).max(12).optional().describe("Optional intermediate curve points (0-100); pass [] to reset to automatic curve"),
+      remove: z.boolean().optional().describe("Remove the route connecting `from` and `to`"),
+    }).strict(),
+  },
+  async ({ from, to, mapId, kind, travelHours, label, notes, bidirectional, discovered, waypoints, remove }) => {
+    return withCampaign(campaign => {
+      if (remove) {
+        const res = removeAtlasRoute(campaign.atlas, from, to, mapId)
+        return json({ removed: true, mapId: res.map.id, route: res.removed })
+      }
+      const res = upsertAtlasRoute(campaign.atlas, { mapId, from, to, kind, travelHours, label, notes, bidirectional, discovered, waypoints })
+      return json({ created: res.created, mapId: res.map.id, route: res.route })
+    })
+  },
+)
+
+server.registerTool(
+  "travel_to",
+  {
+    title: "Move the party to a destination pin and advance travel time",
+    description:
+      "Move the party marker to a destination pin on the exploration atlas. " +
+      "Upgrades the destination to \"visited\", marks any connecting route discovered, switches the active map if needed, " +
+      "automatically advances the campaign's Harptos worldClock by the connecting route's travelHours (or an explicit `hours` override), " +
+      "logs the journey, and reports recommended encounter_check watches (roughly 1 per 4 hours of wilderness travel).",
+    inputSchema: z.object({
+      destination: z.string().min(1).describe("Destination pin name or id"),
+      mapId: z.string().max(80).optional().describe("Optional map id or name (searches active map first, then other maps when omitted)"),
+      hours: z.number().min(0).max(2400).optional().describe("Override travel duration in hours (defaults to the connecting route's travelHours, or 0 if unlinked)"),
+      weather: z.string().max(160).optional().describe('Optional updated weather upon arrival; pass "" to clear'),
+      log: z.boolean().optional().describe("Append a journey line to the campaign log (default true)"),
+      note: z.string().max(240).optional().describe("Optional extra note appended to the travel log line"),
+    }).strict(),
+  },
+  async ({ destination, mapId, hours, weather, log, note }) => {
+    return withCampaign(campaign => {
+      const result = travelPartyTo(campaign, { destination, mapId, hours, weather, log, note })
+      const timeSuffix = result.time ? ` · Now ${result.time.formatted}` : ""
+      const watchSuffix =
+        result.recommendedEncounterChecks > 0
+          ? ` (${result.recommendedEncounterChecks} travel watch${result.recommendedEncounterChecks > 1 ? "es" : ""} — consider encounter_check)`
+          : ""
+      return reply(
+        `Party traveled ${result.from ? `from ${result.from.name} ` : ""}to ${result.to.name} (${result.travelLabel})${timeSuffix}${watchSuffix}`,
+        result,
+      )
+    })
+  },
 )
 
 server.registerTool(

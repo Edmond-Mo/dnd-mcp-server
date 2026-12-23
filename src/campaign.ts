@@ -12,6 +12,7 @@ import {
   type SetWorldClockInput,
   type WorldClock,
 } from "./calendar.js"
+import { normalizeAtlas, type CampaignAtlas } from "./atlas.js"
 import { type EncounterClock, type Tempo, encounterClockView, newClock, normalizeClock } from "./encounterClock.js"
 import { fuzzyMatch } from "./fuzzyMatch.js"
 import { slugifyName } from "./slug.js"
@@ -160,6 +161,8 @@ export interface CampaignOptions {
   setting?: string
   /** In-game Forgotten Realms Calendar of Harptos clock (year, dayOfYear, hour, minute, weather). */
   worldClock?: WorldClock
+  /** Exploration pointcrawl atlas: nested maps, pins, routes, custom map art refs, and party position. */
+  atlas?: CampaignAtlas
 }
 
 /** A threat's pieces as they join a campaign: its villain and allies, places, quest (with escalation stages) and secrets. */
@@ -206,6 +209,7 @@ export class Campaign {
   continuity?: CampaignContinuity
   setting?: string
   worldClock?: WorldClock
+  atlas?: CampaignAtlas
 
   constructor(options: CampaignOptions) {
     if (options.name.trim() === "") {
@@ -234,6 +238,7 @@ export class Campaign {
     this.continuity = normalizeContinuity(options.continuity)
     if (typeof options.setting === "string" && options.setting.trim()) this.setting = options.setting.trim()
     this.worldClock = normalizeWorldClock(options.worldClock)
+    this.atlas = normalizeAtlas(options.atlas)
   }
 
   /** Sets or clears the campaign's setting/region label (e.g. "Forgotten Realms — Sword Coast"). */
@@ -634,6 +639,7 @@ export class Campaign {
       ...(this.continuity ? { continuity: this.continuity } : {}),
       ...(this.setting ? { setting: this.setting } : {}),
       ...(this.worldClock ? { worldClock: this.worldClock } : {}),
+      ...(this.atlas ? { atlas: this.atlas } : {}),
     }
   }
 }
@@ -763,10 +769,14 @@ function briefNPCs(campaign: Campaign) {
 const escalationLine = (q: Quest) => `${q.escalationStage}/${q.escalationStages!.length}: ${q.escalationStages![q.escalationStage! - 1]}`
 
 export function campaignBrief<R>(campaign: Campaign, partyRoster: R[], recentLogCount = 5) {
+  const partyLoc = campaign.atlas?.partyLocation
+  const partyMap = partyLoc ? campaign.atlas?.maps.find(m => m.id === partyLoc.mapId) : undefined
+  const partyPin = partyMap?.pins.find(p => p.id === partyLoc?.pinId)
   return {
     name: campaign.name,
     ...(campaign.setting ? { setting: campaign.setting } : {}),
     ...(campaign.worldClock ? { worldClock: worldClockView(campaign.worldClock) } : {}),
+    ...(partyMap && partyPin ? { partyLocation: { map: partyMap.name, mapId: partyMap.id, pin: partyPin.name, pinId: partyPin.id } } : {}),
     stakes: campaign.stakes ?? null,
     linesAndVeils: campaign.linesAndVeils ?? null,
     chaos: campaign.chaos ?? DEFAULT_CHAOS,
