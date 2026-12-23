@@ -194,7 +194,9 @@ const server = new McpServer(
         "(add_log_entry, upsert_quest, ...) after the player's choice is known, not before.",
       "",
       "DICE: every random or mechanical outcome comes from a tool, never from you. Tools that roll return a one-line result first " +
-        "(\"d20 14 + 5 = 19 vs AC 15 → hit, 7 damage\"): show that line to the player, then narrate it.",
+        "(\"d20 14 + 5 = 19 vs AC 15 → hit, 7 damage\"): narrate the story FIRST, then show that compact line in a subtle blockquote footer " +
+        "at the bottom of the turn below `---` (> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Omit the footer when " +
+        "no roll or secret occurred, and never print Harptos date/time stamps in chat turns (the side panel already displays the live clock).",
       "",
       "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight), optional 2D tactical map with encounter_generate_map / encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog (auto-places tokens, calculates exact feet, detects AoE hits, and feeds melee distance into encounter_attack), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), next_turn to " +
         "advance, get_encounter for state; a downed hero's turn is character_death_save; loot_creature target: \"all\" searches the bodies; end_encounter awards XP (its chaosDelta and logText replace set_campaign chaos and add_log_entry calls). award_xp pays XP for wins that " +
@@ -569,7 +571,7 @@ server.registerTool("conversation_record_line", {
 
 server.registerTool("conversation_render", {
   title: "Render the scene and return control to the player",
-  description: "Render ordered narration, accepted companion lines, mechanics, rules, and an optional final prompt. Companion blocks reference a speaker; their accepted dialogue is inserted unchanged, never private intent/rationale. Include every nonempty accepted line once, in order. Mechanics text MUST reflect actual tool results; sourceTool is host-reported provenance, not independent verification. Use second-person narration without inventing player choices. A natural pause needs no prompt. Display the markdown, then stop for the player's message. Closes the scene.",
+  description: "Render ordered narration (clean prose, no DM prefix), accepted companion lines, optional rules, an optional final prompt, and any mechanics blocks (automatically placed at the bottom in a subtle styled blockquote footer below `---`, with 🎲 for rolls and 🗝️ for revealed secrets; omit Harptos timestamps). Companion blocks reference a speaker; their accepted dialogue is inserted unchanged, never private intent/rationale. Include every nonempty accepted line once, in order. Mechanics text MUST reflect actual tool results; sourceTool is host-reported provenance, not independent verification. Use second-person narration without inventing player choices. A natural pause needs no prompt. Display the markdown, then stop for the player's message. Closes the scene.",
   inputSchema: z.object({ turnId: z.string().uuid(), blocks: z.array(sceneBlockSchema).min(1).max(12) }).strict(),
 }, async ({ turnId, blocks }) => json(companionDispatch.renderConversation(turnId, blocks)))
 

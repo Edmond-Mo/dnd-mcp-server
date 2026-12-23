@@ -28,6 +28,26 @@ export const sceneBlockSchema = z.discriminatedUnion("kind", [
 const identity = (name: string) => name.trim().toLowerCase()
 const escapeMarkdown = (value: string) => value.replace(/[\\`*_[\]<>#]/g, "\\$&")
 
+/** Matches pure Forgotten Realms Calendar of Harptos timestamps (shown live on the side panel, omitted from chat turns). */
+const HARPTOS_TIMESTAMP_RE =
+  /^(?:(?:time|date|clock)\s*:\s*)?(?:\d{1,2}\s+)?[A-Za-z][A-Za-z' -]*(?:\s*\([^)]+\))?,?\s+\d{3,4}\s*DR(?:\s*[—–-]\s*\d{1,2}:\d{2}(?:\s*\([^)]+\))?)?$/i
+
+function formatMechanicsFooter(blocks: { text: string; sourceTool: string }[]): string | null {
+  const lines: string[] = []
+  for (const block of blocks) {
+    const parts = block.text
+      .split(/\r?\n|\s+\|\s+/)
+      .map(part => part.trim())
+      .filter(part => part.length > 0 && !HARPTOS_TIMESTAMP_RE.test(part))
+    for (const part of parts) {
+      const isSecret = block.sourceTool === "reveal_secret" || /^secret\b/i.test(part)
+      const icon = isSecret ? "🗝️" : "🎲"
+      lines.push(`> ${icon} *${escapeMarkdown(part)}*`)
+    }
+  }
+  return lines.length > 0 ? lines.join("  \n") : null
+}
+
 export class ConversationTurn {
   readonly id = randomUUID()
   private readonly options: z.output<typeof conversationOptionsSchema>
@@ -73,19 +93,29 @@ export class ConversationTurn {
     if (this.accepted.length !== this.speakers.length) throw new Error("Finish the remaining speakers before rendering the scene.")
     const blocks = z.array(sceneBlockSchema).min(1).max(12).parse(rawBlocks)
     const spoken = this.accepted.filter(line => line.text.trim())
+    const storyBlocks = blocks.filter(b => b.kind !== "mechanics")
+    const mechanicsBlocks = blocks.filter((b): b is Extract<typeof blocks[number], { kind: "mechanics" }> => b.kind === "mechanics")
     let index = 0
-    const paragraphs = blocks.map((block, position) => {
+    const storyParagraphs = storyBlocks.map((block, position) => {
       if (block.kind === "companion") {
         const line = spoken[index++]
         if (!line || identity(block.speaker) !== identity(line.speaker)) throw new Error("Render accepted companion dialogue exactly once in speaking order.")
         return `**${escapeMarkdown(line.speaker)}:** ${escapeMarkdown(line.text)}`
       }
-      if (block.kind === "prompt" && position !== blocks.length - 1) throw new Error("A player prompt must end the scene.")
-      const label = block.kind === "mechanics" ? "Roll" : block.kind === "rules" ? "Rules" : "DM"
-      return `**${label}:** ${escapeMarkdown(block.text)}`
+      if (block.kind === "prompt" && position !== storyBlocks.length - 1) throw new Error("A player prompt must end the scene.")
+      if (block.kind === "rules") return `**Rules:** ${escapeMarkdown(block.text)}`
+      return escapeMarkdown(block.text)
     })
     if (index !== spoken.length) throw new Error("Include every accepted spoken line; silence needs no block.")
-    const markdown = paragraphs.join("\n\n")
+    const footer = formatMechanicsFooter(mechanicsBlocks)
+    if (storyParagraphs.length === 0 && !footer) {
+      throw new Error("Scene has nothing to display (timestamps are omitted; include narration or a real roll).")
+    }
+    const sections = [
+      ...(storyParagraphs.length > 0 ? [storyParagraphs.join("\n\n")] : []),
+      ...(footer ? [storyParagraphs.length > 0 ? `---\n\n${footer}` : footer] : []),
+    ]
+    const markdown = sections.join("\n\n")
     if (markdown.length > 6000) throw new Error("Keep the scene short: maximum 6000 rendered characters.")
     this.closed = true
     return { turnId: this.id, markdown, awaitingPlayer: true,

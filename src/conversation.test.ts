@@ -48,9 +48,45 @@ test("rendering preserves dialogue, orders the scene, and closes the turn withou
     { kind: "narration", text: "Kael waits beside the first plank." },
   ])
   assert.match(result.markdown, /\*\*Kael:\*\* Let me go first\./)
+  assert.match(result.markdown, /^You reach the bridge\./)
+  assert.match(result.markdown, /---\n\n> 🎲 \*Perception: 16 — success\.\*$/)
   assert.equal(result.awaitingPlayer, true)
-  assert.doesNotMatch(result.markdown, /Wick:|What do you do|rationale|sourceTool/)
+  assert.doesNotMatch(result.markdown, /Wick:|What do you do|rationale|sourceTool|\*\*DM:\*\*|\*\*Roll:\*\*/)
   assert.throws(() => turn.contextFor("Kael"), /closed/)
+})
+
+test("renderer puts story first, strips Harptos timestamps, and formats rolls and secrets in a subtle bottom footer", () => {
+  const turn = new ConversationTurn(roster, { relevantCompanions: ["Kael"] })
+  turn.accept("Kael", "Keep your voice down.")
+  const result = turn.render([
+    {
+      kind: "mechanics",
+      text: "15 Uktar (The Rotting), 1492 DR — 07:50 (Morning, Autumn) | Milo Corvus Persuasion check: d20 11 + 3 = 14 vs DC 12 → success | Secret uncovered: Sixty-year reckoning cycle",
+      sourceTool: "character_ability_check",
+    },
+    { kind: "narration", text: "The old woman leans closer to the iron-nailed door." },
+    { kind: "companion", speaker: "Kael" },
+    { kind: "prompt", text: "Do you press her about the burial rolls?" },
+  ])
+  assert.equal(
+    result.markdown,
+    [
+      "The old woman leans closer to the iron-nailed door.",
+      "**Kael:** Keep your voice down.",
+      "Do you press her about the burial rolls?",
+      "---\n\n> 🎲 *Milo Corvus Persuasion check: d20 11 + 3 = 14 vs DC 12 → success*  \n> 🗝️ *Secret uncovered: Sixty-year reckoning cycle*",
+    ].join("\n\n"),
+  )
+  assert.doesNotMatch(result.markdown, /15 Uktar|1492 DR|\*\*Roll:\*\*|\*\*DM:\*\*/)
+})
+
+test("renderer omits footer when mechanics only contained a timestamp", () => {
+  const turn = new ConversationTurn(roster, {})
+  const result = turn.render([
+    { kind: "mechanics", text: "15 Uktar (The Rotting), 1492 DR — 07:50 (Morning, Autumn)", sourceTool: "advance_time" },
+    { kind: "narration", text: "Fog curls along Parish Lane." },
+  ])
+  assert.equal(result.markdown, "Fog curls along Parish Lane.")
 })
 
 test("renderer rejects unfinished, invented, duplicate, reordered dialogue and a mid-scene prompt", () => {
