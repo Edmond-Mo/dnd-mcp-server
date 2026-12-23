@@ -170,7 +170,7 @@ const server = new McpServer(
       "",
       "SESSION START: before anything else -- narrating, answering, any other tool -- call get_campaign. If stakes is null, run session zero " +
         "first: set_campaign (it asks the player directly where the client supports it). If lastSessionRecap is set, open with a short " +
-        "\"previously on\" from it. For the full DM persona and style guide, use the dm prompt (the /dm skill in Claude Code).",
+        "\"previously on\" from it and honor continuity (sceneAnchor, voiceNotes, relationships, openPromises) when present. For the full DM persona and style guide, use the dm prompt (the /dm skill in Claude Code).",
       "",
       "PACING: this is a turn-based conversation, not a story written in one pass. After narrating a scene, an NPC's lines, or the outcome of " +
         "one action, stop and wait for the player. In combat, stop at every turn of a character the player controls; monster and NPC turns may " +
@@ -185,7 +185,7 @@ const server = new McpServer(
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
         "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
         "upsert_quest, upsert_npc (give NPCs a motive) and upsert_location (remove: true deletes); add_log_entry; add_secret/reveal_secret for truths the party hasn't " +
-        "found; close_session when the player stops for the day (its summary replaces the current one); set_campaign for session zero (stakes, lines, veils) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
+        "found; close_session when the player stops or says \"checkpoint\" (update NPCs/quests/locations/secrets first, then pass recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, and optional chaosDelta so a new conversation resumes seamlessly); set_campaign for session zero (stakes, lines, veils) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
         "question about the world that no rule answers -- oracle, instead of choosing yourself; set_campaign chaos at scene ends (+1 if the " +
         "party lost control, -1 if they held it; chaos affects only the oracle).",
       "",
@@ -2900,23 +2900,41 @@ server.registerTool(
 server.registerTool(
   "close_session",
   {
-    title: "Close the session with a recap",
+    title: "Close the session or save a checkpoint",
     description:
-      "End a play session in one step: stores a short recap (shown as lastSessionRecap by the next get_campaign, for a \"previously on\" " +
-      "opener), optionally replaces the current summary, and logs the recap. Call it when the player stops for the day. Consider " +
-      "set_campaign chaos too: +1 if the party ended the session out of control, -1 if they held it.",
+      "End a play session or save a clean checkpoint for continuing in a new conversation: stores lastSessionRecap (for a \"previously on\" opener), " +
+      "optionally replaces currentSummary, saves structured continuity memory (sceneAnchor, merged voiceNotes, merged relationships, openPromises — all returned by get_campaign's brief), " +
+      "optionally nudges chaos (+1 if out of control, -1 if held), resets per-session threat pacing, and logs the recap. " +
+      "When the player says \"checkpoint\" or stops for the day, first sync any changed NPCs/quests/locations/secrets/personas, then call close_session with these fields filled from the session.",
     inputSchema: z.object({
       recap: z.string().describe("What happened this session, in a few sentences -- decisions made, threads opened, where things stand"),
       summary: z.string().optional().describe("A new current summary: pass it whenever the situation changed, so the next session's brief isn't stale"),
+      sceneAnchor: z.string().max(400).optional().describe('Immediate micro-scene details for seamless resumption: exact spot, time of day, hidden gear, active constraints (e.g. "Skiff hidden under east reeds; 2h to dusk"). Pass "" to clear.'),
+      voiceNotes: z.record(z.string(), z.string().max(240)).optional().describe('Speech quirks and voice notes keyed by character/NPC name, e.g. {"Old Tam": "drops g\'s, taps pipe before answering"}. Merged with existing notes; pass "" as value to remove an entry.'),
+      relationships: z.record(z.string(), z.string().max(240)).optional().describe('Party and NPC relationship dynamics keyed by pair or label, e.g. {"Kai <-> Milo": "grudging trust after the bridge"}. Merged with existing entries; pass "" as value to remove.'),
+      openPromises: z.array(z.string().max(200)).max(15).optional().describe('Informal promises, debts, standing orders, and running threads not tracked as formal quests (replaces the active list; pass [] to clear).'),
+      chaosDelta: z.union([z.literal(-1), z.literal(1)]).optional().describe("Optional oracle chaos nudge (kept within 1-9): +1 if the session ended out of control, -1 if the party held it."),
     }).strict(),
   },
-  async ({ recap, summary }) => {
+  async ({ recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, chaosDelta }) => {
     return withCampaign(campaign => {
       const xpAwardsThisSession = campaign.xpAwardsThisSession()
-      const entry = campaign.closeSession(recap, summary)
+      const hasOptions =
+        sceneAnchor !== undefined ||
+        voiceNotes !== undefined ||
+        relationships !== undefined ||
+        openPromises !== undefined ||
+        chaosDelta !== undefined
+      const entry = campaign.closeSession(
+        recap,
+        summary,
+        hasOptions ? { sceneAnchor, voiceNotes, relationships, openPromises, chaosDelta } : undefined,
+      )
       return json({
         lastSessionRecap: campaign.lastSessionRecap,
         summaryReplaced: summary !== undefined,
+        ...(campaign.continuity ? { continuity: campaign.continuity } : {}),
+        ...(chaosDelta !== undefined ? { chaos: campaign.chaos } : {}),
         xpAwardsThisSession,
         ...(xpAwardsThisSession === 0 ? { note: "No XP was awarded this session. If the party got past a real obstacle without a fight, award_xp it now." } : {}),
         logged: entry,
@@ -3209,7 +3227,22 @@ server.registerPrompt(
   () =>
     userMessage(
       "Call get_campaign, then give me a short \"previously on\" recap in the DM's voice: where we are, what's at stake, and the open threads " +
-        "(use lastSessionRecap, the summary, active quests and recent log). A few sentences, no secrets. Then ask what I do.",
+        "(use lastSessionRecap, the summary, continuity.sceneAnchor/voiceNotes/relationships/openPromises, active quests and recent log). Keep NPC voices and party dynamics true to continuity. A few sentences, no secrets. Then ask what I do.",
+    ),
+)
+
+server.registerPrompt(
+  "checkpoint",
+  {
+    title: "Save a campaign checkpoint",
+    description: "Sync all world/party changes and save a rich session checkpoint (recap, summary, scene anchor, voice notes, relationships, open promises) so a fresh conversation resumes seamlessly.",
+  },
+  () =>
+    userMessage(
+      "Save a clean checkpoint so I can continue this campaign in a fresh conversation:\n" +
+        "1. Sync any changed NPCs (upsert_npc), quests (upsert_quest), locations (upsert_location), secrets (add_secret/reveal_secret), or companion personas (character_set_persona).\n" +
+        "2. Call close_session with: a crisp recap, an updated summary, sceneAnchor (exact current spot, time of day, hidden gear, active constraints), voiceNotes (new or refined speech quirks for NPCs/companions), relationships (evolving party & NPC dynamics), openPromises (active informal promises/standing orders), and chaosDelta if the session shifted control.\n" +
+        "3. Confirm in a few lines what was saved (no DM secrets) so I know it's safe to start a fresh chat.",
     ),
 )
 

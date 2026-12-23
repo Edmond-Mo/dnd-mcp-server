@@ -97,6 +97,7 @@
     "upsert_quest"
   ],
   "prompts": [
+    "checkpoint",
     "dm",
     "new_character",
     "recap"

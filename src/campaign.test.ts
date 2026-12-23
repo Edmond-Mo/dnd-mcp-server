@@ -396,6 +396,54 @@ describe("session state: stakes, recap, secrets", () => {
     assert.deepEqual(restored.secrets, [{ text: "The innkeeper is the cult's courier", revealed: false }]);
   });
 
+  test("closeSession merges continuity voiceNotes/relationships, updates sceneAnchor/openPromises, nudges chaos, and shows in campaignBrief", () => {
+    const campaign = new Campaign({ name: "Continuity" });
+    assert.equal("continuity" in campaignBrief(campaign, []), false);
+
+    campaign.closeSession("Crossed the fen.", "Camping near the old lock.", {
+      sceneAnchor: "Skiff hidden under east reeds; 2h to dusk",
+      voiceNotes: { "Old Tam": "drops g's, taps pipe twice", "Sivka": "blunt, quotes silver prices first" },
+      relationships: { "Kai <-> Milo": "cautious truce after the bridge" },
+      openPromises: ["Return Tam's brass lantern", "Keep watch on the lock gate"],
+      chaosDelta: 1,
+    });
+    assert.equal(campaign.chaos, 6);
+    assert.deepEqual(campaign.continuity, {
+      sceneAnchor: "Skiff hidden under east reeds; 2h to dusk",
+      voiceNotes: { "Old Tam": "drops g's, taps pipe twice", "Sivka": "blunt, quotes silver prices first" },
+      relationships: { "Kai <-> Milo": "cautious truce after the bridge" },
+      openPromises: ["Return Tam's brass lantern", "Keep watch on the lock gate"],
+    });
+
+    // Second checkpoint merges maps case-insensitively, deletes empty-string keys, and replaces sceneAnchor/openPromises
+    campaign.closeSession("Entered the lockhouse.", undefined, {
+      sceneAnchor: "Inside the flooded lockhouse; lantern low",
+      voiceNotes: { "old tam": "hoarse whisper now", "Sivka": "" },
+      relationships: { "Lassie -> Kai": "quietly protective" },
+      openPromises: ["Keep watch on the lock gate"],
+      chaosDelta: -1,
+    });
+    assert.equal(campaign.chaos, 5);
+    const restored = Campaign.fromJSON(JSON.parse(JSON.stringify(campaign)));
+    assert.deepEqual(restored.continuity, {
+      sceneAnchor: "Inside the flooded lockhouse; lantern low",
+      voiceNotes: { "Old Tam": "hoarse whisper now" },
+      relationships: { "Kai <-> Milo": "cautious truce after the bridge", "Lassie -> Kai": "quietly protective" },
+      openPromises: ["Keep watch on the lock gate"],
+    });
+    assert.deepEqual(campaignBrief(restored, []).continuity, restored.continuity);
+
+    // Clearing every continuity field removes the continuity key completely
+    restored.closeSession("Wrapped up.", undefined, {
+      sceneAnchor: "",
+      voiceNotes: { "Old Tam": "" },
+      relationships: { "Kai <-> Milo": "", "Lassie -> Kai": "" },
+      openPromises: [],
+    });
+    assert.equal(restored.continuity, undefined);
+    assert.equal("continuity" in campaignBrief(restored, []), false);
+  });
+
   test("revealSecret fuzzy-matches unrevealed secrets and refuses unknown ones", () => {
     const campaign = new Campaign({ name: "Secrets" });
     campaign.addSecret("The innkeeper is the cult's courier");

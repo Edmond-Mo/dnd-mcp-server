@@ -97,6 +97,26 @@ export interface LinesAndVeils {
   veilTopics?: string[]
 }
 
+/** Narrative continuity notes preserved across sessions/conversations so voice, relationships, and micro-scene details stay crisp. */
+export interface CampaignContinuity {
+  /** Exact immediate scene anchor: spot, time of day, hidden gear, active constraints. */
+  sceneAnchor?: string
+  /** Character/NPC speech & voice quirks keyed by name (merged across checkpoints; empty string deletes). */
+  voiceNotes?: Record<string, string>
+  /** Party & NPC relationship dynamics keyed by pair/label, e.g. "Kai <-> Milo" (merged across checkpoints; empty string deletes). */
+  relationships?: Record<string, string>
+  /** Informal promises, debts, standing orders, and running threads not tracked as formal quests. */
+  openPromises?: string[]
+}
+
+export interface CloseSessionOptions {
+  sceneAnchor?: string
+  voiceNotes?: Record<string, string>
+  relationships?: Record<string, string>
+  openPromises?: string[]
+  chaosDelta?: -1 | 1
+}
+
 export interface CampaignOptions {
   name: string
   /** Defaults to "". The one thing worth reading first when picking a session back up. */
@@ -124,6 +144,8 @@ export interface CampaignOptions {
   wanderers?: string[]
   /** The chance (0-1) a new arc gets a MacGuffin (mcguffin.ts's rollArcMcGuffin). Unset means DEFAULT_MCGUFFIN_CHANCE. */
   mcguffinChance?: number
+  /** Narrative continuity memory (scene anchor, voice notes, relationships, open promises) shown in campaignBrief. */
+  continuity?: CampaignContinuity
 }
 
 /** A threat's pieces as they join a campaign: its villain and allies, places, quest (with escalation stages) and secrets. */
@@ -167,6 +189,7 @@ export class Campaign {
   tone?: CampaignTone
   wanderers?: string[]
   mcguffinChance?: number
+  continuity?: CampaignContinuity
 
   constructor(options: CampaignOptions) {
     if (options.name.trim() === "") {
@@ -192,6 +215,7 @@ export class Campaign {
     if (options.wanderers !== undefined) this.wanderers = wandererList(options.wanderers)
     // Clamp rather than throw, so a hand-edited save still loads.
     if (typeof options.mcguffinChance === "number" && Number.isFinite(options.mcguffinChance)) this.mcguffinChance = Math.min(1, Math.max(0, options.mcguffinChance))
+    this.continuity = normalizeContinuity(options.continuity)
   }
 
   /** Sets the chance a new arc gets a MacGuffin, 0 to 1. */
@@ -240,10 +264,39 @@ export class Campaign {
     }
   }
 
-  /** Ends a session: stores the recap for next time, optionally replaces the summary, opens every threat to move again, and logs it. */
-  closeSession(recap: string, summary?: string): LogEntry {
+  /** Ends a session: stores the recap for next time, optionally replaces the summary, merges continuity notes (scene anchor, voice notes, relationships, open promises), nudges chaos if requested, opens every threat to move again, and logs it. */
+  closeSession(recap: string, summary?: string, options?: CloseSessionOptions): LogEntry {
     this.lastSessionRecap = recap
     if (summary !== undefined) this.currentSummary = summary
+    if (options) {
+      const next: CampaignContinuity = {
+        ...(this.continuity ?? {}),
+        ...(this.continuity?.voiceNotes ? { voiceNotes: { ...this.continuity.voiceNotes } } : {}),
+        ...(this.continuity?.relationships ? { relationships: { ...this.continuity.relationships } } : {}),
+        ...(this.continuity?.openPromises ? { openPromises: [...this.continuity.openPromises] } : {}),
+      }
+      if (options.sceneAnchor !== undefined) {
+        const trimmed = options.sceneAnchor.trim()
+        if (trimmed) next.sceneAnchor = trimmed
+        else delete next.sceneAnchor
+      }
+      if (options.voiceNotes !== undefined) {
+        next.voiceNotes = mergeNotesMap(next.voiceNotes, options.voiceNotes)
+      }
+      if (options.relationships !== undefined) {
+        next.relationships = mergeNotesMap(next.relationships, options.relationships)
+      }
+      if (options.openPromises !== undefined) {
+        const cleaned = options.openPromises.map(p => p.trim()).filter(Boolean)
+        if (cleaned.length) next.openPromises = cleaned
+        else delete next.openPromises
+      }
+      this.continuity = normalizeContinuity(next)
+      if (options.chaosDelta !== undefined) {
+        const prev = this.chaos ?? DEFAULT_CHAOS
+        this.setChaos(Math.min(9, Math.max(1, prev + options.chaosDelta)))
+      }
+    }
     for (const quest of this.quests) delete quest.movedThisSession
     return this.addLogEntry(`Session recap: ${recap}`)
   }
@@ -538,6 +591,7 @@ export class Campaign {
       tone: this.tone,
       wanderers: this.wanderers,
       mcguffinChance: this.mcguffinChance,
+      ...(this.continuity ? { continuity: this.continuity } : {}),
     }
   }
 }
@@ -564,6 +618,43 @@ export const XP_AWARD_PREFIX = "XP award ("
 
 /** A saved wanderers list made safe: non-empty strings only. */
 const wandererList = (xs: unknown): string[] => (Array.isArray(xs) ? xs.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [])
+
+/** Case-insensitive merge for keyed note maps (voiceNotes/relationships); empty/whitespace value removes an entry. */
+function mergeNotesMap(existing: Record<string, string> | undefined, updates: Record<string, string>): Record<string, string> | undefined {
+  const result: Record<string, string> = existing ? { ...existing } : {}
+  for (const [rawKey, rawVal] of Object.entries(updates)) {
+    const key = rawKey.trim()
+    if (!key) continue
+    const matchKey = Object.keys(result).find(k => k.toLowerCase() === key.toLowerCase())
+    const val = rawVal.trim()
+    if (!val) {
+      if (matchKey) delete result[matchKey]
+    } else {
+      result[matchKey ?? key] = val
+    }
+  }
+  return Object.keys(result).length ? result : undefined
+}
+
+/** Clean empty fields out of a CampaignContinuity object; returns undefined when completely empty. */
+function normalizeContinuity(raw: CampaignContinuity | undefined): CampaignContinuity | undefined {
+  if (!raw || typeof raw !== "object") return undefined
+  const out: CampaignContinuity = {}
+  if (typeof raw.sceneAnchor === "string" && raw.sceneAnchor.trim()) out.sceneAnchor = raw.sceneAnchor.trim()
+  if (raw.voiceNotes && typeof raw.voiceNotes === "object") {
+    const merged = mergeNotesMap(undefined, raw.voiceNotes)
+    if (merged) out.voiceNotes = merged
+  }
+  if (raw.relationships && typeof raw.relationships === "object") {
+    const merged = mergeNotesMap(undefined, raw.relationships)
+    if (merged) out.relationships = merged
+  }
+  if (Array.isArray(raw.openPromises)) {
+    const cleaned = raw.openPromises.filter((p): p is string => typeof p === "string" && p.trim() !== "").map(p => p.trim())
+    if (cleaned.length) out.openPromises = cleaned
+  }
+  return Object.keys(out).length ? out : undefined
+}
 
 /**
  * What wanders where the party is, for a roll without a type: the named location's list, else the campaign's (undefined: anything).
@@ -638,6 +729,7 @@ export function campaignBrief<R>(campaign: Campaign, partyRoster: R[], recentLog
     encounterClock: encounterClockView(campaign.encounterClock ?? newClock(), questPull(campaign)),
     currentSummary: campaign.currentSummary,
     lastSessionRecap: campaign.lastSessionRecap ?? null,
+    ...(campaign.continuity ? { continuity: campaign.continuity } : {}),
     // Zero means the story has no engine: encounter_check's next story-thread result rolls a successor.
     activeThreats: campaign.quests.filter(isActiveThreat).length,
     activeQuests: campaign.quests
