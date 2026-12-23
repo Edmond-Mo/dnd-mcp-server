@@ -174,4 +174,43 @@ describe("partySheet service", () => {
 
     assert.throws(() => loadCharacterPortrait(TEST_CHAR, "fullbody"), /No fullbody portrait found/)
   })
+
+  test("aligns initiative with combat engine (Feat: Alert, gear bonuses, exhaustion), handles unarmored defense AC note, and hashes portrait files directly", () => {
+    const monk = new Character({
+      name: TEST_CHAR,
+      characterClass: "Monk",
+      abilityScores: { str: 10, dex: 16, con: 12, int: 10, wis: 16, cha: 10 },
+      maxHP: 11,
+      ac: 16, // Unarmored Defense (10 + DEX +3 + WIS +3)
+      traits: [{ name: "Feat: Alert", source: "feat" }],
+      inventory: [
+        { name: "Stone of Good Luck", equipped: true, abilityCheckBonus: 1, savingThrowBonus: 1 },
+        { name: "Ring of Protection", equipped: true, acBonus: 1, savingThrowBonus: 1 },
+      ],
+    })
+    monk.addCondition("Exhaustion", { level: 1 })
+    saveCharacter(monk)
+    const camp = new Campaign({ name: TEST_CAMPAIGN, partyMembers: [TEST_CHAR] })
+    saveCampaign(camp)
+
+    const p1 = buildPartySheetPayload()
+    const member = p1.party![0]
+    // DEX +3 + Alert +2 + Stone +1 - Exhaustion 2 = +4
+    assert.equal(member.initiative, 4)
+    assert.match(member.initiativeNote, /DEX \+3/)
+    assert.match(member.initiativeNote, /Alert \+2/)
+    assert.match(member.initiativeNote, /Bonus \+1/)
+    assert.match(member.initiativeNote, /Exhaustion -2/)
+    assert.match(member.acNote, /Unarmored \(Base AC 16\)/)
+    assert.match(member.acNote, /Bonuses \+1 AC/)
+
+    // Adding a v1 fallback portrait without manifest.json changes the live poll hash immediately
+    const v1Dir = path.join(tmpCampaignsDir, "the-fens-test", "portraits", "lassie-test", "v1")
+    fs.mkdirSync(v1Dir, { recursive: true })
+    fs.writeFileSync(path.join(v1Dir, "upper.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
+    const p2 = buildPartySheetPayload({ sinceHash: p1.hash })
+    assert.equal(p2.unchanged, undefined)
+    assert.notEqual(p2.hash, p1.hash)
+    assert.equal(p2.party![0].portrait.hasUpper, true)
+  })
 })

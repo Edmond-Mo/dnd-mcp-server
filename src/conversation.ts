@@ -27,16 +27,18 @@ export const sceneBlockSchema = z.discriminatedUnion("kind", [
 
 const identity = (name: string) => name.trim().toLowerCase()
 const escapeMarkdown = (value: string) => value.replace(/[\\`*_[\]<>#]/g, "\\$&")
+/** Light sanitization for DM narration/prompts: prevents raw HTML tags or accidental headings while preserving natural inline emphasis. */
+const escapeProse = (value: string) => value.replace(/[<>]/g, "\\$&").replace(/^(#+)\s/gm, "\\$1 ")
 
 /** Matches pure Forgotten Realms Calendar of Harptos timestamps (shown live on the side panel, omitted from chat turns). */
 const HARPTOS_TIMESTAMP_RE =
-  /^(?:(?:time|date|clock)\s*:\s*)?(?:\d{1,2}\s+)?[A-Za-z][A-Za-z' -]*(?:\s*\([^)]+\))?,?\s+\d{3,4}\s*DR(?:\s*[—–-]\s*\d{1,2}:\d{2}(?:\s*\([^)]+\))?)?$/i
+  /^(?:(?:time|date|clock)\s*:\s*)?(?:\d{1,2}\s+)?[A-Za-z][A-Za-z' -]*(?:\s*\([^)]+\))?,?\s+\d{1,4}\s*DR(?:\s*[—–-]\s*\d{1,2}:\d{2}(?:\s*[AP]M)?(?:\s*\([^)]+\))?)?(?:\s*[·•—–-]\s*[^|]+)?$/i
 
 function formatMechanicsFooter(blocks: { text: string; sourceTool: string }[]): string | null {
   const lines: string[] = []
   for (const block of blocks) {
     const parts = block.text
-      .split(/\r?\n|\s+\|\s+/)
+      .split(/\r?\n|\s*\|\s*/)
       .map(part => part.trim())
       .filter(part => part.length > 0 && !HARPTOS_TIMESTAMP_RE.test(part))
     for (const part of parts) {
@@ -104,7 +106,7 @@ export class ConversationTurn {
       }
       if (block.kind === "prompt" && position !== storyBlocks.length - 1) throw new Error("A player prompt must end the scene.")
       if (block.kind === "rules") return `**Rules:** ${escapeMarkdown(block.text)}`
-      return escapeMarkdown(block.text)
+      return escapeProse(block.text)
     })
     if (index !== spoken.length) throw new Error("Include every accepted spoken line; silence needs no block.")
     const footer = formatMechanicsFooter(mechanicsBlocks)

@@ -71,10 +71,13 @@ export function resolvePersistedCharacterSizeCategory(race: string | undefined):
 
 /** A saved character's initiative modifier: 2024 Alert (a feat, or a trait named "Alert"/"Feat: Alert") adds Proficiency Bonus; Exhaustion is -2 per level on every d20 test. */
 export function initiativeModifier(char: Character): number {
-  const alert = [...char.feats, char.backgroundFeat].includes("Alert") || char.traits.some(t => /^(feat:\s*)?alert$/i.test(t.name.trim()))
+  const alert =
+    [...char.feats, char.backgroundFeat].some(f => typeof f === "string" && /^(feat:\s*)?alert$/i.test(f.trim())) ||
+    char.traits.some(t => /^(feat:\s*)?alert$/i.test(t.name.trim()))
   return (
     char.abilityModifier("dex") +
-    (alert ? char.proficiencyBonus : 0) -
+    (alert ? char.proficiencyBonus : 0) +
+    char.equipmentAbilityCheckBonus() -
     char.exhaustionPenalty()
   )
 }

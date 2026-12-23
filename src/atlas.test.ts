@@ -205,4 +205,44 @@ describe("pointcrawl exploration atlas", () => {
     const revealed = buildAtlasPayload()
     assert.equal(revealed.activeMap!.pins[0].npcsHere[0].name, "Bess Bramstead")
   })
+
+  test("hides secret-only sub-maps, omits DM locationNotes, ignores departed NPCs, and preserves sinceHash across map tabs", () => {
+    const camp = new Campaign({
+      name: TEST_CAMPAIGN,
+      locations: [
+        { name: "Harlow Farm", description: "Stone-walled pasture farm.", notes: "DM-only: Bess hid the key here." },
+        { name: "Waterdeep", description: "City of Splendors.", notes: "DM-only secret plot." },
+      ],
+      npcs: [
+        { name: "Traveler", description: "Courier", disposition: "neutral", lastSeen: "Left Harlow Farm heading to Waterdeep" },
+        { name: "Kesh", description: "Guard", disposition: "guarded", lastSeen: "Harlow Farm gate" },
+      ],
+    })
+    camp.atlas = upsertAtlasMap(camp.atlas, { name: "Region", scope: "region" }).atlas
+    camp.atlas = upsertAtlasMap(camp.atlas, { name: "Secret Vault", scope: "dungeon", parentMapId: "region" }).atlas
+    camp.atlas = upsertAtlasPin(camp.atlas, { mapId: "secret-vault", name: "Inner Sanctum", x: 50, y: 50, status: "hidden" }).atlas
+    camp.atlas = upsertAtlasPin(camp.atlas, { mapId: "region", name: "Harlow Farm", x: 30, y: 40, status: "visited", childMapId: "secret-vault" }).atlas
+    camp.atlas = upsertAtlasPin(camp.atlas, { mapId: "region", name: "Waterdeep", x: 70, y: 40, status: "known" }).atlas
+    saveCampaign(camp)
+
+    const payload = buildAtlasPayload()
+    // Secret Vault has only hidden pins -> excluded from player map tabs and childMapId links!
+    assert.deepEqual(payload.maps!.map(m => m.id), ["region"])
+    const harlow = payload.activeMap!.pins.find(p => p.id === "harlow-farm")!
+    const waterdeep = payload.activeMap!.pins.find(p => p.id === "waterdeep")!
+    assert.equal("locationNotes" in harlow, false)
+    assert.equal(harlow.locationDescription, "Stone-walled pasture farm.")
+    assert.equal(harlow.childMapId, undefined)
+    assert.deepEqual(harlow.npcsHere.map(n => n.name), ["Kesh"])
+    assert.deepEqual(waterdeep.npcsHere.map(n => n.name), ["Traveler"])
+
+    // Tab polling with explicit mapId honors sinceHash (no infinite re-render!)
+    const tabFirst = buildAtlasPayload({ mapId: "region", fallbackToActive: true })
+    const tabSame = buildAtlasPayload({ mapId: "region", sinceHash: tabFirst.hash, fallbackToActive: true })
+    assert.equal(tabSame.unchanged, true)
+
+    // Stale mapId after campaign switch falls back cleanly when fallbackToActive is true
+    const fallback = buildAtlasPayload({ mapId: "deleted-old-campaign-map", fallbackToActive: true })
+    assert.equal(fallback.activeMap!.id, "region")
+  })
 })

@@ -3074,7 +3074,7 @@ server.registerTool(
       mapId: z.string().optional().describe("Optional specific map id to view"),
     }).strict(),
   },
-  async ({ sinceHash, mapId }) => json(buildAtlasPayload({ sinceHash, mapId })),
+  async ({ sinceHash, mapId }) => json(buildAtlasPayload({ sinceHash, mapId, fallbackToActive: true })),
 )
 
 server.registerTool(
@@ -3650,7 +3650,7 @@ server.registerPrompt(
   () =>
     userMessage(
       "Call get_campaign, then give me a short \"previously on\" recap in the DM's voice: where we are, what's at stake, and the open threads " +
-        "(use lastSessionRecap, the summary, continuity.sceneAnchor/voiceNotes/relationships/openPromises, active quests and recent log). Keep NPC voices and party dynamics true to continuity. A few sentences, no secrets. Then ask what I do.",
+        "(use lastSessionRecap, the summary, continuity.sceneAnchor/voiceNotes/relationships/openPromises, active quests and recent log). Keep NPC voices and party dynamics true to continuity. A few sentences, no secrets. End on the immediate scene anchor and stop — no 'What do you do?' or choice menu.",
     ),
 )
 
@@ -3663,7 +3663,7 @@ server.registerPrompt(
   () =>
     userMessage(
       "Save a clean checkpoint so I can continue this campaign in a fresh conversation:\n" +
-        "1. Sync any changed NPCs (upsert_npc), quests (upsert_quest), locations (upsert_location), secrets (add_secret/reveal_secret), or companion personas (character_set_persona).\n" +
+        "1. Sync any changed NPCs (upsert_npc, keeping nameKnown: false for unintroduced strangers), quests (upsert_quest), locations (upsert_location), secrets (add_secret/reveal_secret), companion personas (character_set_persona), Harptos time/weather (set_time/advance_time), and World Map party position or new pins (upsert_map_pin/travel_to).\n" +
         "2. Call close_session with: a crisp recap, an updated summary, sceneAnchor (exact current spot, time of day, hidden gear, active constraints), voiceNotes (new or refined speech quirks for NPCs/companions), relationships (evolving party & NPC dynamics), openPromises (active informal promises/standing orders), and chaosDelta if the session shifted control.\n" +
         "3. Confirm in a few lines what was saved (no DM secrets) so I know it's safe to start a fresh chat.",
     ),

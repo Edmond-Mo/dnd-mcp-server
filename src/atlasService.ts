@@ -29,7 +29,6 @@ const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".svg"])
 
 export interface AtlasPinView extends MapPin {
   locationDescription?: string
-  locationNotes?: string
   npcsHere: { name: string; disposition: string }[]
   childMapName?: string
   isPartyHere: boolean
@@ -165,8 +164,48 @@ function resolveMapImageFile(campaignName: string, backgroundImage: string | und
   return candidate
 }
 
-/** Fast fingerprint of active campaign JSON + any map background image stats. */
-export function computeAtlasHash(): string {
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+function matchesWholePhrase(haystack: string, phrase: string): boolean {
+  const clean = phrase.trim()
+  if (!clean) return false
+  return new RegExp(`(?<![a-z0-9])${escapeRegExp(clean)}(?![a-z0-9])`, "i").test(haystack)
+}
+
+function matchLinkedLocation(locations: Campaign["locations"], pinName: string) {
+  const nameLower = pinName.trim().toLowerCase()
+  const exact = locations.find(l => l.name.trim().toLowerCase() === nameLower)
+  if (exact) return exact
+  return locations.find(l => {
+    const locClean = l.name.trim()
+    const shorter = locClean.length <= pinName.trim().length ? locClean : pinName.trim()
+    if (shorter.length < 4) return false
+    return matchesWholePhrase(locClean, pinName) || matchesWholePhrase(pinName, locClean)
+  })
+}
+
+function stripDepartedClauses(lastSeen: string): string {
+  return lastSeen
+    .replace(/\b(?:left|departed|fled|leaving)\s+[^.,;]+?(?=\s+(?:heading|headed|bound|for|to|toward|towards)\b|[.,;]|$)/gi, " ")
+    .replace(/\bfrom\s+[^.,;]+?(?=\s+(?:to|toward|towards|for)\b)/gi, " ")
+}
+
+function isNpcAtLocation(lastSeen: string | undefined, candidateNames: string[]): boolean {
+  if (!lastSeen || !lastSeen.trim()) return false
+  const cleaned = stripDepartedClauses(lastSeen)
+  return candidateNames.some(name => name.trim().length >= 3 && matchesWholePhrase(cleaned, name))
+}
+
+function isMapVisibleToPlayer(map: ExplorationMap, atlas: NonNullable<Campaign["atlas"]>): boolean {
+  if (atlas.partyLocation?.mapId === map.id) return true
+  if (map.pins.length === 0) return true
+  return map.pins.some(p => p.status !== "hidden")
+}
+
+/** Fast fingerprint of active campaign JSON + any map background image stats + requested map tab. */
+export function computeAtlasHash(requestedMapId?: string): string {
   const h = crypto.createHash("sha1")
   const activePointerFile = path.join(dataDir, "active-campaign.json")
   h.update("ptr:").update(statToken(activePointerFile))
@@ -186,6 +225,9 @@ export function computeAtlasHash(): string {
       h.update("|img:").update(file).update(":").update(statToken(path.join(mapsDir, file)))
     }
   }
+  if (requestedMapId) {
+    h.update("|req:").update(requestedMapId.trim().toLowerCase())
+  }
   return h.digest("hex").slice(0, 16)
 }
 
@@ -196,27 +238,23 @@ function buildMapView(campaign: Campaign, map: ExplorationMap): AtlasMapView {
   const livingNpcs = campaign.npcs.filter(n => !isDefeatedNPC(n))
 
   const pins: AtlasPinView[] = visiblePins.map(p => {
-    const nameLower = p.name.toLowerCase()
-    const linkedLoc = campaign.locations.find(
-      l => l.name.toLowerCase() === nameLower || l.name.toLowerCase().includes(nameLower) || nameLower.includes(l.name.toLowerCase()),
-    )
+    const linkedLoc = matchLinkedLocation(campaign.locations, p.name)
+    const candidateNames = linkedLoc ? [p.name, linkedLoc.name] : [p.name]
     const npcsHere = livingNpcs
-      .filter(n => {
-        const seen = n.lastSeen?.toLowerCase() ?? ""
-        return seen.length > 0 && (seen.includes(nameLower) || (linkedLoc && seen.includes(linkedLoc.name.toLowerCase())))
-      })
+      .filter(n => isNpcAtLocation(n.lastSeen, candidateNames))
       .map(n => ({
         name: n.nameKnown === false ? (n.alias?.trim() || "Unnamed stranger") : n.name,
         disposition: n.disposition,
       }))
-    const childMap = p.childMapId ? atlas.maps.find(m => m.id === p.childMapId) : undefined
+    const rawChildMap = p.childMapId ? atlas.maps.find(m => m.id === p.childMapId) : undefined
+    const visibleChildMap = rawChildMap && isMapVisibleToPlayer(rawChildMap, atlas) ? rawChildMap : undefined
     const isPartyHere = atlas.partyLocation?.mapId === map.id && atlas.partyLocation?.pinId === p.id
+    const { childMapId: _rawChildId, ...pinBase } = p
     return {
-      ...p,
+      ...pinBase,
+      ...(visibleChildMap ? { childMapId: visibleChildMap.id, childMapName: visibleChildMap.name } : {}),
       ...(linkedLoc?.description ? { locationDescription: linkedLoc.description } : {}),
-      ...(linkedLoc?.notes ? { locationNotes: linkedLoc.notes } : {}),
       npcsHere,
-      ...(childMap ? { childMapName: childMap.name } : {}),
       isPartyHere,
     }
   })
@@ -235,7 +273,8 @@ function buildMapView(campaign: Campaign, map: ExplorationMap): AtlasMapView {
   const imageHash = imgPath
     ? crypto.createHash("sha1").update(statToken(imgPath)).digest("hex").slice(0, 12)
     : null
-  const parentMap = map.parentMapId ? atlas.maps.find(m => m.id === map.parentMapId) : undefined
+  const rawParentMap = map.parentMapId ? atlas.maps.find(m => m.id === map.parentMapId) : undefined
+  const parentMap = rawParentMap && isMapVisibleToPlayer(rawParentMap, atlas) ? rawParentMap : undefined
 
   return {
     id: map.id,
@@ -243,8 +282,7 @@ function buildMapView(campaign: Campaign, map: ExplorationMap): AtlasMapView {
     scope: map.scope,
     theme: map.theme ?? "parchment",
     ...(map.scaleLabel ? { scaleLabel: map.scaleLabel } : {}),
-    ...(map.parentMapId ? { parentMapId: map.parentMapId } : {}),
-    ...(parentMap ? { parentMapName: parentMap.name } : {}),
+    ...(parentMap ? { parentMapId: parentMap.id, parentMapName: parentMap.name } : {}),
     hasBackgroundImage: imgPath !== null,
     ...(map.backgroundImage ? { backgroundImageName: map.backgroundImage } : {}),
     imageHash,
@@ -254,9 +292,9 @@ function buildMapView(campaign: Campaign, map: ExplorationMap): AtlasMapView {
 }
 
 /** Builds the secret-free player Atlas payload for `ui://dnd/atlas` and `get_world_map`. */
-export function buildAtlasPayload(options: { sinceHash?: string; mapId?: string } = {}): AtlasPayload {
-  const hash = computeAtlasHash()
-  if (options.sinceHash && options.sinceHash === hash && !options.mapId) {
+export function buildAtlasPayload(options: { sinceHash?: string; mapId?: string; fallbackToActive?: boolean } = {}): AtlasPayload {
+  const hash = computeAtlasHash(options.mapId)
+  if (options.sinceHash && options.sinceHash === hash) {
     return { hasCampaign: campaignExists(), unchanged: true, hash }
   }
   if (!campaignExists()) {
@@ -290,8 +328,42 @@ export function buildAtlasPayload(options: { sinceHash?: string; mapId?: string 
   }
 
   const atlas = campaign.atlas
-  const selectedMap = options.mapId ? findMap(atlas, options.mapId) : findMap(atlas)
-  const maps: AtlasMapSummary[] = atlas.maps.map(m => ({
+  const visibleMaps = atlas.maps.filter(m => isMapVisibleToPlayer(m, atlas))
+  if (visibleMaps.length === 0) {
+    return {
+      hasCampaign: true,
+      hasAtlas: false,
+      hash,
+      campaign: baseCampaign,
+      maps: [],
+      activeMap: null,
+      partyLocation: null,
+      availableMapImages,
+      message: "No exploration maps revealed yet.",
+    }
+  }
+
+  let selectedMap: ExplorationMap
+  if (options.mapId) {
+    if (options.fallbackToActive) {
+      try {
+        const candidate = findMap(atlas, options.mapId)
+        selectedMap = isMapVisibleToPlayer(candidate, atlas) ? candidate : (visibleMaps.find(m => m.id === atlas.activeMapId) ?? visibleMaps[0])
+      } catch {
+        selectedMap = visibleMaps.find(m => m.id === atlas.activeMapId) ?? visibleMaps[0]
+      }
+    } else {
+      const candidate = findMap(atlas, options.mapId)
+      if (!isMapVisibleToPlayer(candidate, atlas)) {
+        throw new Error(`Map "${options.mapId}" has not been revealed yet.`)
+      }
+      selectedMap = candidate
+    }
+  } else {
+    selectedMap = visibleMaps.find(m => m.id === atlas.activeMapId) ?? visibleMaps[0]
+  }
+
+  const maps: AtlasMapSummary[] = visibleMaps.map(m => ({
     id: m.id,
     name: m.name,
     scope: m.scope,

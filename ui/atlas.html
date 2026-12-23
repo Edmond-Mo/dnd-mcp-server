@@ -248,6 +248,7 @@
   // Interactive UI state
   let viewedMapId = null
   let selectedPinId = null
+  let lastCampaignName = null
   let showRouteLabels = true
   let zoom = 1
   let panX = 0
@@ -434,18 +435,43 @@
     svg.setAttribute("viewBox", `${panX.toFixed(1)} ${panY.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`)
   }
 
+  function clientToSvg(svg, clientX, clientY) {
+    const ctm = svg && svg.getScreenCTM && svg.getScreenCTM()
+    if (ctm && typeof DOMPoint === "function") {
+      try {
+        const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse())
+        return {
+          x: pt.x,
+          y: pt.y,
+          scaleX: 1 / Math.max(1e-6, Math.hypot(ctm.a, ctm.b)),
+          scaleY: 1 / Math.max(1e-6, Math.hypot(ctm.c, ctm.d)),
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    const rect = svg.getBoundingClientRect()
+    const vw = BASE_W / zoom, vh = stageH / zoom
+    return {
+      x: panX + ((clientX - rect.left) / Math.max(1, rect.width)) * vw,
+      y: panY + ((clientY - rect.top) / Math.max(1, rect.height)) * vh,
+      scaleX: vw / Math.max(1, rect.width),
+      scaleY: vh / Math.max(1, rect.height),
+    }
+  }
+
   function zoomAround(factor, clientX, clientY) {
     const svg = document.getElementById("atlas-svg")
     const newZoom = Math.min(4, Math.max(0.75, zoom * factor))
     if (Math.abs(newZoom - zoom) < 0.001) return
     if (svg && clientX !== undefined && clientY !== undefined) {
-      const rect = svg.getBoundingClientRect()
-      const fx = (clientX - rect.left) / Math.max(1, rect.width)
-      const fy = (clientY - rect.top) / Math.max(1, rect.height)
+      const pt = clientToSvg(svg, clientX, clientY)
       const oldW = BASE_W / zoom, oldH = stageH / zoom
       const newW = BASE_W / newZoom, newH = stageH / newZoom
-      panX += (oldW - newW) * fx
-      panY += (oldH - newH) * fy
+      const fx = (pt.x - panX) / Math.max(1e-6, oldW)
+      const fy = (pt.y - panY) / Math.max(1e-6, oldH)
+      panX = pt.x - fx * newW
+      panY = pt.y - fy * newH
     } else {
       const oldW = BASE_W / zoom, oldH = stageH / zoom
       const newW = BASE_W / newZoom, newH = stageH / newZoom
@@ -462,16 +488,27 @@
     try {
       const args = {}
       if (viewedMapId) args.mapId = viewedMapId
-      else if (!force && lastHash) args.sinceHash = lastHash
+      if (!force && lastHash) args.sinceHash = lastHash
       const res = await callTool("ui_get_world_map", args)
       const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
       if (res.isError) throw new Error(text || "Failed to load world map")
       const data = JSON.parse(text)
       lastError = null
       if (data.unchanged) return
+      const campName = data.campaign ? data.campaign.name : null
+      if (campName !== lastCampaignName) {
+        lastCampaignName = campName
+        viewedMapId = null
+        selectedPinId = null
+        cameraMapId = null
+        imageCache.clear()
+      }
       lastHash = data.hash
       payload = data
       const am = data.activeMap
+      if (viewedMapId && (!am || am.id !== viewedMapId)) {
+        viewedMapId = null
+      }
       if (am) {
         if (cameraMapId !== am.id) {
           resetCamera(am.id)
@@ -743,11 +780,10 @@
             <button type="button" class="btn" data-close-dossier="1">✕</button>
           </div>
         </div>
-        ${(pin.summary || pin.locationDescription || pin.locationNotes) ? `
+        ${(pin.summary || pin.locationDescription) ? `
           <div style="font-size:12.5px;line-height:1.5;display:flex;flex-direction:column;gap:5px;">
             ${pin.summary ? `<div>${esc(pin.summary)}</div>` : ""}
             ${pin.locationDescription && pin.locationDescription !== pin.summary ? `<div style="color:var(--muted-foreground);">${esc(pin.locationDescription)}</div>` : ""}
-            ${pin.locationNotes ? `<div style="color:var(--primary);font-size:12px;"><strong>Notes:</strong> ${esc(pin.locationNotes)}</div>` : ""}
           </div>
         ` : ""}
         <div class="dossier-grid">
@@ -919,34 +955,29 @@
     const stage = e.target instanceof Element ? e.target.closest("#atlas-stage") : null
     if (!stage || e.button !== 0) return
     if (e.target.closest("button") || e.target.closest(".pin-g")) return
+    const svg = document.getElementById("atlas-svg")
+    if (!svg) return
     isPanning = true
     hideTooltip()
     stage.classList.add("panning")
-    panStart = { x: e.clientX, y: e.clientY, panX, panY }
+    const pt = clientToSvg(svg, e.clientX, e.clientY)
+    panStart = { x: e.clientX, y: e.clientY, panX, panY, scaleX: pt.scaleX, scaleY: pt.scaleY }
     stage.setPointerCapture?.(e.pointerId)
   })
 
   document.addEventListener("pointermove", e => {
     const svg = document.getElementById("atlas-svg")
     if (svg && e.target instanceof Element && e.target.closest("#atlas-stage")) {
-      const rect = svg.getBoundingClientRect()
-      if (rect.width > 0 && rect.height > 0) {
-        const vw = BASE_W / zoom, vh = stageH / zoom
-        const sx = panX + ((e.clientX - rect.left) / rect.width) * vw
-        const sy = panY + ((e.clientY - rect.top) / rect.height) * vh
-        const nx = Math.round(Math.min(100, Math.max(0, (sx / BASE_W) * 100)))
-        const ny = Math.round(Math.min(100, Math.max(0, (sy / stageH) * 100)))
-        hoverCoord = { x: nx, y: ny }
-        const hud = document.getElementById("coord-hud")
-        if (hud) hud.textContent = `x:${nx} y:${ny}`
-      }
+      const pt = clientToSvg(svg, e.clientX, e.clientY)
+      const nx = Math.round(Math.min(100, Math.max(0, (pt.x / BASE_W) * 100)))
+      const ny = Math.round(Math.min(100, Math.max(0, (pt.y / stageH) * 100)))
+      hoverCoord = { x: nx, y: ny }
+      const hud = document.getElementById("coord-hud")
+      if (hud) hud.textContent = `x:${nx} y:${ny}`
     }
     if (!isPanning || !panStart || !svg) return
-    const rect = svg.getBoundingClientRect()
-    const scaleX = (BASE_W / zoom) / Math.max(1, rect.width)
-    const scaleY = (stageH / zoom) / Math.max(1, rect.height)
-    panX = panStart.panX - (e.clientX - panStart.x) * scaleX
-    panY = panStart.panY - (e.clientY - panStart.y) * scaleY
+    panX = panStart.panX - (e.clientX - panStart.x) * panStart.scaleX
+    panY = panStart.panY - (e.clientY - panStart.y) * panStart.scaleY
     applyCameraTransform()
   })
 

@@ -26,6 +26,7 @@ import {
   type InventoryItem,
 } from "./character.js"
 import { resolveHitDieSize } from "./characterBuilder.js"
+import { initiativeModifier } from "./encounterService.js"
 import { resolvePartyCharacters } from "./party.js"
 import {
   findArmor2024,
@@ -909,14 +910,21 @@ function buildACNote(character: Character, dexMod: number): string {
   )
   const shield = (character.inventory ?? []).find(it => it.equipped && (it.slot === "shield" || /\bshield\b/i.test(it.name)))
   const parts: string[] = []
-  if (armor) parts.push(armor.name)
-  else parts.push(`Unarmored (10 + DEX ${fmtSigned(dexMod)})`)
+  if (armor) {
+    parts.push(armor.name)
+  } else if (character.ac === 10 + dexMod) {
+    parts.push(`Unarmored (10 + DEX ${fmtSigned(dexMod)})`)
+  } else {
+    parts.push(`Unarmored (Base AC ${character.ac})`)
+  }
   if (shield) parts.push(`${shield.name} (+2)`)
+  const extraBonus = character.effectiveAC() - character.ac - (shield?.acBonus ?? 0)
+  if (extraBonus !== 0) parts.push(`Bonuses ${fmtSigned(extraBonus)} AC`)
   return parts.join(" · ")
 }
 
 /**
- * Fast fingerprint of the active campaign + its party character files + portrait manifest.
+ * Fast fingerprint of the active campaign + its party character files + portrait manifest & active image files.
  * Used by `ui_get_party_sheet({ sinceHash })` so live polling costs <1 ms when nothing changed.
  */
 export function computePartySheetHash(): string {
@@ -933,6 +941,10 @@ export function computePartySheetHash(): string {
   const campaignFile = path.join(dataDir, "campaigns", `${slugifyCampaign(activeName)}.json`)
   h.update("|camp:").update(activeName).update(":").update(statToken(campaignFile))
 
+  const portraitsDir = portraitsDirForCampaign(activeName)
+  h.update("|pm:").update(statToken(path.join(portraitsDir, "manifest.json")))
+  const manifest = readPortraitManifest(portraitsDir)
+
   try {
     const raw = JSON.parse(fs.readFileSync(campaignFile, "utf8")) as { partyMembers?: string[] }
     const members = Array.isArray(raw.partyMembers) ? raw.partyMembers : []
@@ -943,13 +955,14 @@ export function computePartySheetHash(): string {
       } catch {
         h.update("|char-invalid:").update(String(member))
       }
+      const pFiles = resolvePortraitFiles(activeName, member, manifest)
+      if (pFiles.upperPath) h.update("|pu:").update(statToken(pFiles.upperPath))
+      if (pFiles.fullbodyPath) h.update("|pf:").update(statToken(pFiles.fullbodyPath))
     }
   } catch {
     h.update("|camp-unreadable")
   }
 
-  const portraitsDir = portraitsDirForCampaign(activeName)
-  h.update("|pm:").update(statToken(path.join(portraitsDir, "manifest.json")))
   return h.digest("hex").slice(0, 16)
 }
 
@@ -990,13 +1003,18 @@ function buildPartyCharacter(
   const passivePerception = 10 + perception.modifier
 
   const hasAlert =
-    (character.traits ?? []).some(t => /^alert$/i.test(t.name.trim())) ||
-    (character.feats ?? []).some(f => /^alert$/i.test(f.trim())) ||
-    /^alert$/i.test(character.backgroundFeat?.trim() ?? "")
-  const initiative = abilityModifiers.dex + (hasAlert ? character.proficiencyBonus : 0) + checkBonus
-  const initiativeNote = hasAlert
-    ? `DEX ${fmtSigned(abilityModifiers.dex)} · Alert +${character.proficiencyBonus}`
-    : `DEX ${fmtSigned(abilityModifiers.dex)}`
+    [...(character.feats ?? []), character.backgroundFeat].some(f => typeof f === "string" && /^(feat:\s*)?alert$/i.test(f.trim())) ||
+    (character.traits ?? []).some(t => /^(feat:\s*)?alert$/i.test(t.name.trim()))
+  const initiative = initiativeModifier(character)
+  const equipCheckBonus = character.equipmentAbilityCheckBonus()
+  const exhPenalty = character.exhaustionPenalty()
+  const initiativeNoteParts = [
+    `DEX ${fmtSigned(abilityModifiers.dex)}`,
+    ...(hasAlert ? [`Alert +${character.proficiencyBonus}`] : []),
+    ...(equipCheckBonus !== 0 ? [`Bonus ${fmtSigned(equipCheckBonus)}`] : []),
+    ...(exhPenalty > 0 ? [`Exhaustion -${exhPenalty}`] : []),
+  ]
+  const initiativeNote = initiativeNoteParts.join(" · ")
 
   let hitDieSize = 8
   try {

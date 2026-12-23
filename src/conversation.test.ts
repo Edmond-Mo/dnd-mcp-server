@@ -89,6 +89,25 @@ test("renderer omits footer when mechanics only contained a timestamp", () => {
   assert.equal(result.markdown, "Fog curls along Parish Lane.")
 })
 
+test("renderer strips AM/PM & weather timestamps, splits unspaced pipes, and preserves emphasis in DM narration", () => {
+  const turn = new ConversationTurn(roster, {})
+  const result = turn.render([
+    {
+      kind: "mechanics",
+      text: "15 Uktar, 1492 DR — 7:50 AM · Thick fen fog|Kai Stealth: d20 15 + 5 = 20 vs DC 12 → success|Secret uncovered: The 1432 DR flood",
+      sourceTool: "character_ability_check",
+    },
+    { kind: "narration", text: "The fog smells of *peat* and cold iron." },
+  ])
+  assert.equal(
+    result.markdown,
+    [
+      "The fog smells of *peat* and cold iron.",
+      "---\n\n> 🎲 *Kai Stealth: d20 15 + 5 = 20 vs DC 12 → success*  \n> 🗝️ *Secret uncovered: The 1432 DR flood*",
+    ].join("\n\n"),
+  )
+})
+
 test("renderer rejects unfinished, invented, duplicate, reordered dialogue and a mid-scene prompt", () => {
   const turn = new ConversationTurn(roster, { relevantCompanions: ["Kael", "Wick"] })
   assert.throws(() => turn.render([{ kind: "narration", text: "Done." }]), /remaining speakers/)
