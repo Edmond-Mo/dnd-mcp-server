@@ -34,24 +34,29 @@ export interface Condition {
   name: string
   level?: number
   roundsRemaining?: number
+  /** Optional classification ("buff" vs "debuff") for combat UI display; SRD conditions default automatically when omitted. */
+  kind?: "buff" | "debuff"
+  /** Optional short mechanical reminder shown in Battle Map tooltips (e.g. "+1d4 to attacks & saves", "+2 AC"). */
+  note?: string
 }
 
 /**
- * Adds a condition to a condition list, per 5e's rules. "Exhaustion" stacks: re-adding it
- * increases the existing level by `options.level` (default 1), capped at 6, rather than
- * duplicating. Any other condition dedupes by name; re-adding one refreshes `roundsRemaining`
- * when passed, otherwise no-ops. Pure and Character-independent so it can also back an
- * ad-hoc/monster `Combatant`'s conditions (`Encounter.addCondition`, encounter.ts) -- `Character`
- * delegates to this for its own `addCondition`.
+ * Adds a condition or combat effect (buff/debuff) to a condition list, per 5e's rules. "Exhaustion"
+ * stacks: re-adding it increases the existing level by `options.level` (default 1), capped at 6,
+ * rather than duplicating. Any other condition dedupes by name (case-insensitively); re-adding one
+ * refreshes `roundsRemaining`, `kind`, or `note` when passed, otherwise no-ops. Pure and
+ * Character-independent so it can also back an ad-hoc/monster `Combatant`'s conditions
+ * (`Encounter.addCondition`, encounter.ts) -- `Character` delegates to this for its own `addCondition`.
  */
 export function addConditionToList(
   conditions: Condition[],
   name: string,
-  options?: { level?: number; roundsRemaining?: number },
+  options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string },
 ): Condition[] {
   if ((options?.level ?? 1) < 1) throw new Error(`Condition level must be at least 1, got ${options?.level}.`)
   if ((options?.roundsRemaining ?? 1) < 1) throw new Error(`roundsRemaining must be at least 1, got ${options?.roundsRemaining}.`)
-  const existing = conditions.find(c => c.name === name)
+  const nameLower = name.trim().toLowerCase()
+  const existing = conditions.find(c => c.name.toLowerCase() === nameLower)
   if (name === "Exhaustion") {
     const increase = options?.level ?? 1
     return existing
@@ -60,19 +65,17 @@ export function addConditionToList(
         )
       : [...conditions, { name, level: Math.min(increase, 6) }]
   }
+  const extra: Partial<Condition> = {
+    ...(options?.roundsRemaining !== undefined ? { roundsRemaining: options.roundsRemaining } : {}),
+    ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+    ...(options?.note?.trim() ? { note: options.note.trim() } : {}),
+  }
   if (existing) {
-    return options?.roundsRemaining !== undefined
-      ? conditions.map(c =>
-          c.name === name ? { ...c, roundsRemaining: options.roundsRemaining } : c,
-        )
+    return Object.keys(extra).length > 0
+      ? conditions.map(c => (c.name.toLowerCase() === nameLower ? { ...c, ...extra } : c))
       : conditions
   }
-  return [
-    ...conditions,
-    options?.roundsRemaining !== undefined
-      ? { name, roundsRemaining: options.roundsRemaining }
-      : { name },
-  ]
+  return [...conditions, { name, ...extra }]
 }
 
 /**
@@ -95,7 +98,8 @@ export function removeConditionFromList(
       ? conditions.filter(c => c.name !== "Exhaustion")
       : conditions.map(c => (c.name === "Exhaustion" ? { ...c, level: newLevel } : c))
   }
-  return conditions.filter(c => c.name !== name)
+  const nameLower = name.trim().toLowerCase()
+  return conditions.filter(c => c.name.toLowerCase() !== nameLower)
 }
 
 /**
@@ -1132,7 +1136,7 @@ export class Character {
   /** Adds an active condition by name -- see `addConditionToList` for the stacking/dedupe rules. */
   addCondition(
     name: string,
-    options?: { level?: number; roundsRemaining?: number },
+    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string },
   ): void {
     this.conditions = addConditionToList(this.conditions, name, options)
     // 5e: concentration ends when the caster is Incapacitated (or worse).

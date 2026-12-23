@@ -198,7 +198,7 @@ const server = new McpServer(
         "at the bottom of the turn below `---` (> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Omit the footer when " +
         "no roll or secret occurred, and never print Harptos date/time stamps in chat turns (the side panel already displays the live clock).",
       "",
-      "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight), optional 2D tactical map with encounter_generate_map / encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog (auto-places tokens, calculates exact feet, detects AoE hits, and feeds melee distance into encounter_attack), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), next_turn to " +
+      "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight), then immediately infer kind/size/theme from the scene and call encounter_generate_map yourself so the player's Battle Map opens ready to play (never ask the player to pick a map; use encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog as the fight unfolds), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), add_condition / remove_condition for SRD conditions AND active combat buffs/debuffs (Bless, Shield of Faith, Dodging, Bane, Hex, Vexed, Sapped, etc., with roundsRemaining), next_turn to " +
         "advance, get_encounter for state; a downed hero's turn is character_death_save; loot_creature target: \"all\" searches the bodies; end_encounter awards XP (its chaosDelta and logText replace set_campaign chaos and add_log_entry calls). award_xp pays XP for wins that " +
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
         "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
@@ -1309,13 +1309,14 @@ server.registerTool(
 server.registerTool(
   "add_condition",
   {
-    title: "Add a condition to a character or combatant",
+    title: "Add a condition, buff, or debuff to a character or combatant",
     description:
-      "Add an active condition (e.g. \"Prone\", \"Poisoned\") by name. The name is a combatant of the current fight or a saved character: a saved character gets it on their sheet (and in the fight, if they're in it), an ad-hoc/monster combatant keeps it on itself. " +
-      "Mechanically enforced by character_ability_check, character_attack, encounter_attack, apply_damage and heal (advantage/disadvantage, auto-fail saves, auto-crit, Exhaustion's cumulative penalty).",
+      "Add an active SRD condition (e.g. \"Prone\", \"Poisoned\"), spell buff (e.g. \"Bless\", \"Shield of Faith\", \"Dodging\", \"Rage\"), or combat debuff (e.g. \"Bane\", \"Hex\", \"Faerie Fire\", \"Vexed\", \"Sapped\", or a custom effect) by name. " +
+      "The name is a combatant of the current fight or a saved character: a saved character gets it on their sheet (and in the fight, if they're in it), an ad-hoc/monster combatant keeps it on itself. " +
+      "SRD conditions are mechanically enforced by character_ability_check, character_attack, encounter_attack, apply_damage and heal; all buffs/debuffs display color-coded on the Battle Map and tick down via next_turn when roundsRemaining is set.",
     inputSchema: z.object({
       name: z.string().describe("A combatant in the current fight, or a saved character"),
-      condition: z.string().describe('Condition name, e.g. "Poisoned"'),
+      condition: z.string().describe('Condition, buff, or debuff name, e.g. "Poisoned", "Bless", "Shield of Faith", "Hex"'),
       level: z
         .number()
         .int()
@@ -1331,11 +1332,20 @@ server.registerTool(
         .min(1)
         .max(100)
         .optional()
-        .describe("Optional duration in rounds (1-100), ticked by next_turn. Omit for an indefinite condition (removed explicitly)."),
+        .describe("Optional duration in rounds (1-100), ticked by next_turn. Omit for an indefinite effect (removed explicitly)."),
+      kind: z
+        .enum(["buff", "debuff"])
+        .optional()
+        .describe("Optional display classification for custom effects (auto-inferred for SRD conditions and common 5e buffs/debuffs)."),
+      note: z
+        .string()
+        .max(160)
+        .optional()
+        .describe('Optional short mechanical reminder shown in Battle Map hover tooltips (e.g. "+1d4 to attacks & saves").'),
     }).strict(),
   },
-  async ({ name, condition, level, roundsRemaining }) => {
-    const { line, data } = changeCondition(currentEncounter, name, condition, { add: true, level, roundsRemaining })
+  async ({ name, condition, level, roundsRemaining, kind, note }) => {
+    const { line, data } = changeCondition(currentEncounter, name, condition, { add: true, level, roundsRemaining, kind, note })
     return reply(line, data)
   },
 )
@@ -2238,13 +2248,18 @@ server.registerTool(
   "ui_toggle_condition",
   {
     _meta: VIEW_ONLY,
-    title: "Toggle a combatant's condition (encounter view)",
-    description: "Used by the encounter view's condition chips; the DM should use add_condition or remove_condition instead.",
-    inputSchema: z.object({ name: z.string(), condition: z.string() }).strict(),
+    title: "Toggle a combatant's condition, buff, or debuff (encounter view)",
+    description: "Used by the encounter view's status chips; the DM should use add_condition or remove_condition instead.",
+    inputSchema: z.object({
+      name: z.string(),
+      condition: z.string(),
+      kind: z.enum(["buff", "debuff"]).optional(),
+      roundsRemaining: z.number().int().min(1).max(100).optional(),
+    }).strict(),
   },
-  async ({ name, condition }) => {
+  async ({ name, condition, kind, roundsRemaining }) => {
     assertEncounterActive(currentEncounter)
-    const combatant = toggleConditionInEncounter(currentEncounter, name, condition)
+    const combatant = toggleConditionInEncounter(currentEncounter, name, condition, { kind, roundsRemaining })
     return reply(conditionsText(combatant.name, combatant.conditions), combatant)
   },
 )
@@ -2413,14 +2428,20 @@ server.registerTool(
   {
     _meta: VIEW_ONLY,
     title: "Fetch full battle map state and SVG (encounter view)",
-    description: "Used by the encounter view to load encounter state, procedural SVG background, and AoE hit lists without adding SVG XML to model context.",
-    inputSchema: z.object({}).strict(),
+    description: "Used by the encounter view to load encounter state, procedural SVG background, and AoE hit lists without adding SVG XML to model context. Pass sinceVersion for fast unchanged polling.",
+    inputSchema: z.object({
+      sinceVersion: z.number().int().optional().describe("Previous encounter version (-1 when no fight was active); returns { unchanged: true } when identical"),
+    }).strict(),
   },
-  async () => {
+  async ({ sinceVersion }) => {
     if (!currentEncounter) {
-      return json({ encounter: null, mapSvg: null, aoeHits: {} })
+      if (sinceVersion === -1) return json({ unchanged: true, version: -1 })
+      return json({ encounter: null, mapSvg: null, aoeHits: {}, version: -1 })
     }
-    return json(buildBattleMapAppPayload(currentEncounter))
+    if (sinceVersion !== undefined && sinceVersion === currentEncounter.version) {
+      return json({ unchanged: true, version: currentEncounter.version })
+    }
+    return json({ ...buildBattleMapAppPayload(currentEncounter), version: currentEncounter.version })
   },
 )
 

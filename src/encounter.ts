@@ -54,6 +54,10 @@ export interface Combatant {
   isDead?: boolean
   /** A persisted character's temporary HP (synced from Character.tempHP), shown by the encounter view. */
   tempHp?: number
+  /** Source label for temporary HP (synced from Character.tempHPSource, e.g. "Heroism", "False Life"). */
+  tempHpSource?: string
+  /** Active concentration spell (synced from Character.concentration, e.g. "Bless", "Sleep"). */
+  concentratingOn?: string
   /** Set once the body has been searched (loot_creature), so it can't be looted twice. */
   looted?: boolean
   /** What this combatant has spent since its turn began; undefined is a fresh turn. Reset when its next turn starts. */
@@ -317,7 +321,7 @@ export class Encounter {
   addCondition(
     combatantName: string,
     name: string,
-    options?: { level?: number; roundsRemaining?: number },
+    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string },
   ): Combatant {
     const combatant = this.findAdHocCombatant(combatantName)
     combatant.conditions = addConditionToList(combatant.conditions ?? [], name, options)

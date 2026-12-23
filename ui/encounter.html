@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Encounter & Battle Map</title>
 <!--
-  Live encounter tracker & 2D battle map, served as an MCP App (ui://dnd/encounter).
+  Live player-facing encounter tracker & 2D battle map, served as an MCP App (ui://dnd/encounter).
   Self-contained (no external scripts, fonts, or bundler; CSP-safe under default-src 'none').
   Procedural map & VTT geometry adapted from Campfire (https://github.com/AwsomeFox/campfire, MIT).
-  Speaks SEP-1865 MCP Apps JSON-RPC over postMessage: ui/initialize handshake, refreshes on
-  ui/notifications/tool-result via ui_get_battle_map, and persists interactive edits eagerly via
-  app-only tools (ui_adjust_hp, ui_toggle_condition, ui_generate_map, ui_move_token, ui_aoe, ui_fog).
+  Speaks SEP-1865 MCP Apps JSON-RPC over postMessage: ui/initialize handshake, 2.5s version-based
+  live auto-sync via ui_get_battle_map, and player tactical interaction (token move, distance ruler,
+  client-side AoE template preview, buff/debuff/concentration badges & CRPG tooltips).
 -->
 <style>
   :root {
@@ -22,12 +22,22 @@
     --border: var(--color-border-primary, #C9C7B8);
     --accent: #A15A2A;
     --accent-soft: #EADFCF;
-    --good: #4B7A5E;
+    --good: #3F7A56;
     --warn: #A9791F;
-    --danger: #8C2F2F;
-    --danger-soft: #F0DAD5;
-    --arcane: #6B4E71;
-    --arcane-soft: #E7DCE8;
+    --danger: #9B2C2C;
+    --danger-soft: #F3D9D6;
+    --buff-bg: #DCEFE3;
+    --buff-fg: #1F5B38;
+    --buff-bd: #8FC4A3;
+    --debuff-bg: #F4DCE0;
+    --debuff-fg: #872333;
+    --debuff-bd: #D99BA5;
+    --conc-bg: #DCEAF6;
+    --conc-fg: #1E4F7A;
+    --conc-bd: #8EBCE0;
+    --temp-bg: #F5E8C8;
+    --temp-fg: #7A5410;
+    --temp-bd: #D4B06A;
     --map-stage: #1A1D24;
     --font-display: Georgia, "Times New Roman", serif;
     --font-body: var(--font-sans, -apple-system, "Segoe UI", system-ui, sans-serif);
@@ -44,65 +54,88 @@
     --accent-soft: #3A2C1C;
     --good: #7BAE8C;
     --warn: #D6B04C;
-    --danger: #D97E7E;
+    --danger: #E28080;
     --danger-soft: #3A2222;
-    --arcane: #B090B8;
-    --arcane-soft: #302638;
+    --buff-bg: rgba(45, 110, 74, 0.28);
+    --buff-fg: #8CE0AE;
+    --buff-bd: rgba(114, 206, 152, 0.45);
+    --debuff-bg: rgba(145, 42, 56, 0.30);
+    --debuff-fg: #F59BA8;
+    --debuff-bd: rgba(230, 120, 136, 0.48);
+    --conc-bg: rgba(40, 96, 150, 0.30);
+    --conc-fg: #90CBF7;
+    --conc-bd: rgba(122, 192, 245, 0.48);
+    --temp-bg: rgba(168, 124, 40, 0.28);
+    --temp-fg: #F0CA78;
+    --temp-bd: rgba(226, 184, 96, 0.45);
     --map-stage: #101319;
   }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 10px; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-body); }
   header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
   .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .head-controls { display: flex; align-items: center; gap: 6px; }
   h1 { font: 600 17px var(--font-display); margin: 0; }
   .round { font-family: var(--font-mono); color: var(--ink-soft); font-size: 12px; }
   .turn-pill { font-size: 12px; background: var(--accent-soft); border: 1px solid var(--accent); color: var(--ink); padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+  .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); display: inline-block; margin-right: 4px; }
+  .sync-dot.paused { background: var(--ink-soft); opacity: 0.6; }
+  .sync-dot.pulse { box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent); }
   .banner { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; font-size: 12px; }
   .error-banner { border-color: var(--danger); background: var(--danger-soft); }
 
-  .board { display: grid; grid-template-columns: minmax(250px, 310px) minmax(0, 1fr); gap: 10px; align-items: start; }
+  .board { display: grid; grid-template-columns: minmax(260px, 325px) minmax(0, 1fr); gap: 10px; align-items: start; }
   @media (max-width: 720px) { .board { grid-template-columns: 1fr; } }
 
   section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
   h2 { font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 
   ol { list-style: none; margin: 0; padding: 0; }
-  li.row { display: grid; grid-template-columns: 24px 1fr auto; gap: 6px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+  li.row { display: grid; grid-template-columns: 24px 1fr auto; gap: 6px; align-items: start; padding: 6px; border-radius: 6px; cursor: pointer; }
   li.row + li.row { border-top: 1px solid var(--surface-2); }
   li.row:hover { background: var(--surface-2); }
   li.current { background: var(--accent-soft); outline: 1px solid var(--accent); }
   li.selected { outline: 2px solid var(--good); }
   li.out { opacity: .52; }
-  .init { font-family: var(--font-mono); color: var(--ink-soft); text-align: right; font-size: 12px; }
+  .init { font-family: var(--font-mono); color: var(--ink-soft); text-align: right; font-size: 12px; padding-top: 1px; }
   .name { font-weight: 600; }
   .tag { font-size: 11px; color: var(--ink-soft); margin-left: 5px; }
-  .bar { height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 3px; }
-  .bar > span { display: block; height: 100%; background: var(--good); }
-  .bar.bloodied > span { background: var(--warn); }
-  .bar.down > span { background: var(--danger); }
+  .bar { height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 4px; display: flex; }
+  .bar > span.hp-fill { display: block; height: 100%; background: var(--good); }
+  .bar.bloodied > span.hp-fill { background: var(--warn); }
+  .bar.down > span.hp-fill { background: var(--danger); }
   .hp { font-family: var(--font-mono); white-space: nowrap; text-align: right; font-size: 12px; }
   .hp button { font: inherit; width: 20px; height: 20px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 4px; cursor: pointer; padding: 0; }
   .hp button:hover { border-color: var(--accent); }
-  .chips { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 3px; }
-  .chip { font-size: 11px; background: var(--arcane-soft); color: var(--arcane); border-radius: 10px; padding: 1px 6px; border: 0; cursor: pointer; }
-  .chip.add { background: transparent; border: 1px dashed var(--border); color: var(--ink-soft); }
-  .chip input { font: inherit; width: 78px; border: 0; background: transparent; color: var(--ink); outline: none; }
-  .next { margin-top: 7px; color: var(--ink-soft); font-size: 12px; }
-  .temp { color: var(--accent); }
 
-  /* Toolbar & controls */
-  .toolbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 8px; }
+  /* Color-coded Buff / Debuff / Concentration / Temp HP chips */
+  .chips { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .chip {
+    font-size: 11px; line-height: 1.25; border-radius: 999px; padding: 1.5px 7px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-weight: 500;
+  }
+  .chip.buff { background: var(--buff-bg); color: var(--buff-fg); border-color: var(--buff-bd); }
+  .chip.debuff { background: var(--debuff-bg); color: var(--debuff-fg); border-color: var(--debuff-bd); }
+  .chip.conc { background: var(--conc-bg); color: var(--conc-fg); border-color: var(--conc-bd); cursor: default; }
+  .chip.temp { background: var(--temp-bg); color: var(--temp-fg); border-color: var(--temp-bd); cursor: default; }
+  .chip.add { background: transparent; border: 1px dashed var(--border); color: var(--ink-soft); padding: 1px 6px; }
+  .chip input { font: inherit; width: 72px; border: 0; background: transparent; color: var(--ink); outline: none; }
+  .chip .x { opacity: 0.7; margin-left: 1px; font-weight: 700; }
+  .chip:hover .x { opacity: 1; }
+  .next { margin-top: 7px; color: var(--ink-soft); font-size: 12px; }
+
+  /* Toolbar & pill controls (zero native <select> elements) */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-  .btn { font: 12px var(--font-body); padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .btn { font: 12px var(--font-body); padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 6px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
   .btn:hover { border-color: var(--accent); }
   .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
   .btn.danger { color: var(--danger); }
-  .seg .btn { border: 0; border-right: 1px solid var(--border); border-radius: 0; }
+  .seg .btn { border: 0; border-right: 1px solid var(--border); border-radius: 0; padding: 3px 8px; }
   .seg .btn:last-child { border-right: 0; }
-  select, input.ctrl { font: 12px var(--font-body); padding: 3px 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 5px; }
-  .subbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; }
-  .subbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
+  .subbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; }
+  .subbar .lbl { color: var(--ink-soft); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
 
   /* Battle map stage */
   .map-viewport {
@@ -118,19 +151,22 @@
   }
   .map-viewport.mode-move { cursor: grab; }
   .map-viewport.mode-move.panning { cursor: grabbing; }
-  .map-viewport.mode-ruler, .map-viewport.mode-aoe, .map-viewport.mode-fog { cursor: crosshair; }
+  .map-viewport.mode-ruler, .map-viewport.mode-aoe { cursor: crosshair; }
   .map-svg { width: 100%; height: 100%; display: block; }
   .token-g { cursor: grab; }
   .token-g.dragging { cursor: grabbing; }
   .map-hud { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; background: rgba(20, 24, 32, 0.82); padding: 4px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); }
   .map-hud button { font: 12px var(--font-mono); min-width: 26px; height: 24px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.08); color: #F2F0E8; border-radius: 4px; cursor: pointer; padding: 0 6px; }
   .map-hud button:hover { background: rgba(255,255,255,0.2); }
-  .map-badge { position: absolute; left: 8px; top: 8px; background: rgba(20, 24, 32, 0.82); color: #F2F0E8; font: 11px var(--font-mono); padding: 3px 7px; border-radius: 4px; pointer-events: none; border: 1px solid rgba(255,255,255,0.12); }
+  .map-badge { position: absolute; left: 8px; top: 8px; background: rgba(20, 24, 32, 0.84); color: #F2F0E8; font: 11px var(--font-mono); padding: 3px 7px; border-radius: 4px; pointer-events: none; border: 1px solid rgba(255,255,255,0.12); max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .meta-strip { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; font-size: 11px; color: var(--ink-soft); }
+  .legend-strip { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11px; color: var(--ink-soft); }
+  .leg { display: inline-flex; align-items: center; gap: 4px; }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
   .aoe-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .aoe-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
-  .aoe-chip button { border: 0; background: transparent; color: var(--danger); cursor: pointer; font-weight: 700; padding: 0 2px; }
   .swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 
   /* Zones fallback & compact drawer */
@@ -139,51 +175,216 @@
   .zone b { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin-right: 6px; }
   .ztoken { display: inline-block; font-size: 12px; background: var(--surface-2); border-radius: 10px; padding: 1px 8px; margin: 2px 3px 0 0; }
   .ztoken.party { background: var(--accent-soft); }
-  .gen-card { background: var(--surface-2); border: 1px dashed var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
-  .gen-card p { margin: 0 0 8px; color: var(--ink-soft); font-size: 12px; }
+  .wait-card { background: var(--surface-2); border: 1px dashed var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; color: var(--ink-soft); font-size: 12px; }
   .empty, .error { color: var(--ink-soft); padding: 24px 12px; text-align: center; }
   .error { color: var(--danger); }
+
+  /* CRPG Hover Tooltip */
+  .crpg-tooltip {
+    position: fixed; z-index: 9999; pointer-events: none; opacity: 0;
+    transition: opacity 90ms ease; max-width: 300px;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38); font-size: 12px; line-height: 1.4;
+  }
+  .crpg-tooltip.visible { opacity: 1; }
+  .tip-title { font-family: var(--font-display); font-weight: 700; font-size: 13.5px; color: var(--ink); }
+  .tip-sub { font-size: 11px; color: var(--accent); font-weight: 600; margin-top: 1px; }
+  .tip-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .tip-pill { font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-soft); }
+  .tip-pill.buff { background: var(--buff-bg); color: var(--buff-fg); border-color: var(--buff-bd); }
+  .tip-pill.debuff { background: var(--debuff-bg); color: var(--debuff-fg); border-color: var(--debuff-bd); }
+  .tip-pill.conc { background: var(--conc-bg); color: var(--conc-fg); border-color: var(--conc-bd); }
+  .tip-body { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 11.5px; white-space: pre-line; }
 </style>
 </head>
 <body>
 <div id="root"><div class="empty">Waiting for the encounter…</div></div>
+<div id="crpg-tooltip" class="crpg-tooltip" role="tooltip" aria-hidden="true"></div>
 <script>
   "use strict"
   const PROTOCOL_VERSION = "2026-01-26"
   const CELL_PX = 40
   const AXIS_PAD = 22
+  const POLL_MS = 2500
   const SVG_NS = "http://www.w3.org/2000/svg"
+
+  const EFFECT_CATALOG = {
+    // 15 SRD conditions
+    blinded: { kind: "debuff", desc: "Can't see; auto-fails sight checks. Attacks against you have Advantage; your attacks have Disadvantage." },
+    charmed: { kind: "debuff", desc: "Can't attack or target the charmer with harmful effects. Charmer has Advantage on social checks against you." },
+    deafened: { kind: "debuff", desc: "Can't hear; auto-fails hearing checks." },
+    exhaustion: { kind: "debuff", desc: "2024 rules: -2 to all d20 Tests and -5 ft speed per level; death at level 6." },
+    frightened: { kind: "debuff", desc: "Disadvantage on ability checks and attack rolls while source of fear is in line of sight; can't willingly move closer." },
+    grappled: { kind: "debuff", desc: "Speed becomes 0; Disadvantage on attacks against targets other than the grappler." },
+    incapacitated: { kind: "debuff", desc: "Can't take Actions, Bonus Actions, or Reactions; Concentration ends." },
+    invisible: { kind: "buff", desc: "Unseen; attacks against you have Disadvantage and your attack rolls have Advantage." },
+    paralyzed: { kind: "debuff", desc: "Incapacitated, can't move/speak, auto-fails STR/DEX saves. Attacks have Advantage and melee hits within 5 ft auto-crit." },
+    petrified: { kind: "debuff", desc: "Turned to stone: Incapacitated, auto-fails STR/DEX saves, attacks have Advantage, resistant to all damage." },
+    poisoned: { kind: "debuff", desc: "Disadvantage on attack rolls and ability checks." },
+    prone: { kind: "debuff", desc: "Disadvantage on your attacks. Attacks within 5 ft against you have Advantage; ranged attacks beyond 5 ft have Disadvantage." },
+    restrained: { kind: "debuff", desc: "Speed 0, attacks against you have Advantage, your attacks and DEX saves have Disadvantage." },
+    stunned: { kind: "debuff", desc: "Incapacitated, auto-fails STR/DEX saves, attacks against you have Advantage." },
+    unconscious: { kind: "debuff", desc: "Incapacitated & Prone, drops held items, auto-fails STR/DEX saves, melee hits within 5 ft auto-crit." },
+    // Common 5e buffs & debuffs
+    bless: { kind: "buff", desc: "+1d4 to attack rolls and saving throws." },
+    "shield of faith": { kind: "buff", desc: "+2 bonus to Armor Class." },
+    "mage armor": { kind: "buff", desc: "Base AC becomes 13 + DEX modifier while unarmored." },
+    haste: { kind: "buff", desc: "+2 AC, doubled speed, Advantage on DEX saves, extra limited Action each turn." },
+    guidance: { kind: "buff", desc: "+1d4 to one ability check." },
+    dodging: { kind: "buff", desc: "Attacks against you have Disadvantage; Advantage on DEX saving throws." },
+    rage: { kind: "buff", desc: "Resistance to bludgeoning/piercing/slashing damage, bonus melee damage, Advantage on STR checks & saves." },
+    heroism: { kind: "buff", desc: "Immune to Frightened; gain temporary HP at the start of each turn." },
+    sanctuary: { kind: "buff", desc: "Attackers must succeed on a WIS saving throw to target you." },
+    barkskin: { kind: "buff", desc: "Armor Class cannot be less than 17." },
+    aid: { kind: "buff", desc: "Hit point maximum and current HP increased." },
+    "bardic inspiration": { kind: "buff", desc: "Expend to add inspiration die to one d20 Test." },
+    blur: { kind: "buff", desc: "Attacks against you have Disadvantage (unless attacker doesn't rely on sight)." },
+    "mirror image": { kind: "buff", desc: "Illusory duplicates may intercept incoming attacks." },
+    "protection from evil and good": { kind: "buff", desc: "Hostile extraplanar/undead foes have Disadvantage on attacks; immune to charm/fear/possession from them." },
+    "warding bond": { kind: "buff", desc: "+1 AC & saving throws, resistance to all damage (bonded caster shares damage)." },
+    "spirit guardians": { kind: "buff", desc: "Hostile creatures nearby have halved speed and take radiant/necrotic damage." },
+    shield: { kind: "buff", desc: "+5 AC until the start of your next turn." },
+    bane: { kind: "debuff", desc: "-1d4 to attack rolls and saving throws." },
+    hex: { kind: "debuff", desc: "+1d6 necrotic damage on caster's hits; Disadvantage on chosen ability checks." },
+    "hunter's mark": { kind: "debuff", desc: "+1d6 weapon damage on caster's hits." },
+    "faerie fire": { kind: "debuff", desc: "Attacks against target have Advantage; cannot benefit from Invisible." },
+    slowed: { kind: "debuff", desc: "Halved speed, -2 AC and DEX saves, no Reactions, Action or Bonus Action only." },
+    vexed: { kind: "debuff", desc: "Next attack against target by the attacker has Advantage (2024 Weapon Mastery)." },
+    sapped: { kind: "debuff", desc: "Disadvantage on next attack roll before attacker's next turn (2024 Weapon Mastery)." },
+    cursed: { kind: "debuff", desc: "Afflicted by an ongoing curse." },
+    marked: { kind: "debuff", desc: "Marked by an enemy ability or spell." },
+    silenced: { kind: "debuff", desc: "Cannot cast Verbal spells or speak audibly." },
+    burning: { kind: "debuff", desc: "Takes ongoing fire damage at the start of turn until extinguished." },
+  }
+
+  function classifyCondition(cond) {
+    if (cond && (cond.kind === "buff" || cond.kind === "debuff")) return cond.kind
+    const entry = EFFECT_CATALOG[String((cond && cond.name) || "").trim().toLowerCase()]
+    return entry ? entry.kind : "debuff"
+  }
+
+  function describeCondition(cond) {
+    if (cond && cond.note) return cond.note
+    const entry = EFFECT_CATALOG[String((cond && cond.name) || "").trim().toLowerCase()]
+    return entry ? entry.desc : "Active combat effect."
+  }
 
   let nextId = 1
   const pending = new Map()
   let state = null
   let mapSvg = null
   let aoeHits = {}
+  let lastVersion = null
   let lastError = null
+  let inFlight = false
+  let autoSync = true
+  let justSynced = false
+  let pollTimer = null
   let isDragging = false
   let pendingRefresh = false
   let activeCancelDrag = null
 
+  // Tooltip state
+  let tipSeq = 0
+  let activeTipId = null
+  const tipRegistry = new Map()
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]))
+
+  function regTip(data) {
+    if (!data || (!data.title && !data.body)) return null
+    const id = `bt${++tipSeq}`
+    tipRegistry.set(id, data)
+    return id
+  }
+
+  function hideTooltip() {
+    activeTipId = null
+    const elTip = document.getElementById("crpg-tooltip")
+    if (elTip) {
+      elTip.classList.remove("visible")
+      elTip.setAttribute("aria-hidden", "true")
+    }
+  }
+
+  function positionTooltip(x, y) {
+    const elTip = document.getElementById("crpg-tooltip")
+    if (!elTip) return
+    const pad = 10, off = 14
+    const r = elTip.getBoundingClientRect()
+    let left = x + off
+    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, x - r.width - off)
+    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - r.width - pad)
+    let top = y + off
+    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, y - r.height - off)
+    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - r.height - pad)
+    elTip.style.left = `${Math.round(left)}px`
+    elTip.style.top = `${Math.round(top)}px`
+  }
+
+  function showTooltip(id, x, y) {
+    if (isDragging) return hideTooltip()
+    const data = tipRegistry.get(id)
+    const elTip = document.getElementById("crpg-tooltip")
+    if (!data || !elTip) return hideTooltip()
+    if (activeTipId !== id) {
+      activeTipId = id
+      const metaHtml = data.meta && data.meta.length
+        ? `<div class="tip-meta">${data.meta.map(m => {
+            const cls = typeof m === "object" && m.cls ? ` ${m.cls}` : ""
+            const txt = typeof m === "object" ? m.text : m
+            return `<span class="tip-pill${cls}">${esc(txt)}</span>`
+          }).join("")}</div>`
+        : ""
+      elTip.innerHTML = `
+        <div class="tip-title">${esc(data.title)}</div>
+        ${data.subtitle ? `<div class="tip-sub">${esc(data.subtitle)}</div>` : ""}
+        ${metaHtml}
+        ${data.body ? `<div class="tip-body">${esc(data.body)}</div>` : ""}
+      `
+    }
+    elTip.setAttribute("aria-hidden", "false")
+    positionTooltip(x, y)
+    elTip.classList.add("visible")
+  }
+
+  window.addEventListener("scroll", hideTooltip, true)
+  window.addEventListener("blur", hideTooltip)
   window.addEventListener("keydown", e => {
-    if (e.key === "Escape" && activeCancelDrag) activeCancelDrag()
+    if (e.key === "Escape") {
+      hideTooltip()
+      if (activeCancelDrag) activeCancelDrag()
+      else if (ui.previewAoe) { ui.previewAoe = null; render(null) }
+    }
   })
 
-  // Interactive UI state (ephemeral; persisted edits go eagerly through ui_* tools)
+  document.addEventListener("pointerover", e => {
+    const t = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (t) showTooltip(t.getAttribute("data-tip-id"), e.clientX, e.clientY)
+  })
+  document.addEventListener("pointermove", e => {
+    if (!activeTipId) return
+    const t = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (!t) return hideTooltip()
+    const id = t.getAttribute("data-tip-id")
+    if (id !== activeTipId) showTooltip(id, e.clientX, e.clientY)
+    else positionTooltip(e.clientX, e.clientY)
+  })
+  document.addEventListener("pointerout", e => {
+    if (!activeTipId) return
+    const rel = e.relatedTarget instanceof Element ? e.relatedTarget.closest("[data-tip-id]") : null
+    if (!rel) hideTooltip()
+  })
+
+  // Player-facing tactical UI state
   const ui = {
-    mode: "move", // move | ruler | aoe | fog
+    mode: "move", // move | ruler | aoe (client-side preview)
     selectedName: null,
-    showGenPanel: false,
     showZones: false,
-    showHiddenInFog: false,
-    genKind: "dungeon",
-    genSize: "small",
-    genTheme: "",
-    genFog: false,
     aoeShape: "circle",
     aoeSizeFt: 20,
-    aoeLabel: "",
-    aoeColor: "#e05a2b",
-    // Viewport camera in map SVG coordinates
+    previewAoe: null, // client-side AoE template measurement
     zoom: 1,
     panX: 0,
     panY: 0,
@@ -208,9 +409,13 @@
       message.error ? reject(new Error(message.error.message)) : resolve(message.result)
       return
     }
-    if (message.method === "ui/notifications/tool-result") refresh()
+    if (message.method === "ui/notifications/tool-result") refresh(true)
     else if (message.method === "ui/notifications/host-context-changed") applyHostContext(message.params)
     else if (message.id !== undefined) send({ id: message.id, result: {} })
+  })
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && autoSync) refresh(false)
   })
 
   function applyHostContext(context) {
@@ -231,34 +436,54 @@
     })
   }
 
-  async function refresh() {
+  async function refresh(force = false) {
     if (isDragging) {
       pendingRefresh = true
       return
     }
+    if (inFlight) return
+    inFlight = true
     pendingRefresh = false
     try {
-      const result = await callTool("ui_get_battle_map")
+      const args = !force && lastVersion !== null ? { sinceVersion: lastVersion } : {}
+      const result = await callTool("ui_get_battle_map", args)
       const text = result.content && result.content[result.content.length - 1] && result.content[result.content.length - 1].text
       if (result.isError) throw new Error(text || "Failed to load encounter")
       const payload = JSON.parse(text)
+      if (payload.unchanged) return
+      lastVersion = typeof payload.version === "number" ? payload.version : (payload.encounter ? payload.encounter.version : -1)
       state = payload.encounter || null
       mapSvg = payload.mapSvg || null
       aoeHits = payload.aoeHits || {}
+      justSynced = true
       render(null)
+      setTimeout(() => {
+        justSynced = false
+        const dot = document.querySelector(".sync-dot")
+        if (dot) dot.classList.remove("pulse")
+      }, 550)
     } catch (error) {
-      // Fallback to get_encounter if ui_get_battle_map isn't available
       try {
         const res = await callTool("get_encounter")
         const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
         state = res.isError ? null : JSON.parse(text)
         mapSvg = null
         aoeHits = {}
+        lastVersion = state ? state.version : -1
         render(res.isError ? text : null)
       } catch (e2) {
         render(e2.message || error.message)
       }
+    } finally {
+      inFlight = false
     }
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = setInterval(() => {
+      if (autoSync && document.visibilityState === "visible" && !isDragging) refresh(false)
+    }, POLL_MS)
   }
 
   async function act(name, args) {
@@ -269,10 +494,10 @@
     } catch (error) {
       lastError = error.message
     }
-    await refresh()
+    await refresh(true)
   }
 
-  // ---------- Geometry helpers (mirrors src/map/geometry.ts) ----------
+  // ---------- Geometry helpers ----------
 
   function tokenSpan(sizeCategory) {
     const s = (sizeCategory || "").trim().toLowerCase()
@@ -311,13 +536,13 @@
   function isCombatantVisible(c, bm) {
     if (!c) return false
     if (!bm || !bm.fog || !bm.fog.enabled) return true
-    if (ui.showHiddenInFog || isPartyCombatant(c)) return true
+    if (isPartyCombatant(c)) return true
     return isTokenRevealed(c, bm.fog)
   }
 
   function visibleAoeHits(aoeId, bm) {
     const raw = aoeHits[aoeId] || []
-    if (!bm || !bm.fog || !bm.fog.enabled || ui.showHiddenInFog) return raw
+    if (!bm || !bm.fog || !bm.fog.enabled) return raw
     return raw.filter(name => {
       const c = state && state.combatants.find(x => x.name === name)
       return isCombatantVisible(c, bm)
@@ -370,6 +595,40 @@
     return `${ox + px * half},${oy + py * half} ${fx + px * half},${fy + py * half} ${fx - px * half},${fy - py * half} ${ox - px * half},${oy - py * half}`
   }
 
+  // Client-side AoE hit estimation for player AoE measurement tool
+  function previewAoeVisibleHits(aoe, gridScale, bm) {
+    if (!state) return []
+    const hits = []
+    const lenCells = aoe.sizeFt / gridScale
+    const rad = ((aoe.angleDeg || 0) * Math.PI) / 180
+    const dirX = Math.cos(rad), dirY = Math.sin(rad)
+    const perpX = -dirY, perpY = dirX
+    for (const c of state.combatants) {
+      if (!c.position || !isCombatantVisible(c, bm)) continue
+      const span = tokenSpan(c.sizeCategory)
+      let hit = false
+      for (let dy = 0; dy < span && !hit; dy++) {
+        for (let dx = 0; dx < span && !hit; dx++) {
+          const cx = c.position.x + dx + 0.5
+          const cy = c.position.y + dy + 0.5
+          const rx = cx - aoe.x, ry = cy - aoe.y
+          if (aoe.shape === "circle") {
+            if (Math.hypot(rx, ry) <= lenCells + 0.01) hit = true
+          } else {
+            const along = rx * dirX + ry * dirY
+            const across = Math.abs(rx * perpX + ry * perpY)
+            if (along >= 0 && along <= lenCells + 0.01) {
+              const halfW = aoe.shape === "cone" ? along / 2 : aoe.shape === "cube" ? lenCells / 2 : 0.5
+              if (across <= halfW + 0.01) hit = true
+            }
+          }
+        }
+      }
+      if (hit) hits.push(c.name)
+    }
+    return hits
+  }
+
   const OBJ_STYLE = {
     wall: { fill: "#3b3f4a", stroke: "#181b22", glyph: "■" },
     door: { fill: "#8c5a2b", stroke: "#f3d5a5", glyph: "▯" },
@@ -395,45 +654,42 @@
     return node
   }
 
-  // ---------- Generator panel builder ----------
+  function combatantEffects(c) {
+    const buffs = []
+    const debuffs = []
+    for (const cond of c.conditions || []) {
+      if (classifyCondition(cond) === "buff") buffs.push(cond)
+      else debuffs.push(cond)
+    }
+    return { buffs, debuffs }
+  }
 
-  function buildGeneratorControls(compact) {
-    const kindSel = el("select", { onchange: e => { ui.genKind = e.target.value } },
-      el("option", { value: "dungeon", selected: ui.genKind === "dungeon", textContent: "Dungeon" }),
-      el("option", { value: "cave", selected: ui.genKind === "cave", textContent: "Cave" }),
-      el("option", { value: "wilderness", selected: ui.genKind === "wilderness", textContent: "Wilderness" }),
-    )
-    const sizeSel = el("select", { onchange: e => { ui.genSize = e.target.value } },
-      el("option", { value: "small", selected: ui.genSize === "small", textContent: "Small (20×15)" }),
-      el("option", { value: "medium", selected: ui.genSize === "medium", textContent: "Medium (30×22)" }),
-      el("option", { value: "large", selected: ui.genSize === "large", textContent: "Large (40×30)" }),
-    )
-    const themeSel = el("select", { onchange: e => { ui.genTheme = e.target.value } },
-      el("option", { value: "", selected: ui.genTheme === "", textContent: "Theme: Auto" }),
-      el("option", { value: "stone", selected: ui.genTheme === "stone", textContent: "Stone" }),
-      el("option", { value: "cavern", selected: ui.genTheme === "cavern", textContent: "Cavern" }),
-      el("option", { value: "forest", selected: ui.genTheme === "forest", textContent: "Forest" }),
-      el("option", { value: "crypt", selected: ui.genTheme === "crypt", textContent: "Crypt" }),
-    )
-    const fogChk = el("input", { type: "checkbox", checked: ui.genFog, onchange: e => { ui.genFog = e.target.checked } })
-    const goBtn = el("button", {
-      className: "btn primary",
-      textContent: compact ? "Generate" : "Generate Battle Map",
-      onclick: async () => {
-        ui.showGenPanel = false
-        ui.cameraKey = null
-        const args = { kind: ui.genKind, size: ui.genSize, fogEnabled: ui.genFog }
-        if (ui.genTheme) args.theme = ui.genTheme
-        await act("ui_generate_map", args)
-      },
-    })
-    return el("div", { className: "subbar" },
-      el("label", {}, "Layout", kindSel),
-      el("label", {}, "Size", sizeSel),
-      themeSel,
-      el("label", {}, fogChk, "Fog"),
-      goBtn,
-    )
+  function formatCondShort(cond) {
+    return `${cond.name}${cond.level ? " " + cond.level : ""}${cond.roundsRemaining !== undefined ? ` (${cond.roundsRemaining}r)` : ""}`
+  }
+
+  function buildTokenTooltip(c, bm) {
+    const { buffs, debuffs } = combatantEffects(c)
+    const meta = [
+      { text: `HP ${c.hp}/${c.maxHp}` },
+      { text: `AC ${c.ac}` },
+      ...(c.tempHp ? [{ text: `🛡 +${c.tempHp} Temp` }] : []),
+      ...(c.position ? [{ text: `(${c.position.x}, ${c.position.y})` }] : []),
+      ...(c.concentratingOn ? [{ text: `◎ ${c.concentratingOn}`, cls: "conc" }] : []),
+      ...buffs.map(b => ({ text: `▲ ${formatCondShort(b)}`, cls: "buff" })),
+      ...debuffs.map(d => ({ text: `▼ ${formatCondShort(d)}`, cls: "debuff" })),
+    ]
+    const bodyLines = []
+    if (c.concentratingOn) bodyLines.push(`Concentration: ${c.concentratingOn}`)
+    if (c.tempHp && c.tempHpSource) bodyLines.push(`Temp HP: +${c.tempHp} (${c.tempHpSource})`)
+    for (const b of buffs) bodyLines.push(`▲ ${formatCondShort(b)}: ${describeCondition(b)}`)
+    for (const d of debuffs) bodyLines.push(`▼ ${formatCondShort(d)}: ${describeCondition(d)}`)
+    return {
+      title: c.name,
+      subtitle: `${isPartyCombatant(c) ? "Party" : "Combatant"}${c.sizeCategory ? ` · ${c.sizeCategory}` : ""}${c.hp <= 0 ? (c.isDead ? " · Dead" : " · Down") : ""}`,
+      meta,
+      body: bodyLines.length ? bodyLines.join("\n") : undefined,
+    }
   }
 
   // ---------- Zones drawer ----------
@@ -442,16 +698,16 @@
     const zones = el("div", { className: "zones" })
     for (const zone of ["melee", "near", "far"]) {
       const box = el("div", { className: "zone" }, el("b", { textContent: zone }))
-      for (const c of state.combatants.filter(c => c.zone === zone)) {
+      for (const c of state.combatants.filter(c => c.zone === zone && isCombatantVisible(c, state.battleMap))) {
         box.append(el("span", { className: `ztoken${c.isPersistedCharacter ? " party" : ""}`, textContent: c.name }))
       }
       zones.append(box)
     }
-    const unplaced = state.combatants.filter(c => !c.zone).map(c => c.name)
+    const unplaced = state.combatants.filter(c => !c.zone && isCombatantVisible(c, state.battleMap)).map(c => c.name)
     return el("div", {}, zones, unplaced.length ? el("div", { className: "next", textContent: `Not placed: ${unplaced.join(", ")}` }) : null)
   }
 
-  // ---------- Interactive SVG Battle Map ----------
+  // ---------- Interactive SVG Battle Map (Player-Facing) ----------
 
   function buildBattleMapSection() {
     const bm = state.battleMap
@@ -460,10 +716,7 @@
     if (!bm) {
       section.append(
         el("h2", {}, "Battle Map & Zones"),
-        el("div", { className: "gen-card" },
-          el("p", { textContent: "No 2D battle map yet for this encounter. Generate a procedural dungeon, cave, or wilderness map (tokens auto-place onto walkable squares) or use classic zones below." }),
-          buildGeneratorControls(false),
-        ),
+        el("div", { className: "wait-card", textContent: "Waiting for the DM to chart the 2D battlefield for this encounter. Classic distance zones are shown below in the meantime." }),
         buildZonesView(),
       )
       return section
@@ -476,9 +729,9 @@
     const totalH = mapH + AXIS_PAD
     const gridScale = cfg.gridScale || 5
 
-    // Header + toolbar
+    // Player-facing tactical toolbar (no DM map generator, no DM fog peek)
     const modeSeg = el("div", { className: "seg" })
-    for (const [m, label] of [["move", "Move"], ["ruler", "Ruler"], ["aoe", "AoE"], ["fog", "Fog"]]) {
+    for (const [m, label] of [["move", "Move"], ["ruler", "Ruler"], ["aoe", "Measure AoE"]]) {
       modeSeg.append(el("button", {
         className: `btn${ui.mode === m ? " active" : ""}`,
         textContent: label,
@@ -487,16 +740,6 @@
     }
     const toolbar = el("div", { className: "toolbar" },
       modeSeg,
-      el("button", {
-        className: `btn${bm.fog.enabled ? " active" : ""}`,
-        textContent: bm.fog.enabled ? "Fog: On" : "Fog: Off",
-        onclick: () => act("ui_fog", { enabled: !bm.fog.enabled }),
-      }),
-      el("button", {
-        className: `btn${ui.showGenPanel ? " active" : ""}`,
-        textContent: "New Map",
-        onclick: () => { ui.showGenPanel = !ui.showGenPanel; render(null) },
-      }),
       el("button", {
         className: `btn${ui.showZones ? " active" : ""}`,
         textContent: "Zones",
@@ -512,96 +755,75 @@
       toolbar,
     )
 
-    if (ui.showGenPanel) section.append(buildGeneratorControls(true))
-
     if (ui.mode === "aoe") {
-      const shapeSel = el("select", { onchange: e => { ui.aoeShape = e.target.value } },
-        el("option", { value: "circle", selected: ui.aoeShape === "circle", textContent: "Circle (Radius)" }),
-        el("option", { value: "cone", selected: ui.aoeShape === "cone", textContent: "Cone (5e)" }),
-        el("option", { value: "line", selected: ui.aoeShape === "line", textContent: "Line (5 ft wide)" }),
-        el("option", { value: "cube", selected: ui.aoeShape === "cube", textContent: "Cube" }),
-      )
-      const sizeSel = el("select", { onchange: e => { ui.aoeSizeFt = Number(e.target.value) } },
-        ...[5, 10, 15, 20, 30, 40, 60].map(ft => el("option", { value: String(ft), selected: ui.aoeSizeFt === ft, textContent: `${ft} ft` })),
-      )
-      const labelInp = el("input", {
-        className: "ctrl",
-        placeholder: "Label (e.g. Fireball)",
-        value: ui.aoeLabel,
-        style: "width: 130px",
-        oninput: e => { ui.aoeLabel = e.target.value },
-      })
-      const colorInp = el("input", {
-        type: "color",
-        value: ui.aoeColor,
-        style: "width: 26px; height: 22px; padding: 0; border: 1px solid var(--border); background: none;",
-        oninput: e => { ui.aoeColor = e.target.value },
-      })
+      const shapeSeg = el("div", { className: "seg" })
+      for (const [val, lbl] of [["circle", "Circle"], ["cone", "Cone"], ["line", "Line"], ["cube", "Cube"]]) {
+        shapeSeg.append(el("button", {
+          className: `btn${ui.aoeShape === val ? " active" : ""}`,
+          textContent: lbl,
+          onclick: () => { ui.aoeShape = val; render(null) },
+        }))
+      }
+      const sizeSeg = el("div", { className: "seg" })
+      for (const ft of [10, 15, 20, 30, 60]) {
+        sizeSeg.append(el("button", {
+          className: `btn${ui.aoeSizeFt === ft ? " active" : ""}`,
+          textContent: `${ft}ft`,
+          onclick: () => { ui.aoeSizeFt = ft; render(null) },
+        }))
+      }
       section.append(el("div", { className: "subbar" },
-        el("label", {}, "Shape", shapeSel),
-        el("label", {}, "Size", sizeSel),
-        labelInp,
-        colorInp,
-        el("span", { textContent: "Click or drag on map to place" }),
-      ))
-    } else if (ui.mode === "fog") {
-      section.append(el("div", { className: "subbar" },
-        el("span", { textContent: "Drag on map to reveal area" }),
-        el("button", {
-          className: `btn${ui.showHiddenInFog ? " active" : ""}`,
-          textContent: ui.showHiddenInFog ? "DM Peek: On" : "DM Peek: Off",
-          onclick: () => { ui.showHiddenInFog = !ui.showHiddenInFog; render(null) },
-        }),
-        el("button", { className: "btn", textContent: "Reveal 30 ft around party", onclick: () => act("ui_fog", { enabled: true, revealPartyRadiusFt: 30 }) }),
-        el("button", { className: "btn danger", textContent: "Re-shroud all", onclick: () => act("ui_fog", { enabled: true, clear: true }) }),
+        el("span", { className: "lbl", textContent: "Shape" }),
+        shapeSeg,
+        el("span", { className: "lbl", textContent: "Size" }),
+        sizeSeg,
+        ui.previewAoe
+          ? el("button", { className: "btn danger", textContent: "Clear Preview", onclick: () => { ui.previewAoe = null; render(null) } })
+          : el("span", { style: "color:var(--ink-soft)", textContent: "Drag on map to preview targets" }),
       ))
     } else if (ui.mode === "ruler") {
       section.append(el("div", { className: "subbar" },
-        el("span", { textContent: "Drag anywhere on the map to measure D&D 5e grid distance." }),
+        el("span", { style: "color:var(--ink-soft)", textContent: "Drag anywhere on the map to measure D&D 5e grid distance in feet." }),
       ))
     }
 
-    // Viewport container
     const viewport = el("div", { className: `map-viewport mode-${ui.mode}` })
-    const hudBadge = el("div", { className: "map-badge", textContent: ui.mode === "move" ? "Drag tokens to move · Drag map to pan · Scroll to zoom" : `Mode: ${ui.mode}` })
+    const hudBadge = el("div", {
+      className: "map-badge",
+      textContent: ui.mode === "move"
+        ? "Drag tokens · Drag map to pan · Scroll to zoom · Hover tokens for buffs/debuffs"
+        : ui.mode === "ruler"
+          ? "Drag to measure 5e distance"
+          : "Click/drag to preview AoE template",
+    })
 
     const svg = svgEl("svg", { class: "map-svg", viewBox: `0 0 ${totalW} ${totalH}` })
     const cameraG = svgEl("g", { class: "camera" })
 
-    // Axis coordinates (0..W-1 along top, 0..H-1 along left)
+    // Axis coordinates
     const axisG = svgEl("g", { "pointer-events": "none" })
     axisG.append(svgEl("rect", { x: 0, y: 0, width: totalW, height: AXIS_PAD, fill: "#13161d" }))
     axisG.append(svgEl("rect", { x: 0, y: 0, width: AXIS_PAD, height: totalH, fill: "#13161d" }))
     for (let x = 0; x < cfg.widthCells; x++) {
       const t = svgEl("text", {
-        x: AXIS_PAD + x * CELL_PX + CELL_PX / 2,
-        y: 14,
-        "text-anchor": "middle",
-        fill: "#8f98a8",
-        "font-size": 10,
-        "font-family": "ui-monospace, Consolas, monospace",
+        x: AXIS_PAD + x * CELL_PX + CELL_PX / 2, y: 14, "text-anchor": "middle",
+        fill: "#8f98a8", "font-size": 10, "font-family": "ui-monospace, Consolas, monospace",
       })
       t.textContent = String(x)
       axisG.append(t)
     }
     for (let y = 0; y < cfg.heightCells; y++) {
       const t = svgEl("text", {
-        x: AXIS_PAD - 5,
-        y: AXIS_PAD + y * CELL_PX + CELL_PX / 2 + 3,
-        "text-anchor": "end",
-        fill: "#8f98a8",
-        "font-size": 10,
-        "font-family": "ui-monospace, Consolas, monospace",
+        x: AXIS_PAD - 5, y: AXIS_PAD + y * CELL_PX + CELL_PX / 2 + 3, "text-anchor": "end",
+        fill: "#8f98a8", "font-size": 10, "font-family": "ui-monospace, Consolas, monospace",
       })
       t.textContent = String(y)
       axisG.append(t)
     }
     cameraG.append(axisG)
 
-    // World layer translated by AXIS_PAD so (0, 0) matches cell (0, 0)
     const worldG = svgEl("g", { transform: `translate(${AXIS_PAD} ${AXIS_PAD})` })
 
-    // Procedural SVG background via CSP-safe data URI
     if (mapSvg) {
       const encoded = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(mapSvg)
       worldG.append(svgEl("image", { href: encoded, x: 0, y: 0, width: mapW, height: mapH, preserveAspectRatio: "none" }))
@@ -613,14 +835,14 @@
     const objectsG = svgEl("g", { class: "objects-layer" })
     for (const obj of bm.objects || []) {
       const st = OBJ_STYLE[obj.kind] || OBJ_STYLE.prop
-      const ox = obj.x * CELL_PX
-      const oy = obj.y * CELL_PX
-      const ow = (obj.widthCells || 1) * CELL_PX
-      const oh = (obj.heightCells || 1) * CELL_PX
-      const g = svgEl("g")
-      const title = svgEl("title")
-      title.textContent = `${obj.label || obj.kind} (${obj.kind}) @ (${obj.x}, ${obj.y})`
-      g.append(title)
+      const ox = obj.x * CELL_PX, oy = obj.y * CELL_PX
+      const ow = (obj.widthCells || 1) * CELL_PX, oh = (obj.heightCells || 1) * CELL_PX
+      const tipId = regTip({
+        title: obj.label || obj.kind.replace(/_/g, " "),
+        subtitle: `Map Feature · ${obj.kind.replace(/_/g, " ")}`,
+        meta: [`(${obj.x}, ${obj.y})`],
+      })
+      const g = svgEl("g", tipId ? { "data-tip-id": tipId } : {})
       g.append(svgEl("rect", {
         x: ox + 2, y: oy + 2, width: Math.max(4, ow - 4), height: Math.max(4, oh - 4), rx: 4,
         fill: obj.color || st.fill, "fill-opacity": 0.72, stroke: st.stroke, "stroke-width": 1.5,
@@ -635,15 +857,17 @@
     }
     worldG.append(objectsG)
 
-    // AoE Templates layer
+    // Active GM AoE Templates layer
     const aoesG = svgEl("g", { class: "aoes-layer" })
     for (const aoe of bm.aoes || []) {
       const color = aoe.color || "#e05a2b"
       const hits = visibleAoeHits(aoe.id, bm)
-      const g = svgEl("g")
-      const title = svgEl("title")
-      title.textContent = `${aoe.label || aoe.shape} (${aoe.sizeFt} ft) — ${hits.length ? "Hits: " + hits.join(", ") : "No hits"}`
-      g.append(title)
+      const tipId = regTip({
+        title: aoe.label || `${aoe.shape} AoE`,
+        subtitle: `${aoe.shape} · ${aoe.sizeFt} ft`,
+        body: hits.length ? `Visible targets inside: ${hits.join(", ")}` : "No visible targets inside.",
+      })
+      const g = svgEl("g", tipId ? { "data-tip-id": tipId } : {})
       if (aoe.shape === "circle") {
         g.append(svgEl("circle", {
           cx: aoe.x * CELL_PX, cy: aoe.y * CELL_PX, r: (aoe.sizeFt / gridScale) * CELL_PX,
@@ -667,7 +891,7 @@
     }
     worldG.append(aoesG)
 
-    // Fog of War mask layer (above terrain/objects, below active tokens so DM/player can always see & move tokens)
+    // Fog of War mask layer (strictly GM-controlled)
     if (bm.fog && bm.fog.enabled) {
       const maskId = `fog-mask-${state.version || 0}`
       const defs = svgEl("defs")
@@ -680,24 +904,19 @@
       worldG.append(defs)
       worldG.append(svgEl("rect", {
         x: 0, y: 0, width: mapW, height: mapH,
-        fill: "#0b0e14", "fill-opacity": 0.86, mask: `url(#${maskId})`, "pointer-events": "none",
+        fill: "#0b0e14", "fill-opacity": 0.88, mask: `url(#${maskId})`, "pointer-events": "none",
       }))
     }
 
-    // Tokens layer
+    // Tokens layer with on-token Buff, Debuff, Concentration & Temp HP badges
     const currentName = state.currentTurn && state.currentTurn.name
     const tokensG = svgEl("g", { class: "tokens-layer" })
-    const tokenEls = new Map()
-    let hiddenInFogCount = 0
 
     for (const c of state.combatants) {
       if (!c.position) continue
       const isParty = isPartyCombatant(c)
-      const revealed = isParty || isTokenRevealed(c, bm.fog)
-      if (!revealed) {
-        hiddenInFogCount++
-        if (!ui.showHiddenInFog) continue
-      }
+      if (!isCombatantVisible(c, bm)) continue
+
       const span = tokenSpan(c.sizeCategory)
       const scale = tokenScale(c.sizeCategory)
       const box = span * CELL_PX
@@ -710,19 +929,17 @@
       const ratio = c.maxHp > 0 ? Math.max(0, Math.min(1, c.hp / c.maxHp)) : 0
       const fill = isParty ? "#2d4a3e" : "#5a262a"
       const stroke = isCurrent ? "#f5c451" : isParty ? "#d49b54" : "#d96b6b"
+      const { buffs, debuffs } = combatantEffects(c)
 
+      const tipId = regTip(buildTokenTooltip(c, bm))
       const g = svgEl("g", {
         class: "token-g",
         "data-name": c.name,
+        ...(tipId ? { "data-tip-id": tipId } : {}),
         transform: `translate(${cx} ${cy})`,
-        opacity: !revealed ? 0.45 : down ? 0.55 : 1,
+        opacity: down ? 0.58 : 1,
       })
-      const tip = svgEl("title")
-      const condStr = (c.conditions || []).map(x => x.name).join(", ")
-      tip.textContent = `${c.name} · HP ${c.hp}/${c.maxHp} · AC ${c.ac} · (${c.position.x}, ${c.position.y})${c.sizeCategory ? " · " + c.sizeCategory : ""}${condStr ? " · " + condStr : ""}`
-      g.append(tip)
 
-      // Footprint square guide for Large+ creatures
       if (span > 1) {
         g.append(svgEl("rect", {
           x: -box / 2 + 1, y: -box / 2 + 1, width: box - 2, height: box - 2, rx: 6,
@@ -744,14 +961,42 @@
       txt.textContent = initials(c.name)
       g.append(txt)
 
-      // Downed/dead marker
       if (down) {
         const d = r * 0.55
         g.append(svgEl("path", { d: `M ${-d} ${-d} L ${d} ${d} M ${d} ${-d} L ${-d} ${d}`, stroke: "#f28b82", "stroke-width": 2.4, "pointer-events": "none" }))
       }
 
-      // Compact HP bar beneath token
-      const bw = Math.max(24, Math.min(box - 4, r * 1.8))
+      // Concentration gem (top-left)
+      if (c.concentratingOn) {
+        const bx = -r * 0.78, by = -r * 0.78
+        g.append(svgEl("circle", { cx: bx, cy: by, r: 6.5, fill: "#1e5c94", stroke: "#c4e4ff", "stroke-width": 1.3, "pointer-events": "none" }))
+        const bt = svgEl("text", { x: bx, y: by + 3.2, "text-anchor": "middle", fill: "#fff", "font-size": 8.5, "font-weight": 800, "pointer-events": "none" })
+        bt.textContent = "◎"
+        g.append(bt)
+      }
+
+      // Buff badge (top-right)
+      if (buffs.length > 0) {
+        const bx = r * 0.78, by = -r * 0.78
+        const w = buffs.length > 1 ? 16 : 13
+        g.append(svgEl("rect", { x: bx - w / 2, y: by - 6.5, width: w, height: 13, rx: 6.5, fill: "#237a4b", stroke: "#c4f5d9", "stroke-width": 1.2, "pointer-events": "none" }))
+        const bt = svgEl("text", { x: bx, y: by + 3, "text-anchor": "middle", fill: "#fff", "font-size": 8, "font-weight": 800, "pointer-events": "none" })
+        bt.textContent = buffs.length > 1 ? `▲${buffs.length}` : "▲"
+        g.append(bt)
+      }
+
+      // Debuff badge (bottom-right, above HP bar)
+      if (debuffs.length > 0) {
+        const bx = r * 0.78, by = r * 0.62
+        const w = debuffs.length > 1 ? 16 : 13
+        g.append(svgEl("rect", { x: bx - w / 2, y: by - 6.5, width: w, height: 13, rx: 6.5, fill: "#9e2638", stroke: "#ffd0d8", "stroke-width": 1.2, "pointer-events": "none" }))
+        const bt = svgEl("text", { x: bx, y: by + 3, "text-anchor": "middle", fill: "#fff", "font-size": 8, "font-weight": 800, "pointer-events": "none" })
+        bt.textContent = debuffs.length > 1 ? `▼${debuffs.length}` : "▼"
+        g.append(bt)
+      }
+
+      // Compact HP + Temp HP bar beneath token
+      const bw = Math.max(24, Math.min(box - 4, r * 1.85))
       const bh = 4
       const by = r + 3
       const barColor = down ? "#d9534f" : ratio <= 0.5 ? "#e0a83b" : "#66bb88"
@@ -759,21 +1004,23 @@
       if (ratio > 0) {
         g.append(svgEl("rect", { x: -bw / 2, y: by, width: bw * ratio, height: bh, rx: 2, fill: barColor, "pointer-events": "none" }))
       }
+      if (c.tempHp > 0 && c.maxHp > 0) {
+        const tempW = Math.min(bw, Math.max(4, bw * (c.tempHp / c.maxHp)))
+        g.append(svgEl("rect", { x: -bw / 2, y: by + bh + 1, width: tempW, height: 2.5, rx: 1.2, fill: "#e8c068", "pointer-events": "none" }))
+      }
 
       tokensG.append(g)
-      tokenEls.set(c.name, g)
     }
     worldG.append(tokensG)
 
-    // Ephemeral interaction overlay (drag ghost, ruler line, AoE preview, fog preview)
     const previewG = svgEl("g", { class: "preview-layer", "pointer-events": "none" })
+    if (ui.previewAoe) drawAoePreview(previewG, ui.previewAoe, gridScale, bm)
     worldG.append(previewG)
 
     cameraG.append(worldG)
     svg.append(cameraG)
     viewport.append(svg, hudBadge)
 
-    // Camera fit & transform
     const camKey = `${cfg.seed}:${cfg.widthCells}x${cfg.heightCells}`
     if (ui.cameraKey !== camKey) {
       ui.zoom = 1
@@ -806,27 +1053,24 @@
       return { x: p.x, y: p.y }
     }
 
-    // Zoom HUD (zooms around SVG center rather than (0, 0))
     function zoomAroundCenter(factor) {
       const nextZoom = Math.max(0.5, Math.min(4, ui.zoom * factor))
       const ratio = nextZoom / ui.zoom
-      const cx = totalW / 2
-      const cy = totalH / 2
+      const cx = totalW / 2, cy = totalH / 2
       ui.panX = cx - (cx - ui.panX) * ratio
       ui.panY = cy - (cy - ui.panY) * ratio
       ui.zoom = nextZoom
       applyCamera()
     }
-    const hud = el("div", { className: "map-hud" },
+    viewport.append(el("div", { className: "map-hud" },
       el("button", { textContent: "−", title: "Zoom out", onclick: () => zoomAroundCenter(1 / 1.2) }),
       el("button", { textContent: "Fit", title: "Reset zoom & pan", onclick: () => { ui.zoom = 1; ui.panX = 0; ui.panY = 0; applyCamera() } }),
       el("button", { textContent: "+", title: "Zoom in", onclick: () => zoomAroundCenter(1.2) }),
-    )
-    viewport.append(hud)
+    ))
 
-    // Wheel zoom centered on cursor
     viewport.addEventListener("wheel", e => {
       e.preventDefault()
+      hideTooltip()
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
       const nextZoom = Math.max(0.5, Math.min(4, ui.zoom * factor))
       const p = clientToSvg(e.clientX, e.clientY)
@@ -837,7 +1081,6 @@
       applyCamera()
     }, { passive: false })
 
-    // Unified pointer interaction (token drag, pan, ruler, AoE placer, fog reveal)
     let drag = null
 
     function finishDragCleanup(skipDeferredRefresh) {
@@ -845,13 +1088,14 @@
       activeCancelDrag = null
       if (!skipDeferredRefresh && pendingRefresh) {
         pendingRefresh = false
-        refresh()
+        refresh(true)
       }
     }
 
     svg.addEventListener("pointerdown", e => {
       if (e.button !== 0 && e.button !== 1) return
       e.preventDefault()
+      hideTooltip()
       svg.setPointerCapture(e.pointerId)
       isDragging = true
       activeCancelDrag = cancelDrag
@@ -881,14 +1125,9 @@
         const tcx = c.position.x * CELL_PX + box / 2
         const tcy = c.position.y * CELL_PX + box / 2
         drag = {
-          kind: "token",
-          combatant: c,
-          node: tokenNode,
-          startPos: { ...c.position },
-          targetPos: { ...c.position },
-          grabOffsetX: w.x - tcx,
-          grabOffsetY: w.y - tcy,
-          moved: false,
+          kind: "token", combatant: c, node: tokenNode,
+          startPos: { ...c.position }, targetPos: { ...c.position },
+          grabOffsetX: w.x - tcx, grabOffsetY: w.y - tcy, moved: false,
         }
         tokenNode.classList.add("dragging")
         return
@@ -900,18 +1139,10 @@
       }
 
       if (ui.mode === "aoe") {
-        const rawOx = Math.round((w.x / CELL_PX) * 2) / 2
-        const rawOy = Math.round((w.y / CELL_PX) * 2) / 2
-        const ox = Math.max(0, Math.min(cfg.widthCells, rawOx))
-        const oy = Math.max(0, Math.min(cfg.heightCells, rawOy))
-        drag = { kind: "aoe", ox, oy, angleDeg: 0 }
-        drawAoePreview(previewG, drag, gridScale)
-        return
-      }
-
-      if (ui.mode === "fog") {
-        drag = { kind: "fog", x0: cellX, y0: cellY, x1: cellX, y1: cellY }
-        drawFogPreview(previewG, drag)
+        const ox = Math.max(0, Math.min(cfg.widthCells, Math.round((w.x / CELL_PX) * 2) / 2))
+        const oy = Math.max(0, Math.min(cfg.heightCells, Math.round((w.y / CELL_PX) * 2) / 2))
+        drag = { kind: "aoe", shape: ui.aoeShape, sizeFt: ui.aoeSizeFt, x: ox, y: oy, angleDeg: 0 }
+        drawAoePreview(previewG, drag, gridScale, bm)
       }
     })
 
@@ -937,10 +1168,8 @@
         drag.node.setAttribute("transform", `translate(${nx * CELL_PX + box / 2} ${ny * CELL_PX + box / 2})`)
 
         previewG.replaceChildren()
-        const sx = drag.startPos.x * CELL_PX + box / 2
-        const sy = drag.startPos.y * CELL_PX + box / 2
-        const tx = nx * CELL_PX + box / 2
-        const ty = ny * CELL_PX + box / 2
+        const sx = drag.startPos.x * CELL_PX + box / 2, sy = drag.startPos.y * CELL_PX + box / 2
+        const tx = nx * CELL_PX + box / 2, ty = ny * CELL_PX + box / 2
         previewG.append(svgEl("rect", { x: nx * CELL_PX, y: ny * CELL_PX, width: box, height: box, fill: "#f5c451", "fill-opacity": 0.18, stroke: "#f5c451", "stroke-width": 1.5 }))
         previewG.append(svgEl("line", { x1: sx, y1: sy, x2: tx, y2: ty, stroke: "#f5c451", "stroke-width": 2, "stroke-dasharray": "5 4" }))
         const ft = chebyshevFt(nx - drag.startPos.x, ny - drag.startPos.y, gridScale)
@@ -952,10 +1181,8 @@
         const cy = Math.max(0, Math.min(cfg.heightCells - 1, Math.floor(w.y / CELL_PX)))
         drag.endCell = { x: cx, y: cy }
         previewG.replaceChildren()
-        const x1 = drag.startCell.x * CELL_PX + CELL_PX / 2
-        const y1 = drag.startCell.y * CELL_PX + CELL_PX / 2
-        const x2 = cx * CELL_PX + CELL_PX / 2
-        const y2 = cy * CELL_PX + CELL_PX / 2
+        const x1 = drag.startCell.x * CELL_PX + CELL_PX / 2, y1 = drag.startCell.y * CELL_PX + CELL_PX / 2
+        const x2 = cx * CELL_PX + CELL_PX / 2, y2 = cy * CELL_PX + CELL_PX / 2
         const cells = Math.max(Math.abs(cx - drag.startCell.x), Math.abs(cy - drag.startCell.y))
         const ft = cells * gridScale
         previewG.append(svgEl("line", { x1, y1, x2, y2, stroke: "#7ec8f2", "stroke-width": 2.5, "stroke-dasharray": "6 4" }))
@@ -971,22 +1198,10 @@
         return
       }
       if (drag.kind === "aoe") {
-        const dx = w.x / CELL_PX - drag.ox
-        const dy = w.y / CELL_PX - drag.oy
-        if (Math.hypot(dx, dy) > 0.25) {
-          drag.angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
-        }
-        drawAoePreview(previewG, drag, gridScale)
-        hudBadge.textContent = `AoE ${ui.aoeShape} ${ui.aoeSizeFt} ft @ (${drag.ox}, ${drag.oy}) · ${drag.angleDeg}°`
-        return
-      }
-      if (drag.kind === "fog") {
-        drag.x1 = Math.max(0, Math.min(cfg.widthCells - 1, Math.floor(w.x / CELL_PX)))
-        drag.y1 = Math.max(0, Math.min(cfg.heightCells - 1, Math.floor(w.y / CELL_PX)))
-        drawFogPreview(previewG, drag)
-        const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1)
-        const rw = Math.abs(drag.x1 - drag.x0) + 1, rh = Math.abs(drag.y1 - drag.y0) + 1
-        hudBadge.textContent = `Reveal fog: (${x},${y}) ${rw}×${rh} cells`
+        const dx = w.x / CELL_PX - drag.x, dy = w.y / CELL_PX - drag.y
+        if (Math.hypot(dx, dy) > 0.25) drag.angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
+        const hits = drawAoePreview(previewG, drag, gridScale, bm)
+        hudBadge.textContent = `Preview ${drag.shape} ${drag.sizeFt}ft @ (${drag.x},${drag.y}) · ${hits.length ? "Hits: " + hits.join(", ") : "0 targets"}`
       }
     })
 
@@ -1008,26 +1223,9 @@
           render(null)
         }
       } else if (active.kind === "aoe") {
-        previewG.replaceChildren()
-        const args = {
-          shape: ui.aoeShape,
-          x: active.ox,
-          y: active.oy,
-          sizeFt: ui.aoeSizeFt,
-          angleDeg: active.angleDeg,
-          color: ui.aoeColor,
-        }
-        if (ui.aoeLabel.trim()) args.label = ui.aoeLabel.trim()
-        finishDragCleanup(true)
-        await act("ui_aoe", args)
-      } else if (active.kind === "fog") {
-        previewG.replaceChildren()
-        const x = Math.min(active.x0, active.x1)
-        const y = Math.min(active.y0, active.y1)
-        const w = Math.abs(active.x1 - active.x0) + 1
-        const h = Math.abs(active.y1 - active.y0) + 1
-        finishDragCleanup(true)
-        await act("ui_fog", { enabled: true, reveal: { x, y, w, h } })
+        ui.previewAoe = { shape: active.shape, sizeFt: active.sizeFt, x: active.x, y: active.y, angleDeg: active.angleDeg }
+        finishDragCleanup(false)
+        render(null)
       } else {
         finishDragCleanup(false)
       }
@@ -1052,7 +1250,7 @@
 
     section.append(viewport)
 
-    // Active AoE hit chips + clear button (respecting fog visibility)
+    // Active AoE summary chips (read-only player display)
     if (bm.aoes && bm.aoes.length > 0) {
       const list = el("div", { className: "aoe-list" })
       for (const aoe of bm.aoes) {
@@ -1062,16 +1260,12 @@
         list.append(el("span", { className: "aoe-chip" },
           swatch,
           `${aoe.label || aoe.shape} ${aoe.sizeFt}ft · ${hits.length ? hits.join(", ") : "0 hits"}`,
-          el("button", { title: "Remove AoE", textContent: "×", onclick: () => act("ui_aoe", { remove: true, id: aoe.id }) }),
         ))
-      }
-      if (bm.aoes.length > 1) {
-        list.append(el("button", { className: "btn danger", textContent: "Clear AoEs", onclick: () => act("ui_aoe", { clear: true }) }))
       }
       section.append(list)
     }
 
-    // Selected combatant distance readout & map footer metadata (never leaking fog-hidden positions)
+    // Distance summary & status badge legend
     const sel = ui.selectedName ? state.combatants.find(c => c.name === ui.selectedName) : null
     const refActor =
       sel && sel.position && isCombatantVisible(sel, bm)
@@ -1079,7 +1273,7 @@
         : state.currentTurn && state.currentTurn.position && isCombatantVisible(state.currentTurn, bm)
           ? state.currentTurn
           : null
-    let distSummary = `Theme: ${cfg.theme} · Seed: ${cfg.seed}`
+    let distSummary = `Battlefield: ${cfg.kind} (${cfg.theme})`
     if (refActor && refActor.position) {
       const near = state.combatants
         .filter(c => c.name !== refActor.name && c.position && isCombatantVisible(c, bm))
@@ -1089,59 +1283,84 @@
         .map(x => `${x.name} ${x.ft}ft`)
       if (near.length) distSummary = `From ${refActor.name} (${refActor.position.x},${refActor.position.y}): ${near.join(" · ")}`
     }
-    section.append(el("div", { className: "meta-strip" },
-      el("span", { textContent: distSummary }),
-      el("span", { textContent: `${cfg.theme} · seed ${cfg.seed}${hiddenInFogCount > 0 ? ` · ${hiddenInFogCount} hidden in fog` : ""}` }),
-    ))
+    section.append(
+      el("div", { className: "meta-strip" },
+        el("span", { textContent: distSummary }),
+        el("span", { textContent: bm.fog && bm.fog.enabled ? `${cfg.theme} · Fog active` : cfg.theme }),
+      ),
+      el("div", { className: "legend-strip" },
+        el("span", { className: "leg" }, el("span", { className: "leg-dot", style: "background:#237a4b" }), "▲ Buff"),
+        el("span", { className: "leg" }, el("span", { className: "leg-dot", style: "background:#9e2638" }), "▼ Debuff / Condition"),
+        el("span", { className: "leg" }, el("span", { className: "leg-dot", style: "background:#1e5c94" }), "◎ Concentrating"),
+        el("span", { className: "leg" }, el("span", { className: "leg-dot", style: "background:#e8c068" }), "🛡 Temp HP"),
+      ),
+    )
 
-    if (ui.showZones) {
-      section.append(buildZonesView())
-    }
+    if (ui.showZones) section.append(buildZonesView())
 
     return section
   }
 
-  function drawAoePreview(previewG, drag, gridScale) {
+  function drawAoePreview(previewG, aoe, gridScale, bm) {
     previewG.replaceChildren()
-    const temp = { shape: ui.aoeShape, x: drag.ox, y: drag.oy, sizeFt: ui.aoeSizeFt, angleDeg: drag.angleDeg }
-    if (ui.aoeShape === "circle") {
+    const color = "#56b4e9"
+    if (aoe.shape === "circle") {
       previewG.append(svgEl("circle", {
-        cx: drag.ox * CELL_PX, cy: drag.oy * CELL_PX, r: (ui.aoeSizeFt / gridScale) * CELL_PX,
-        fill: ui.aoeColor, "fill-opacity": 0.28, stroke: ui.aoeColor, "stroke-width": 2,
+        cx: aoe.x * CELL_PX, cy: aoe.y * CELL_PX, r: (aoe.sizeFt / gridScale) * CELL_PX,
+        fill: color, "fill-opacity": 0.22, stroke: color, "stroke-width": 2, "stroke-dasharray": "5 4",
       }))
     } else {
       previewG.append(svgEl("polygon", {
-        points: aoePointsPx(temp, gridScale),
-        fill: ui.aoeColor, "fill-opacity": 0.28, stroke: ui.aoeColor, "stroke-width": 2,
+        points: aoePointsPx(aoe, gridScale),
+        fill: color, "fill-opacity": 0.22, stroke: color, "stroke-width": 2, "stroke-dasharray": "5 4",
       }))
     }
-  }
-
-  function drawFogPreview(previewG, drag) {
-    previewG.replaceChildren()
-    const x = Math.min(drag.x0, drag.x1) * CELL_PX
-    const y = Math.min(drag.y0, drag.y1) * CELL_PX
-    const w = (Math.abs(drag.x1 - drag.x0) + 1) * CELL_PX
-    const h = (Math.abs(drag.y1 - drag.y0) + 1) * CELL_PX
-    previewG.append(svgEl("rect", { x, y, width: w, height: h, fill: "#7BAE8C", "fill-opacity": 0.25, stroke: "#7BAE8C", "stroke-width": 2, "stroke-dasharray": "5 3" }))
+    const hits = previewAoeVisibleHits(aoe, gridScale, bm)
+    const lbl = svgEl("text", {
+      x: aoe.x * CELL_PX, y: aoe.y * CELL_PX - 8, "text-anchor": "middle",
+      fill: "#fff", stroke: "#111", "stroke-width": 3, "paint-order": "stroke", "font-size": 11, "font-weight": 700,
+    })
+    lbl.textContent = `${aoe.shape} ${aoe.sizeFt}ft (${hits.length} hit${hits.length === 1 ? "" : "s"})`
+    previewG.append(lbl)
+    return hits
   }
 
   // ---------- Main render ----------
 
   function render(errorText) {
     const root = document.getElementById("root")
+    tipRegistry.clear()
+    tipSeq = 0
+    hideTooltip()
     root.replaceChildren()
+
+    const syncControls = el("div", { className: "head-controls" },
+      el("button", {
+        className: "btn",
+        title: "Toggle live auto-refresh",
+        onclick: () => { autoSync = !autoSync; render(null); if (autoSync) refresh(false) },
+      },
+        el("span", { className: `sync-dot${autoSync ? (justSynced ? " pulse" : "") : " paused"}` }),
+        autoSync ? "Live" : "Paused",
+      ),
+      el("button", { className: "btn", textContent: "↻", title: "Refresh now", onclick: () => refresh(true) }),
+    )
+
     if (!state) {
       ui.selectedName = null
-      root.append(el("div", {
-        className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty",
-        textContent: errorText && !/No encounter is active/.test(errorText) ? errorText : "No fight in progress. Start an encounter to view initiative and the 2D battle map.",
-      }))
+      ui.previewAoe = null
+      root.append(
+        el("header", {}, el("div", { className: "title-group" }, el("h1", { textContent: "Battle Map" })), syncControls),
+        el("div", {
+          className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty",
+          textContent: errorText && !/No encounter is active/.test(errorText)
+            ? errorText
+            : "No fight in progress. When combat starts, the DM will chart the 2D battlefield here automatically.",
+        }),
+      )
       return reportSize()
     }
-    if (ui.selectedName && !state.combatants.some(c => c.name === ui.selectedName)) {
-      ui.selectedName = null
-    }
+    if (ui.selectedName && !state.combatants.some(c => c.name === ui.selectedName)) ui.selectedName = null
 
     const current = state.currentTurn && state.currentTurn.name
     const gridScale = (state.battleMap && state.battleMap.config && state.battleMap.config.gridScale) || 5
@@ -1152,27 +1371,69 @@
         el("span", { className: "round", textContent: `Round ${state.round}` }),
         current ? el("span", { className: "turn-pill", textContent: `Turn: ${current}` }) : null,
       ),
+      syncControls,
     ))
     if (lastError) root.append(el("div", { className: "banner error-banner", textContent: lastError }))
     if (state.combatOver) root.append(el("div", { className: "banner", textContent: "Combat is over." }))
 
-    // Left column: Initiative ledger
+    // Left column: Initiative ledger with Buff / Debuff / Concentration / Temp HP pills
     const ledger = el("ol")
     for (const c of state.combatants) {
+      const vis = isCombatantVisible(c, state.battleMap)
       const down = c.hp <= 0
       const out = down && (!c.isPersistedCharacter || c.isDead)
       const ratio = c.maxHp > 0 ? Math.max(0, c.hp) / c.maxHp : 0
-      const bar = el("div", { className: `bar${down ? " down" : ratio <= 0.5 ? " bloodied" : ""}` }, el("span", { style: `width:${ratio * 100}%` }))
+      const bar = el("div", { className: `bar${down ? " down" : ratio <= 0.5 ? " bloodied" : ""}` },
+        el("span", { className: "hp-fill", style: `width:${ratio * 100}%` }),
+      )
+
       const chips = el("div", { className: "chips" })
-      for (const cond of c.conditions || []) {
-        const label = `${cond.name}${cond.level ? " " + cond.level : ""}${cond.roundsRemaining !== undefined ? ` (${cond.roundsRemaining})` : ""} ×`
-        chips.append(el("button", {
-          className: "chip", title: "Remove", textContent: label,
-          onclick: e => { e.stopPropagation(); act("ui_toggle_condition", { name: c.name, condition: cond.name }) },
-        }))
+      if (c.concentratingOn) {
+        const concTip = regTip({
+          title: `Concentrating: ${c.concentratingOn}`,
+          subtitle: "Concentration Spell",
+          body: "Taking damage forces a CON saving throw (DC 10 or half damage taken, whichever is higher). Incapacitation or casting another concentration spell ends it.",
+        })
+        const concChip = el("span", { className: "chip conc", textContent: `◎ ${c.concentratingOn}` })
+        if (concTip) concChip.setAttribute("data-tip-id", concTip)
+        chips.append(concChip)
       }
+      if (c.tempHp) {
+        const tempTip = regTip({
+          title: `Temporary HP: +${c.tempHp}`,
+          subtitle: c.tempHpSource ? `Source: ${c.tempHpSource}` : "Damage Buffer",
+          body: "Absorbs incoming damage before regular Hit Points. Does not stack with other Temporary HP grants.",
+        })
+        const tempChip = el("span", { className: "chip temp", textContent: `🛡 +${c.tempHp}` })
+        if (tempTip) tempChip.setAttribute("data-tip-id", tempTip)
+        chips.append(tempChip)
+      }
+
+      const { buffs, debuffs } = combatantEffects(c)
+      for (const [kind, list] of [["buff", buffs], ["debuff", debuffs]]) {
+        for (const cond of list) {
+          const icon = kind === "buff" ? "▲" : "▼"
+          const short = formatCondShort(cond)
+          const tipId = regTip({
+            title: cond.name,
+            subtitle: `${kind === "buff" ? "Buff" : "Debuff / Condition"}${cond.level ? ` · Level ${cond.level}` : ""}${cond.roundsRemaining !== undefined ? ` · ${cond.roundsRemaining} round${cond.roundsRemaining === 1 ? "" : "s"} left` : ""}`,
+            body: describeCondition(cond),
+          })
+          const btn = el("button", {
+            className: `chip ${kind}`,
+            onclick: e => { e.stopPropagation(); act("ui_toggle_condition", { name: c.name, condition: cond.name }) },
+          },
+            `${icon} ${short}`,
+            el("span", { className: "x", textContent: "×" }),
+          )
+          if (tipId) btn.setAttribute("data-tip-id", tipId)
+          chips.append(btn)
+        }
+      }
+
       const input = el("input", {
-        placeholder: "+ condition",
+        placeholder: "+ effect",
+        title: "Add a buff, debuff, or condition (e.g. Bless, Dodging, Prone, Hex)",
         onclick: e => e.stopPropagation(),
         onkeydown: e => {
           if (e.key === "Enter" && input.value.trim()) {
@@ -1183,19 +1444,17 @@
       })
       chips.append(el("span", { className: "chip add" }, input))
 
-      const vis = isCombatantVisible(c, state.battleMap)
       const activeVis = isCombatantVisible(state.currentTurn, state.battleMap)
       const dist = vis && activeVis && state.currentTurn && c.name !== current ? edgeDistanceFt(state.currentTurn, c, gridScale) : null
       const tags = [
         c.isDead ? "dead" : down ? (c.isPersistedCharacter ? "dying" : "down") : "",
-        !vis && c.position ? "hidden in fog" : (c.position ? `(${c.position.x},${c.position.y})` : (c.zone || "")),
+        !vis && c.position ? "hidden" : (c.position ? `(${c.position.x},${c.position.y})` : (c.zone || "")),
         dist !== null ? `${dist}ft` : "",
       ].filter(Boolean).join(" · ")
 
       const hp = el("div", { className: "hp" },
         el("button", { textContent: "−", title: "1 damage", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: -1 }) } }),
         ` ${c.hp}/${c.maxHp} `,
-        c.tempHp ? el("span", { className: "temp", title: "Temporary HP", textContent: `+${c.tempHp} ` }) : "",
         el("button", { textContent: "+", title: "Heal 1", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: 1 }) } }),
         el("div", { className: "tag", textContent: `AC ${c.ac}` }),
       )
@@ -1225,17 +1484,17 @@
   ;(async () => {
     try {
       const init = await request("ui/initialize", {
-        appInfo: { name: "dnd-encounter-map", version: "2.0.0" },
+        appInfo: { name: "dnd-encounter-map", version: "2.1.0" },
         appCapabilities: {},
         protocolVersion: PROTOCOL_VERSION,
       })
       applyHostContext(init && init.hostContext)
       send({ method: "ui/notifications/initialized" })
+      await refresh(true)
+      startPolling()
     } catch (error) {
       render(`Couldn't connect to the host: ${error.message}`)
-      return
     }
-    refresh()
   })()
 </script>
 </body>

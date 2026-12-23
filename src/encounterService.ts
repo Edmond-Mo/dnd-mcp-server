@@ -125,6 +125,8 @@ export function resolveCombatant(c: CombatantInput): Combatant {
       sizeCategory: resolvePersistedCharacterSizeCategory(char.race),
       isDead: char.isDead(),
       ...(char.tempHP ? { tempHp: char.tempHP } : {}),
+      ...(char.tempHP && char.tempHPSource ? { tempHpSource: char.tempHPSource } : {}),
+      ...(char.concentration ? { concentratingOn: char.concentration } : {}),
     }
   }
   if (c.monster) {
@@ -327,6 +329,8 @@ export function syncEncounterCombatant(encounter: Encounter | null, character: C
   combatant.ac = character.effectiveAC()
   combatant.isDead = character.isDead()
   combatant.tempHp = character.tempHP || undefined
+  combatant.tempHpSource = character.tempHP ? character.tempHPSource : undefined
+  combatant.concentratingOn = character.concentration || undefined
   encounter.setHp(character.name, character.hp)
   encounter.setConditions(character.name, character.conditions)
 }
@@ -1191,17 +1195,103 @@ export function adjustHpInEncounter(encounter: Encounter, name: string, delta: n
   return encounter.combatantNamed(name)
 }
 
-/** The encounter view's condition toggle: removes the condition if present, adds it otherwise, on the sheet for a saved character. */
-export function toggleConditionInEncounter(encounter: Encounter, name: string, condition: string): Combatant {
+/** Common 5e spell buffs, tactical stances, and combat debuffs recognized alongside the 15 SRD conditions. */
+const KNOWN_COMBAT_EFFECTS: readonly { name: string; kind: "buff" | "debuff"; note: string }[] = [
+  { name: "Bless", kind: "buff", note: "+1d4 to attack rolls and saving throws." },
+  { name: "Shield of Faith", kind: "buff", note: "+2 bonus to AC." },
+  { name: "Mage Armor", kind: "buff", note: "Base AC becomes 13 + DEX modifier." },
+  { name: "Haste", kind: "buff", note: "+2 AC, doubled speed, Adv on DEX saves, extra action." },
+  { name: "Guidance", kind: "buff", note: "+1d4 to one ability check." },
+  { name: "Dodging", kind: "buff", note: "Attacks against you have Disadvantage; Adv on DEX saves." },
+  { name: "Rage", kind: "buff", note: "Resistance to B/P/S damage, bonus melee damage, Adv on STR checks/saves." },
+  { name: "Heroism", kind: "buff", note: "Immune to Frightened; gain temporary HP at the start of each turn." },
+  { name: "Sanctuary", kind: "buff", note: "Attackers must succeed on a WIS save to target you." },
+  { name: "Barkskin", kind: "buff", note: "AC cannot be less than 17." },
+  { name: "Aid", kind: "buff", note: "Hit point maximum and current HP increased." },
+  { name: "Bardic Inspiration", kind: "buff", note: "Add inspiration die to one d20 Test." },
+  { name: "Blur", kind: "buff", note: "Attacks against you have Disadvantage." },
+  { name: "Mirror Image", kind: "buff", note: "Illusory duplicates may intercept incoming attacks." },
+  { name: "Protection from Evil and Good", kind: "buff", note: "Aberrations, celestials, elementals, fey, fiends, undead have Disadvantage on attacks." },
+  { name: "Warding Bond", kind: "buff", note: "+1 AC & saves, resistance to all damage (bonded ally shares damage)." },
+  { name: "Spirit Guardians", kind: "buff", note: "Enemies starting turn nearby take radiant/necrotic damage and halved speed." },
+  { name: "Shield", kind: "buff", note: "+5 AC until start of next turn (including triggering attack)." },
+  { name: "Bane", kind: "debuff", note: "-1d4 to attack rolls and saving throws." },
+  { name: "Hex", kind: "debuff", note: "+1d6 necrotic damage on caster's hits; Disadvantage on chosen ability checks." },
+  { name: "Hunter's Mark", kind: "debuff", note: "+1d6 weapon damage on caster's hits; Adv on checks to track." },
+  { name: "Faerie Fire", kind: "debuff", note: "Attacks against target have Advantage; cannot benefit from Invisible." },
+  { name: "Slowed", kind: "debuff", note: "Halved speed, -2 AC and DEX saves, no reactions, limited action." },
+  { name: "Vexed", kind: "debuff", note: "Next attack against target by the attacker has Advantage (2024 Mastery)." },
+  { name: "Sapped", kind: "debuff", note: "Disadvantage on next attack roll before attacker's next turn (2024 Mastery)." },
+  { name: "Cursed", kind: "debuff", note: "Afflicted by an ongoing curse." },
+  { name: "Marked", kind: "debuff", note: "Marked by a hostile ability or spell." },
+  { name: "Silenced", kind: "debuff", note: "Cannot cast Verbal spells or speak audibly." },
+  { name: "Burning", kind: "debuff", note: "Takes ongoing fire damage at the start of turn until extinguished." },
+]
+
+/**
+ * Resolves an SRD condition (canonicalized via findCondition), a known 5e buff/debuff, or a custom
+ * named combat effect (e.g. "Hag's Tether"). Returns canonical name plus inferred kind/note for non-SRD effects.
+ */
+export function resolveConditionOrEffect(
+  input: string,
+  explicitKind?: "buff" | "debuff",
+  explicitNote?: string,
+): { name: string; kind?: "buff" | "debuff"; note?: string } {
+  const trimmed = input.trim()
+  if (!trimmed) throw new Error("Condition or effect name cannot be empty.")
+  if (trimmed.length > 48) throw new Error(`Condition/effect name must be 48 characters or fewer, got "${trimmed}".`)
+  const lower = trimmed.toLowerCase()
+  const known = KNOWN_COMBAT_EFFECTS.find(e => e.name.toLowerCase() === lower)
+  if (known) {
+    return {
+      name: known.name,
+      kind: explicitKind ?? known.kind,
+      note: explicitNote?.trim() || known.note,
+    }
+  }
+  try {
+    const srd = findCondition(trimmed) as { name: string }
+    return {
+      name: srd.name,
+      ...(explicitKind ? { kind: explicitKind } : {}),
+      ...(explicitNote?.trim() ? { note: explicitNote.trim() } : {}),
+    }
+  } catch {
+    return {
+      name: trimmed,
+      ...(explicitKind ? { kind: explicitKind } : {}),
+      ...(explicitNote?.trim() ? { note: explicitNote.trim() } : {}),
+    }
+  }
+}
+
+/** The encounter view's condition/effect toggle: removes it if present, adds it otherwise, on the sheet for a saved character. */
+export function toggleConditionInEncounter(
+  encounter: Encounter,
+  name: string,
+  condition: string,
+  options?: { kind?: "buff" | "debuff"; note?: string; roundsRemaining?: number },
+): Combatant {
   const combatant = encounter.combatantNamed(name)
-  const conditionName = (findCondition(condition) as { name: string }).name
-  const has = (combatant.conditions ?? []).some(c => c.name === conditionName)
+  const resolved = resolveConditionOrEffect(condition, options?.kind, options?.note)
+  const has = (combatant.conditions ?? []).some(c => c.name.toLowerCase() === resolved.name.toLowerCase())
   if (!combatant.isPersistedCharacter) {
-    return has ? encounter.removeCondition(name, conditionName) : encounter.addCondition(name, conditionName)
+    return has
+      ? encounter.removeCondition(name, resolved.name)
+      : encounter.addCondition(name, resolved.name, {
+          roundsRemaining: options?.roundsRemaining,
+          kind: resolved.kind,
+          note: resolved.note,
+        })
   }
   const character = loadOrThrow(name)
-  if (has) character.removeCondition(conditionName)
-  else character.addCondition(conditionName)
+  if (has) character.removeCondition(resolved.name)
+  else
+    character.addCondition(resolved.name, {
+      roundsRemaining: options?.roundsRemaining,
+      kind: resolved.kind,
+      note: resolved.note,
+    })
   save(character)
   syncEncounterCombatant(encounter, character)
   return encounter.combatantNamed(name)
@@ -1284,18 +1374,35 @@ export function changeCondition(
   encounter: Encounter | null,
   name: string,
   condition: string,
-  change: { add: true; level?: number; roundsRemaining?: number } | { add: false; levels?: number },
+  change:
+    | { add: true; level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string }
+    | { add: false; levels?: number },
 ): RoutedResult {
-  const conditionName = (findCondition(condition) as { name: string }).name
+  const resolved = change.add
+    ? resolveConditionOrEffect(condition, change.kind, change.note)
+    : resolveConditionOrEffect(condition)
   if (inFight(encounter, name) && !encounter.combatantNamed(name).isPersistedCharacter) {
     const combatant = change.add
-      ? encounter.addCondition(name, conditionName, { level: change.level, roundsRemaining: change.roundsRemaining })
-      : encounter.removeCondition(name, conditionName, { levels: change.levels })
+      ? encounter.addCondition(name, resolved.name, {
+          level: change.level,
+          roundsRemaining: change.roundsRemaining,
+          kind: resolved.kind,
+          note: resolved.note,
+        })
+      : encounter.removeCondition(name, resolved.name, { levels: change.levels })
     return { line: conditionsText(combatant.name, combatant.conditions), data: { name: combatant.name, conditions: combatant.conditions } }
   }
   const character = loadOrThrow(name)
-  if (change.add) character.addCondition(conditionName, { level: change.level, roundsRemaining: change.roundsRemaining })
-  else character.removeCondition(conditionName, { levels: change.levels })
+  if (change.add) {
+    character.addCondition(resolved.name, {
+      level: change.level,
+      roundsRemaining: change.roundsRemaining,
+      kind: resolved.kind,
+      note: resolved.note,
+    })
+  } else {
+    character.removeCondition(resolved.name, { levels: change.levels })
+  }
   save(character)
   syncEncounterCombatant(encounter, character)
   return { line: conditionsText(character.name, character.conditions), data: { name: character.name, conditions: character.conditions } }

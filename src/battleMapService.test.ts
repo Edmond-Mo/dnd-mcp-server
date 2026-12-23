@@ -1,15 +1,21 @@
 import "./testDataDir.js"
 import { describe, test } from "node:test"
 import assert from "node:assert/strict"
+import { Character } from "./character.js"
+import { deleteCharacter, exists as characterExists, save as saveCharacter } from "./characterStore.js"
 import { Encounter } from "./encounter.js"
 import {
   buildBattleMapAppPayload,
+  changeCondition,
   encounterAttack,
   endTurn,
   generateEncounterMap,
   loadEncounterSnapshot,
   moveTokenInEncounter,
   saveEncounterSnapshot,
+  startEncounter,
+  syncEncounterCombatant,
+  toggleConditionInEncounter,
   updateEncounterAoe,
   updateEncounterFog,
   updateEncounterMapObject,
@@ -159,5 +165,60 @@ describe("encounter battle-map service integration", () => {
     const res = generateEncounterMap(teamless, { kind: "wilderness", size: "small", seed: "duel", fogEnabled: true })
     assert.equal(res.fog.enabled, true)
     assert.ok(res.fog.revealed.length >= 1, "expected fallback fog reveal around active combatant")
+  })
+
+  test("tracks named combat buffs/debuffs with round timers and syncs concentration & tempHpSource to Battle Map", () => {
+    const heroName = "BattleBuffHero"
+    const hero = new Character({
+      name: heroName,
+      abilityScores: { str: 10, dex: 14, con: 14, int: 10, wis: 16, cha: 10 },
+      maxHP: 20,
+      ac: 16,
+      concentration: "Bless",
+      tempHP: 5,
+      tempHPSource: "Heroism",
+    })
+    saveCharacter(hero)
+    try {
+      const enc = startEncounter(null, [
+        { name: heroName, modifier: 2, team: "party" },
+        { name: "Goblin Scout", modifier: 2, hp: 7, maxHp: 7, ac: 13, team: "enemies" },
+      ])
+
+      const heroComb = enc.combatantNamed(heroName)
+      assert.equal(heroComb.concentratingOn, "Bless")
+      assert.equal(heroComb.tempHp, 5)
+      assert.equal(heroComb.tempHpSource, "Heroism")
+
+      // Add a known 5e buff, a known 5e debuff, and a custom effect with round timers
+      changeCondition(enc, heroName, "bless", { add: true, roundsRemaining: 2 })
+      changeCondition(enc, "Goblin Scout", "Vexed", { add: true, roundsRemaining: 1 })
+      changeCondition(enc, "Goblin Scout", "Hag's Tether", { add: true, kind: "debuff", note: "Drains warmth each round" })
+
+      const payload = buildBattleMapAppPayload(enc)
+      const pHero = payload.encounter.combatants.find(c => c.name === heroName)!
+      const pGoblin = payload.encounter.combatants.find(c => c.name === "Goblin Scout")!
+      assert.equal(pHero.concentratingOn, "Bless")
+      assert.equal(pHero.conditions?.[0].name, "Bless")
+      assert.equal(pHero.conditions?.[0].kind, "buff")
+      assert.equal(pHero.conditions?.[0].roundsRemaining, 2)
+      assert.ok(pHero.conditions?.[0].note?.includes("+1d4"))
+      assert.equal(pGoblin.conditions?.find(c => c.name === "Vexed")?.kind, "debuff")
+      assert.equal(pGoblin.conditions?.find(c => c.name === "Hag's Tether")?.note, "Drains warmth each round")
+
+      // UI toggle adds and removes buffs case-insensitively
+      toggleConditionInEncounter(enc, "Goblin Scout", "bane")
+      assert.ok(enc.combatantNamed("Goblin Scout").conditions?.some(c => c.name === "Bane" && c.kind === "debuff"))
+      toggleConditionInEncounter(enc, "Goblin Scout", "BANE")
+      assert.ok(!enc.combatantNamed("Goblin Scout").conditions?.some(c => c.name === "Bane"))
+
+      // Ending concentration syncs cleanly to combatant
+      hero.concentration = undefined
+      saveCharacter(hero)
+      syncEncounterCombatant(enc, hero)
+      assert.equal(enc.combatantNamed(heroName).concentratingOn, undefined)
+    } finally {
+      if (characterExists(heroName)) deleteCharacter(heroName)
+    }
   })
 })
