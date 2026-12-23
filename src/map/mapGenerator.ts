@@ -201,7 +201,51 @@ function caStep(g: MapGrid): MapGrid {
   return next
 }
 
-/** Organic cavern via cellular-automata smoothing of random noise. */
+/** Keep only the largest 4-connected walkable floor component so cave spawns are never isolated in disconnected pockets. */
+function keepLargestFloorComponent(g: MapGrid): MapGrid {
+  const visited = new Uint8Array(g.w * g.h)
+  let best: number[] = []
+
+  for (let y = 1; y < g.h - 1; y++) {
+    for (let x = 1; x < g.w - 1; x++) {
+      const start = idx(g, x, y)
+      if (g.cells[start] !== 1 || visited[start]) continue
+      const comp: number[] = [start]
+      visited[start] = 1
+      for (let head = 0; head < comp.length; head++) {
+        const cur = comp[head]
+        const cx = cur % g.w
+        const cy = (cur - cx) / g.w
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = cx + dx
+          const ny = cy + dy
+          if (nx <= 0 || ny <= 0 || nx >= g.w - 1 || ny >= g.h - 1) continue
+          const ni = idx(g, nx, ny)
+          if (g.cells[ni] === 1 && !visited[ni]) {
+            visited[ni] = 1
+            comp.push(ni)
+          }
+        }
+      }
+      if (comp.length > best.length) best = comp
+    }
+  }
+
+  const next = makeGrid(g.w, g.h, 0)
+  if (best.length >= 4) {
+    for (const cellIdx of best) next.cells[cellIdx] = 1
+  } else {
+    // Fallback clearing if random noise collapsed almost entirely to rock.
+    const cx = Math.floor(g.w / 2)
+    const cy = Math.floor(g.h / 2)
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) setCell(next, cx + dx, cy + dy, 1)
+    }
+  }
+  return next
+}
+
+/** Organic cavern via cellular-automata smoothing of random noise (single connected cavern). */
 function genCave(rng: Rng, w: number, h: number, complexity: number): GenResult {
   let g = makeGrid(w, h, 0)
   const wallProb = 0.5 - complexity * 0.12
@@ -212,6 +256,7 @@ function genCave(rng: Rng, w: number, h: number, complexity: number): GenResult 
     }
   }
   for (let step = 0; step < 5; step++) g = caStep(g)
+  g = keepLargestFloorComponent(g)
   return { grid: g, rooms: [] }
 }
 

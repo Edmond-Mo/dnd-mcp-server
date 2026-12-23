@@ -27,6 +27,8 @@ describe("toolAnnotations", () => {
       assert.deepEqual(toolAnnotations(name), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, name);
     }
     assert.equal(toolAnnotations("encounter_set_zone").idempotentHint, true);
+    assert.equal(toolAnnotations("encounter_move_token").idempotentHint, true);
+    assert.deepEqual(toolAnnotations("ui_get_battle_map"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(toolAnnotations("set_campaign"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   });
 

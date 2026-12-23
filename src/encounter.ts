@@ -457,12 +457,14 @@ export class Encounter {
   /** Reveal a rectangular region of cells under fog of war (enabling fog if desired is left to caller). */
   revealFogRect(rect: FogRect): FogRect {
     const map = this.assertBattleMap()
+    const x = Math.max(0, Math.min(map.config.widthCells - 1, Math.round(rect.x)))
+    const y = Math.max(0, Math.min(map.config.heightCells - 1, Math.round(rect.y)))
     const clamped: FogRect = {
       id: rect.id,
-      x: Math.max(0, Math.min(map.config.widthCells - 1, Math.round(rect.x))),
-      y: Math.max(0, Math.min(map.config.heightCells - 1, Math.round(rect.y))),
-      w: Math.max(1, Math.min(map.config.widthCells, Math.round(rect.w))),
-      h: Math.max(1, Math.min(map.config.heightCells, Math.round(rect.h))),
+      x,
+      y,
+      w: Math.max(1, Math.min(map.config.widthCells - x, Math.round(rect.w))),
+      h: Math.max(1, Math.min(map.config.heightCells - y, Math.round(rect.h))),
     }
     const idx = map.fog.revealed.findIndex(r => r.id === clamped.id)
     if (idx >= 0) map.fog.revealed[idx] = clamped

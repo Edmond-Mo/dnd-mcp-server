@@ -167,6 +167,7 @@
     selectedName: null,
     showGenPanel: false,
     showZones: false,
+    showHiddenInFog: false,
     genKind: "dungeon",
     genSize: "small",
     genTheme: "",
@@ -274,6 +275,21 @@
     if (s === "tiny") return 0.55
     if (s === "small") return 0.78
     return 0.88
+  }
+
+  function isTokenRevealed(c, fog) {
+    if (!fog || !fog.enabled) return true
+    if (!c.position) return true
+    const span = tokenSpan(c.sizeCategory)
+    const rects = fog.revealed || []
+    for (let dy = 0; dy < span; dy++) {
+      for (let dx = 0; dx < span; dx++) {
+        const cx = c.position.x + dx
+        const cy = c.position.y + dy
+        if (rects.some(r => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h)) return true
+      }
+    }
+    return false
   }
 
   function chebyshevFt(dx, dy, gridScale) {
@@ -499,6 +515,11 @@
     } else if (ui.mode === "fog") {
       section.append(el("div", { className: "subbar" },
         el("span", { textContent: "Drag on map to reveal area" }),
+        el("button", {
+          className: `btn${ui.showHiddenInFog ? " active" : ""}`,
+          textContent: ui.showHiddenInFog ? "DM Peek: On" : "DM Peek: Off",
+          onclick: () => { ui.showHiddenInFog = !ui.showHiddenInFog; render(null) },
+        }),
         el("button", { className: "btn", textContent: "Reveal 30 ft around party", onclick: () => act("ui_fog", { enabled: true, revealPartyRadiusFt: 30 }) }),
         el("button", { className: "btn danger", textContent: "Re-shroud all", onclick: () => act("ui_fog", { enabled: true, clear: true }) }),
       ))
@@ -635,16 +656,22 @@
     const currentName = state.currentTurn && state.currentTurn.name
     const tokensG = svgEl("g", { class: "tokens-layer" })
     const tokenEls = new Map()
+    let hiddenInFogCount = 0
 
     for (const c of state.combatants) {
       if (!c.position) continue
+      const isParty = c.isPersistedCharacter || (c.team || "").toLowerCase() === "party"
+      const revealed = isParty || isTokenRevealed(c, bm.fog)
+      if (!revealed) {
+        hiddenInFogCount++
+        if (!ui.showHiddenInFog) continue
+      }
       const span = tokenSpan(c.sizeCategory)
       const scale = tokenScale(c.sizeCategory)
       const box = span * CELL_PX
       const cx = c.position.x * CELL_PX + box / 2
       const cy = c.position.y * CELL_PX + box / 2
       const r = (box * scale) / 2
-      const isParty = c.isPersistedCharacter || (c.team || "").toLowerCase() === "party"
       const isCurrent = c.name === currentName
       const isSelected = c.name === ui.selectedName
       const down = c.hp <= 0
@@ -656,7 +683,7 @@
         class: "token-g",
         "data-name": c.name,
         transform: `translate(${cx} ${cy})`,
-        opacity: down ? 0.55 : 1,
+        opacity: !revealed ? 0.45 : down ? 0.55 : 1,
       })
       const tip = svgEl("title")
       const condStr = (c.conditions || []).map(x => x.name).join(", ")
@@ -747,11 +774,21 @@
       return { x: p.x, y: p.y }
     }
 
-    // Zoom HUD
+    // Zoom HUD (zooms around SVG center rather than (0, 0))
+    function zoomAroundCenter(factor) {
+      const nextZoom = Math.max(0.5, Math.min(4, ui.zoom * factor))
+      const ratio = nextZoom / ui.zoom
+      const cx = totalW / 2
+      const cy = totalH / 2
+      ui.panX = cx - (cx - ui.panX) * ratio
+      ui.panY = cy - (cy - ui.panY) * ratio
+      ui.zoom = nextZoom
+      applyCamera()
+    }
     const hud = el("div", { className: "map-hud" },
-      el("button", { textContent: "−", title: "Zoom out", onclick: () => { ui.zoom = Math.max(0.5, ui.zoom / 1.2); applyCamera() } }),
+      el("button", { textContent: "−", title: "Zoom out", onclick: () => zoomAroundCenter(1 / 1.2) }),
       el("button", { textContent: "Fit", title: "Reset zoom & pan", onclick: () => { ui.zoom = 1; ui.panX = 0; ui.panY = 0; applyCamera() } }),
-      el("button", { textContent: "+", title: "Zoom in", onclick: () => { ui.zoom = Math.min(4, ui.zoom * 1.2); applyCamera() } }),
+      el("button", { textContent: "+", title: "Zoom in", onclick: () => zoomAroundCenter(1.2) }),
     )
     viewport.append(hud)
 
@@ -804,8 +841,10 @@
       }
 
       if (ui.mode === "aoe") {
-        const ox = Math.round((w.x / CELL_PX) * 2) / 2
-        const oy = Math.round((w.y / CELL_PX) * 2) / 2
+        const rawOx = Math.round((w.x / CELL_PX) * 2) / 2
+        const rawOy = Math.round((w.y / CELL_PX) * 2) / 2
+        const ox = Math.max(0, Math.min(cfg.widthCells, rawOx))
+        const oy = Math.max(0, Math.min(cfg.heightCells, rawOy))
         drag = { kind: "aoe", ox, oy, angleDeg: 0 }
         drawAoePreview(previewG, drag, gridScale)
         return
@@ -927,6 +966,22 @@
       }
     })
 
+    function cancelDrag() {
+      if (!drag) return
+      const active = drag
+      drag = null
+      viewport.classList.remove("panning")
+      previewG.replaceChildren()
+      if (active.kind === "token") {
+        active.node.classList.remove("dragging")
+        const span = tokenSpan(active.combatant.sizeCategory)
+        const box = span * CELL_PX
+        active.node.setAttribute("transform", `translate(${active.startPos.x * CELL_PX + box / 2} ${active.startPos.y * CELL_PX + box / 2})`)
+      }
+    }
+    svg.addEventListener("pointercancel", cancelDrag)
+    svg.addEventListener("lostpointercapture", cancelDrag)
+
     section.append(viewport)
 
     // Active AoE hit chips + clear button
@@ -934,8 +989,10 @@
       const list = el("div", { className: "aoe-list" })
       for (const aoe of bm.aoes) {
         const hits = aoeHits[aoe.id] || []
+        const swatch = el("span", { className: "swatch" })
+        swatch.style.backgroundColor = aoe.color || "#e05a2b"
         list.append(el("span", { className: "aoe-chip" },
-          el("span", { className: "swatch", style: `background:${aoe.color || "#e05a2b"}` }),
+          swatch,
           `${aoe.label || aoe.shape} ${aoe.sizeFt}ft · ${hits.length ? hits.join(", ") : "0 hits"}`,
           el("button", { title: "Remove AoE", textContent: "×", onclick: () => act("ui_aoe", { remove: true, id: aoe.id }) }),
         ))
@@ -952,7 +1009,7 @@
     let distSummary = `Theme: ${cfg.theme} · Seed: ${cfg.seed}`
     if (refActor && refActor.position) {
       const near = state.combatants
-        .filter(c => c.name !== refActor.name && c.position)
+        .filter(c => c.name !== refActor.name && c.position && (ui.showHiddenInFog || c.isPersistedCharacter || (c.team || "").toLowerCase() === "party" || isTokenRevealed(c, bm.fog)))
         .map(c => ({ name: c.name, ft: edgeDistanceFt(refActor, c, gridScale) }))
         .sort((a, b) => a.ft - b.ft)
         .slice(0, 4)
@@ -961,7 +1018,7 @@
     }
     section.append(el("div", { className: "meta-strip" },
       el("span", { textContent: distSummary }),
-      el("span", { textContent: `${cfg.theme} · seed ${cfg.seed}` }),
+      el("span", { textContent: `${cfg.theme} · seed ${cfg.seed}${hiddenInFogCount > 0 ? ` · ${hiddenInFogCount} hidden in fog` : ""}` }),
     ))
 
     if (ui.showZones) {
@@ -1002,11 +1059,15 @@
     const root = document.getElementById("root")
     root.replaceChildren()
     if (!state) {
+      ui.selectedName = null
       root.append(el("div", {
         className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty",
         textContent: errorText && !/No encounter is active/.test(errorText) ? errorText : "No fight in progress. Start an encounter to view initiative and the 2D battle map.",
       }))
       return reportSize()
+    }
+    if (ui.selectedName && !state.combatants.some(c => c.name === ui.selectedName)) {
+      ui.selectedName = null
     }
 
     const current = state.currentTurn && state.currentTurn.name

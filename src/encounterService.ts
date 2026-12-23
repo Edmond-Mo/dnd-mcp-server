@@ -1548,8 +1548,8 @@ export function updateEncounterAoe(encounter: Encounter, input: AoeInput) {
     id: input.id?.trim() || shortId("aoe"),
     shape: input.shape,
     ...(input.label ? { label: input.label } : {}),
-    x: input.x,
-    y: input.y,
+    x: Math.max(0, Math.min(map.config.widthCells, input.x)),
+    y: Math.max(0, Math.min(map.config.heightCells, input.y)),
     sizeFt: input.sizeFt,
     angleDeg: input.angleDeg ?? 0,
     ...(input.widthFt !== undefined ? { widthFt: input.widthFt } : {}),
@@ -1589,14 +1589,16 @@ export function updateEncounterMapObject(encounter: Encounter, input: MapObjectI
   if (!input.kind || input.x === undefined || input.y === undefined) {
     throw new Error("Placing a map object requires `kind`, `x`, and `y`.")
   }
+  const ox = Math.max(0, Math.min(map.config.widthCells - 1, Math.round(input.x)))
+  const oy = Math.max(0, Math.min(map.config.heightCells - 1, Math.round(input.y)))
   const obj: MapObject = {
     id: input.id?.trim() || shortId("obj"),
     kind: input.kind,
     ...(input.label ? { label: input.label } : {}),
-    x: Math.max(0, Math.min(map.config.widthCells - 1, Math.round(input.x))),
-    y: Math.max(0, Math.min(map.config.heightCells - 1, Math.round(input.y))),
-    widthCells: Math.max(1, Math.min(map.config.widthCells, Math.round(input.widthCells ?? 1))),
-    heightCells: Math.max(1, Math.min(map.config.heightCells, Math.round(input.heightCells ?? 1))),
+    x: ox,
+    y: oy,
+    widthCells: Math.max(1, Math.min(map.config.widthCells - ox, Math.round(input.widthCells ?? 1))),
+    heightCells: Math.max(1, Math.min(map.config.heightCells - oy, Math.round(input.heightCells ?? 1))),
     ...(input.color ? { color: input.color } : {}),
   }
   encounter.upsertMapObject(obj)

@@ -116,4 +116,24 @@ describe("encounter battle-map service integration", () => {
     updateEncounterMapObject(enc, { remove: true, id: "brazier-1" })
     assert.equal(enc.battleMap?.objects.length, 0)
   })
+
+  test("clamps AoEs, map objects, and fog rects inside map boundaries", () => {
+    const enc = makeTestEncounter()
+    generateEncounterMap(enc, { kind: "dungeon", size: "small", seed: "bounds-test" }) // 20x15
+
+    const aoe = updateEncounterAoe(enc, { id: "edge-aoe", shape: "circle", x: 99, y: -5, sizeFt: 15 })
+    assert.equal(aoe.aoe?.x, 20)
+    assert.equal(aoe.aoe?.y, 0)
+
+    const obj = updateEncounterMapObject(enc, { id: "edge-obj", kind: "wall", x: 18, y: 13, widthCells: 10, heightCells: 10 })
+    assert.equal(obj.object?.x, 18)
+    assert.equal(obj.object?.y, 13)
+    assert.equal(obj.object?.widthCells, 2)
+    assert.equal(obj.object?.heightCells, 2)
+
+    const fog = updateEncounterFog(enc, { enabled: true, reveal: { id: "edge-fog", x: 18, y: 13, w: 10, h: 10 } })
+    const rect = fog.fog.revealed.find(r => r.id === "edge-fog")!
+    assert.equal(rect.x + rect.w, 20)
+    assert.equal(rect.y + rect.h, 15)
+  })
 })

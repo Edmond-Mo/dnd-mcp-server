@@ -46,6 +46,34 @@ describe("battle map generator (Campfire port)", () => {
     assert.ok(wild.grid.cells.some(c => c === 2))
   })
 
+  test("generated caves always have a single 4-connected walkable floor component", () => {
+    for (let i = 0; i < 15; i++) {
+      const cave = generateBattleMap({ kind: "cave", size: "small", seed: `cave-conn-${i}`, complexity: (i % 5) * 0.2 })
+      const { w, h, cells } = cave.grid
+      const floorCount = cells.filter(c => c === 1).length
+      assert.ok(floorCount >= 4, `cave-conn-${i} had too few floor cells: ${floorCount}`)
+      const start = cells.indexOf(1)
+      const visited = new Set<number>([start])
+      const queue = [start]
+      for (let head = 0; head < queue.length; head++) {
+        const cur = queue[head]
+        const cx = cur % w
+        const cy = (cur - cx) / w
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = cx + dx
+          const ny = cy + dy
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+          const ni = ny * w + nx
+          if (cells[ni] === 1 && !visited.has(ni)) {
+            visited.add(ni)
+            queue.push(ni)
+          }
+        }
+      }
+      assert.equal(visited.size, floorCount, `cave-conn-${i} had disconnected floor pockets`)
+    }
+  })
+
   test("autoPlaceCombatants places party and enemies on walkable, non-overlapping cells", () => {
     const map = generateBattleMap({ kind: "dungeon", size: "medium", seed: "ambush-1" })
     const candidates = [
