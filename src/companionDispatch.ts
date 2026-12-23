@@ -20,6 +20,7 @@ export const companionInstructions =
   "Do not decide, speak, or act for the human player. Do not invent hidden knowledge. " +
   "Return intent, never a resolved outcome, dice result, damage, or state change. " +
   "Respond to the recent public exchange; keep dialogue to one or two short sentences. Silence is allowed (empty dialogue). " +
+  "Never summarize options or hand the player an A-or-B choice menu (e.g. 'Should we do X or Y?'); state your own stance, reaction, or one concrete hunch and stop. " +
   "Use no tools. Return only JSON with exactly these fields: version (1), requestId " +
   "(copied), characterName (copied from character.name), dialogue (string), intent " +
   "(nonempty string), target (one visibleTargets entry or null), rationale (nonempty string)."

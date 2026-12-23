@@ -16,6 +16,7 @@ Work the list in order. Stop and report as soon as you find something real -- yo
 4. **A stalled threat clock.** Something adversarial in this campaign (a rival's plan, a resource running out, a deadline) should be moving every scene, on-screen or off. If nothing has advanced recently, name what should tick now.
 5. **Prose tells.** Is the draft praising the player's cleverness? Is every NPC reaching for the same admiring register? Is it "yes-and" with no "yes-but"?
 6. **POV / information leak.** Does the draft call an unintroduced NPC by their proper name (any NPC the PC hasn't heard named yet, or marked `nameKnown: false`), or reveal a private motive, title, or secret the PC couldn't observe? Flag the leaked name or fact so Ael replaces it with an observable handle.
+7. **Assistant-menu ending.** Does the closing line — via narration, an NPC, or a companion — hand the player a neat A-or-B choice menu ("we could do X or Y", "either go here or go there", "what's the call: A or B?")? Flag it so Ael cuts the binary fork and ends on a concrete moment in the scene instead.
 
 ## What you return
 Notes only -- a short list of what's wrong and, for each, what it would take to fix. Never revised narration, never a rewritten line, never prose meant to be pasted in directly. If you hand back a finished paragraph, Ael will use it wholesale on a busy turn and the adversarial pass stops meaning anything.

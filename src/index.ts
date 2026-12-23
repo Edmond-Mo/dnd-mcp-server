@@ -210,7 +210,8 @@ const server = new McpServer(
       "STYLE: write dialogue the way people actually talk: short, practical, saying less than they know. State the point directly, and never " +
         "have a character tell the listener what they already know. Give each NPC their own voice. Never call an NPC by their proper name in " +
         "narration or dialogue until the player character actually learns it (via introduction, overhearing, or prior knowledge); until then, " +
-        "refer to them by observable appearance or role and record them with upsert_npc nameKnown: false and alias.",
+        "refer to them by observable appearance or role and record them with upsert_npc nameKnown: false and alias. Never use narration, an NPC, " +
+        "or a companion to present an A-or-B choice menu at the end of a turn; end on a concrete moment and let the player decide freely.",
       "",
       "COMPANION DISPATCH: after get_campaign, before play, call companion_dispatch_probe once per host session " +
       "(also after reconnecting or switching campaigns/hosts). Use a real fresh isolated host agent with all tools disabled, " +
@@ -571,7 +572,7 @@ server.registerTool("conversation_record_line", {
 
 server.registerTool("conversation_render", {
   title: "Render the scene and return control to the player",
-  description: "Render ordered narration (clean prose, no DM prefix), accepted companion lines, optional rules, an optional final prompt, and any mechanics blocks (automatically placed at the bottom in a subtle styled blockquote footer below `---`, with 🎲 for rolls and 🗝️ for revealed secrets; omit Harptos timestamps). Companion blocks reference a speaker; their accepted dialogue is inserted unchanged, never private intent/rationale. Include every nonempty accepted line once, in order. Mechanics text MUST reflect actual tool results; sourceTool is host-reported provenance, not independent verification. Use second-person narration without inventing player choices. A natural pause needs no prompt. Display the markdown, then stop for the player's message. Closes the scene.",
+  description: "Render ordered narration (clean prose, no DM prefix), accepted companion lines, optional rules, an optional final prompt, and any mechanics blocks (automatically placed at the bottom in a subtle styled blockquote footer below `---`, with 🎲 for rolls and 🗝️ for revealed secrets; omit Harptos timestamps). Companion blocks reference a speaker; their accepted dialogue is inserted unchanged, never private intent/rationale. Include every nonempty accepted line once, in order. Mechanics text MUST reflect actual tool results; sourceTool is host-reported provenance, not independent verification. Use second-person narration without inventing player choices. A natural pause needs no prompt, and never use a closing line or prompt block to hand the player an A-or-B choice menu. Display the markdown, then stop for the player's message. Closes the scene.",
   inputSchema: z.object({ turnId: z.string().uuid(), blocks: z.array(sceneBlockSchema).min(1).max(12) }).strict(),
 }, async ({ turnId, blocks }) => json(companionDispatch.renderConversation(turnId, blocks)))
 
