@@ -3,66 +3,146 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Encounter</title>
+<title>Encounter & Battle Map</title>
 <!--
-  The live encounter view, served as an MCP App (ui://dnd/encounter). Self-contained on purpose:
-  no external scripts, fonts or bundler. It speaks the MCP Apps postMessage protocol directly:
-  ui/initialize handshake, then on every ui/notifications/tool-result it re-reads get_encounter and
-  re-renders. HP and condition edits go through the app-only ui_adjust_hp / ui_toggle_condition tools,
-  so they hit the same encounter (and character sheets) the DM's tools do.
+  Live encounter tracker & 2D battle map, served as an MCP App (ui://dnd/encounter).
+  Self-contained (no external scripts, fonts, or bundler; CSP-safe under default-src 'none').
+  Procedural map & VTT geometry adapted from Campfire (https://github.com/AwsomeFox/campfire, MIT).
+  Speaks SEP-1865 MCP Apps JSON-RPC over postMessage: ui/initialize handshake, refreshes on
+  ui/notifications/tool-result via ui_get_battle_map, and persists interactive edits eagerly via
+  app-only tools (ui_adjust_hp, ui_toggle_condition, ui_generate_map, ui_move_token, ui_aoe, ui_fog).
 -->
 <style>
   :root {
-    --ink: #1E2530; --ink-soft: #4B5563; --bg: #E7E6DC; --surface: #FBFAF6; --surface-2: #EFEEE4;
-    --border: #C9C7B8; --accent: #A15A2A; --accent-soft: #EADFCF; --good: #4B7A5E; --warn: #A9791F;
-    --danger: #8C2F2F; --danger-soft: #F0DAD5; --arcane: #6B4E71; --arcane-soft: #E7DCE8;
+    --ink: var(--color-text-primary, #1E2530);
+    --ink-soft: var(--color-text-secondary, #4B5563);
+    --bg: var(--color-background-secondary, #E7E6DC);
+    --surface: var(--color-background-primary, #FBFAF6);
+    --surface-2: var(--color-background-tertiary, #EFEEE4);
+    --border: var(--color-border-primary, #C9C7B8);
+    --accent: #A15A2A;
+    --accent-soft: #EADFCF;
+    --good: #4B7A5E;
+    --warn: #A9791F;
+    --danger: #8C2F2F;
+    --danger-soft: #F0DAD5;
+    --arcane: #6B4E71;
+    --arcane-soft: #E7DCE8;
+    --map-stage: #1A1D24;
     --font-display: Georgia, "Times New Roman", serif;
-    --font-body: -apple-system, "Segoe UI", system-ui, sans-serif;
+    --font-body: var(--font-sans, -apple-system, "Segoe UI", system-ui, sans-serif);
     --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
   }
   :root[data-theme="dark"] {
-    --ink: #E7E6DC; --ink-soft: #A9AEB8; --bg: #151920; --surface: #1D222B; --surface-2: #242A34;
-    --border: #343B47; --accent: #D08A4C; --accent-soft: #3A2C1C; --good: #7BAE8C; --warn: #D6B04C;
-    --danger: #D97E7E; --danger-soft: #3A2222; --arcane: #B090B8; --arcane-soft: #302638;
+    --ink: var(--color-text-primary, #E7E6DC);
+    --ink-soft: var(--color-text-secondary, #A9AEB8);
+    --bg: var(--color-background-secondary, #151920);
+    --surface: var(--color-background-primary, #1D222B);
+    --surface-2: var(--color-background-tertiary, #242A34);
+    --border: var(--color-border-primary, #343B47);
+    --accent: #D08A4C;
+    --accent-soft: #3A2C1C;
+    --good: #7BAE8C;
+    --warn: #D6B04C;
+    --danger: #D97E7E;
+    --danger-soft: #3A2222;
+    --arcane: #B090B8;
+    --arcane-soft: #302638;
+    --map-stage: #101319;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 12px; background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font-body); }
-  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
-  h1 { font: 600 18px var(--font-display); margin: 0; }
-  .round { font-family: var(--font-mono); color: var(--ink-soft); }
-  .banner { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; }
-  .board { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; }
-  @media (max-width: 560px) { .board { grid-template-columns: 1fr; } }
+  body { margin: 0; padding: 10px; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-body); }
+  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  h1 { font: 600 17px var(--font-display); margin: 0; }
+  .round { font-family: var(--font-mono); color: var(--ink-soft); font-size: 12px; }
+  .turn-pill { font-size: 12px; background: var(--accent-soft); border: 1px solid var(--accent); color: var(--ink); padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+  .banner { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; font-size: 12px; }
+  .error-banner { border-color: var(--danger); background: var(--danger-soft); }
+
+  .board { display: grid; grid-template-columns: minmax(250px, 310px) minmax(0, 1fr); gap: 10px; align-items: start; }
+  @media (max-width: 720px) { .board { grid-template-columns: 1fr; } }
+
   section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
-  h2 { font: 600 13px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin: 0 0 8px; }
+  h2 { font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
   ol { list-style: none; margin: 0; padding: 0; }
-  li.row { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; padding: 6px; border-radius: 6px; }
+  li.row { display: grid; grid-template-columns: 24px 1fr auto; gap: 6px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
   li.row + li.row { border-top: 1px solid var(--surface-2); }
+  li.row:hover { background: var(--surface-2); }
   li.current { background: var(--accent-soft); outline: 1px solid var(--accent); }
-  li.out { opacity: .5; }
-  .init { font-family: var(--font-mono); color: var(--ink-soft); text-align: right; }
+  li.selected { outline: 2px solid var(--good); }
+  li.out { opacity: .52; }
+  .init { font-family: var(--font-mono); color: var(--ink-soft); text-align: right; font-size: 12px; }
   .name { font-weight: 600; }
-  .tag { font-size: 11px; color: var(--ink-soft); margin-left: 6px; }
-  .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .tag { font-size: 11px; color: var(--ink-soft); margin-left: 5px; }
+  .bar { height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 3px; }
   .bar > span { display: block; height: 100%; background: var(--good); }
   .bar.bloodied > span { background: var(--warn); }
   .bar.down > span { background: var(--danger); }
-  .hp { font-family: var(--font-mono); white-space: nowrap; }
-  .hp button { font: inherit; width: 22px; height: 22px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 4px; cursor: pointer; padding: 0; }
-  .chips { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
-  .chip { font-size: 11px; background: var(--arcane-soft); color: var(--arcane); border-radius: 10px; padding: 1px 7px; border: 0; cursor: pointer; }
+  .hp { font-family: var(--font-mono); white-space: nowrap; text-align: right; font-size: 12px; }
+  .hp button { font: inherit; width: 20px; height: 20px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 4px; cursor: pointer; padding: 0; }
+  .hp button:hover { border-color: var(--accent); }
+  .chips { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 3px; }
+  .chip { font-size: 11px; background: var(--arcane-soft); color: var(--arcane); border-radius: 10px; padding: 1px 6px; border: 0; cursor: pointer; }
   .chip.add { background: transparent; border: 1px dashed var(--border); color: var(--ink-soft); }
-  .chip input { font: inherit; width: 90px; border: 0; background: transparent; color: var(--ink); outline: none; }
-  .next { margin-top: 8px; color: var(--ink-soft); font-size: 13px; }
-  .zones { display: grid; gap: 6px; }
-  .zone { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px; }
-  .zone b { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin-right: 6px; }
-  .token { display: inline-block; font-size: 12px; background: var(--surface-2); border-radius: 10px; padding: 1px 8px; margin: 2px 3px 0 0; }
-  .token.party { background: var(--accent-soft); }
-  .empty, .error { color: var(--ink-soft); padding: 20px; text-align: center; }
-  .error { color: var(--danger); }
-  .error-banner { border-color: var(--danger); background: var(--danger-soft); }
+  .chip input { font: inherit; width: 78px; border: 0; background: transparent; color: var(--ink); outline: none; }
+  .next { margin-top: 7px; color: var(--ink-soft); font-size: 12px; }
   .temp { color: var(--accent); }
+
+  /* Toolbar & controls */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .btn { font: 12px var(--font-body); padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  .btn.danger { color: var(--danger); }
+  .seg .btn { border: 0; border-right: 1px solid var(--border); border-radius: 0; }
+  .seg .btn:last-child { border-right: 0; }
+  select, input.ctrl { font: 12px var(--font-body); padding: 3px 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 5px; }
+  .subbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; }
+  .subbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
+
+  /* Battle map stage */
+  .map-viewport {
+    position: relative;
+    width: 100%;
+    height: 440px;
+    background: var(--map-stage);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+  }
+  .map-viewport.mode-move { cursor: grab; }
+  .map-viewport.mode-move.panning { cursor: grabbing; }
+  .map-viewport.mode-ruler, .map-viewport.mode-aoe, .map-viewport.mode-fog { cursor: crosshair; }
+  .map-svg { width: 100%; height: 100%; display: block; }
+  .token-g { cursor: grab; }
+  .token-g.dragging { cursor: grabbing; }
+  .map-hud { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; background: rgba(20, 24, 32, 0.82); padding: 4px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); }
+  .map-hud button { font: 12px var(--font-mono); min-width: 26px; height: 24px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.08); color: #F2F0E8; border-radius: 4px; cursor: pointer; padding: 0 6px; }
+  .map-hud button:hover { background: rgba(255,255,255,0.2); }
+  .map-badge { position: absolute; left: 8px; top: 8px; background: rgba(20, 24, 32, 0.82); color: #F2F0E8; font: 11px var(--font-mono); padding: 3px 7px; border-radius: 4px; pointer-events: none; border: 1px solid rgba(255,255,255,0.12); }
+
+  .meta-strip { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; font-size: 11px; color: var(--ink-soft); }
+  .aoe-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .aoe-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
+  .aoe-chip button { border: 0; background: transparent; color: var(--danger); cursor: pointer; font-weight: 700; padding: 0 2px; }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* Zones fallback & compact drawer */
+  .zones { display: grid; gap: 6px; margin-top: 6px; }
+  .zone { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 32px; }
+  .zone b { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin-right: 6px; }
+  .ztoken { display: inline-block; font-size: 12px; background: var(--surface-2); border-radius: 10px; padding: 1px 8px; margin: 2px 3px 0 0; }
+  .ztoken.party { background: var(--accent-soft); }
+  .gen-card { background: var(--surface-2); border: 1px dashed var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+  .gen-card p { margin: 0 0 8px; color: var(--ink-soft); font-size: 12px; }
+  .empty, .error { color: var(--ink-soft); padding: 24px 12px; text-align: center; }
+  .error { color: var(--danger); }
 </style>
 </head>
 <body>
@@ -70,10 +150,37 @@
 <script>
   "use strict"
   const PROTOCOL_VERSION = "2026-01-26"
+  const CELL_PX = 40
+  const AXIS_PAD = 22
+  const SVG_NS = "http://www.w3.org/2000/svg"
+
   let nextId = 1
   const pending = new Map()
   let state = null
-  let lastError = null // the last failed edit, shown until the next successful one
+  let mapSvg = null
+  let aoeHits = {}
+  let lastError = null
+
+  // Interactive UI state (ephemeral; persisted edits go eagerly through ui_* tools)
+  const ui = {
+    mode: "move", // move | ruler | aoe | fog
+    selectedName: null,
+    showGenPanel: false,
+    showZones: false,
+    genKind: "dungeon",
+    genSize: "small",
+    genTheme: "",
+    genFog: false,
+    aoeShape: "circle",
+    aoeSizeFt: 20,
+    aoeLabel: "",
+    aoeColor: "#e05a2b",
+    // Viewport camera in map SVG coordinates
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    cameraKey: null,
+  }
 
   const send = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
   const request = (method, params) =>
@@ -94,58 +201,828 @@
       return
     }
     if (message.method === "ui/notifications/tool-result") refresh()
-    else if (message.method === "ui/notifications/host-context-changed") applyTheme(message.params)
-    else if (message.id !== undefined) send({ id: message.id, result: {} }) // ping, teardown: acknowledge
+    else if (message.method === "ui/notifications/host-context-changed") applyHostContext(message.params)
+    else if (message.id !== undefined) send({ id: message.id, result: {} })
   })
 
-  function applyTheme(context) {
-    if (context && context.theme) document.documentElement.dataset.theme = context.theme
+  function applyHostContext(context) {
+    if (!context) return
+    if (context.theme) document.documentElement.dataset.theme = context.theme
+    if (context.styles && context.styles.variables) {
+      const style = document.documentElement.style
+      for (const [k, v] of Object.entries(context.styles.variables)) {
+        if (typeof v === "string") style.setProperty(k, v)
+      }
+    }
   }
 
   function reportSize() {
-    send({ method: "ui/notifications/size-changed", params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } })
+    send({
+      method: "ui/notifications/size-changed",
+      params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight },
+    })
   }
 
   async function refresh() {
     try {
-      const result = await callTool("get_encounter")
+      const result = await callTool("ui_get_battle_map")
       const text = result.content && result.content[result.content.length - 1] && result.content[result.content.length - 1].text
-      state = result.isError ? null : JSON.parse(text)
-      render(result.isError ? text : null)
+      if (result.isError) throw new Error(text || "Failed to load encounter")
+      const payload = JSON.parse(text)
+      state = payload.encounter || null
+      mapSvg = payload.mapSvg || null
+      aoeHits = payload.aoeHits || {}
+      render(null)
     } catch (error) {
-      render(error.message)
+      // Fallback to get_encounter if ui_get_battle_map isn't available
+      try {
+        const res = await callTool("get_encounter")
+        const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+        state = res.isError ? null : JSON.parse(text)
+        mapSvg = null
+        aoeHits = {}
+        render(res.isError ? text : null)
+      } catch (e2) {
+        render(e2.message || error.message)
+      }
     }
   }
 
   async function act(name, args) {
     try {
       const result = await callTool(name, args)
-      if (result.isError) throw new Error(result.content[0].text)
+      if (result.isError) throw new Error(result.content && result.content[0] ? result.content[0].text : "Tool error")
       lastError = null
     } catch (error) {
       lastError = error.message
     }
-    refresh()
+    await refresh()
+  }
+
+  // ---------- Geometry helpers (mirrors src/map/geometry.ts) ----------
+
+  function tokenSpan(sizeCategory) {
+    const s = (sizeCategory || "").trim().toLowerCase()
+    if (s === "large") return 2
+    if (s === "huge") return 3
+    if (s === "gargantuan") return 4
+    return 1
+  }
+
+  function tokenScale(sizeCategory) {
+    const s = (sizeCategory || "").trim().toLowerCase()
+    if (s === "tiny") return 0.55
+    if (s === "small") return 0.78
+    return 0.88
+  }
+
+  function chebyshevFt(dx, dy, gridScale) {
+    return Math.max(Math.abs(dx), Math.abs(dy)) * gridScale
+  }
+
+  function edgeDistanceFt(a, b, gridScale) {
+    if (!a.position || !b.position) return null
+    const sa = tokenSpan(a.sizeCategory)
+    const sb = tokenSpan(b.sizeCategory)
+    const dx = a.position.x + sa - 1 < b.position.x
+      ? b.position.x - (a.position.x + sa - 1)
+      : b.position.x + sb - 1 < a.position.x
+        ? a.position.x - (b.position.x + sb - 1)
+        : 0
+    const dy = a.position.y + sa - 1 < b.position.y
+      ? b.position.y - (a.position.y + sa - 1)
+      : b.position.y + sb - 1 < a.position.y
+        ? a.position.y - (b.position.y + sb - 1)
+        : 0
+    return Math.max(dx, dy) * gridScale
+  }
+
+  function initials(name) {
+    const parts = String(name || "?").trim().split(/\s+/)
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+    const last = parts[parts.length - 1]
+    if (/^\d+$/.test(last)) return (parts[0].slice(0, 2) + last).toUpperCase()
+    return (parts[0][0] + last[0]).toUpperCase()
+  }
+
+  function aoePointsPx(aoe, gridScale) {
+    const ox = aoe.x * CELL_PX
+    const oy = aoe.y * CELL_PX
+    const len = (aoe.sizeFt / gridScale) * CELL_PX
+    const rad = ((aoe.angleDeg || 0) * Math.PI) / 180
+    const dx = Math.cos(rad), dy = Math.sin(rad)
+    const px = -dy, py = dx
+    const fx = ox + dx * len, fy = oy + dy * len
+    if (aoe.shape === "cone") {
+      const half = len / 2
+      return `${ox},${oy} ${fx + px * half},${fy + py * half} ${fx - px * half},${fy - py * half}`
+    }
+    const widthPx = aoe.shape === "cube" ? len : ((aoe.widthFt || gridScale) / gridScale) * CELL_PX
+    const half = widthPx / 2
+    return `${ox + px * half},${oy + py * half} ${fx + px * half},${fy + py * half} ${fx - px * half},${fy - py * half} ${ox - px * half},${oy - py * half}`
+  }
+
+  const OBJ_STYLE = {
+    wall: { fill: "#3b3f4a", stroke: "#181b22", glyph: "■" },
+    door: { fill: "#8c5a2b", stroke: "#f3d5a5", glyph: "▯" },
+    pillar: { fill: "#6e737f", stroke: "#2b2f38", glyph: "●" },
+    difficult_terrain: { fill: "#7a663e", stroke: "#cbb37c", glyph: "≈" },
+    water: { fill: "#28658c", stroke: "#7ec8f2", glyph: "〰" },
+    fire: { fill: "#c9461d", stroke: "#ffd166", glyph: "🔥" },
+    trap: { fill: "#9e2a4b", stroke: "#ffb3c6", glyph: "▲" },
+    prop: { fill: "#5a6b5c", stroke: "#c4d7c6", glyph: "◆" },
+    marker: { fill: "#6f42c1", stroke: "#e2d4ff", glyph: "★" },
   }
 
   const el = (tag, props = {}, ...children) => {
     const node = Object.assign(document.createElement(tag), props)
-    for (const child of children) node.append(child)
+    for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child)
     return node
   }
+
+  const svgEl = (tag, attrs = {}, ...children) => {
+    const node = document.createElementNS(SVG_NS, tag)
+    for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) node.setAttribute(k, String(v))
+    for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child)
+    return node
+  }
+
+  // ---------- Generator panel builder ----------
+
+  function buildGeneratorControls(compact) {
+    const kindSel = el("select", { onchange: e => { ui.genKind = e.target.value } },
+      el("option", { value: "dungeon", selected: ui.genKind === "dungeon", textContent: "Dungeon" }),
+      el("option", { value: "cave", selected: ui.genKind === "cave", textContent: "Cave" }),
+      el("option", { value: "wilderness", selected: ui.genKind === "wilderness", textContent: "Wilderness" }),
+    )
+    const sizeSel = el("select", { onchange: e => { ui.genSize = e.target.value } },
+      el("option", { value: "small", selected: ui.genSize === "small", textContent: "Small (20×15)" }),
+      el("option", { value: "medium", selected: ui.genSize === "medium", textContent: "Medium (30×22)" }),
+      el("option", { value: "large", selected: ui.genSize === "large", textContent: "Large (40×30)" }),
+    )
+    const themeSel = el("select", { onchange: e => { ui.genTheme = e.target.value } },
+      el("option", { value: "", selected: ui.genTheme === "", textContent: "Theme: Auto" }),
+      el("option", { value: "stone", selected: ui.genTheme === "stone", textContent: "Stone" }),
+      el("option", { value: "cavern", selected: ui.genTheme === "cavern", textContent: "Cavern" }),
+      el("option", { value: "forest", selected: ui.genTheme === "forest", textContent: "Forest" }),
+      el("option", { value: "crypt", selected: ui.genTheme === "crypt", textContent: "Crypt" }),
+    )
+    const fogChk = el("input", { type: "checkbox", checked: ui.genFog, onchange: e => { ui.genFog = e.target.checked } })
+    const goBtn = el("button", {
+      className: "btn primary",
+      textContent: compact ? "Generate" : "Generate Battle Map",
+      onclick: async () => {
+        ui.showGenPanel = false
+        ui.cameraKey = null
+        const args = { kind: ui.genKind, size: ui.genSize, fogEnabled: ui.genFog }
+        if (ui.genTheme) args.theme = ui.genTheme
+        await act("ui_generate_map", args)
+      },
+    })
+    return el("div", { className: "subbar" },
+      el("label", {}, "Layout", kindSel),
+      el("label", {}, "Size", sizeSel),
+      themeSel,
+      el("label", {}, fogChk, "Fog"),
+      goBtn,
+    )
+  }
+
+  // ---------- Zones drawer ----------
+
+  function buildZonesView() {
+    const zones = el("div", { className: "zones" })
+    for (const zone of ["melee", "near", "far"]) {
+      const box = el("div", { className: "zone" }, el("b", { textContent: zone }))
+      for (const c of state.combatants.filter(c => c.zone === zone)) {
+        box.append(el("span", { className: `ztoken${c.isPersistedCharacter ? " party" : ""}`, textContent: c.name }))
+      }
+      zones.append(box)
+    }
+    const unplaced = state.combatants.filter(c => !c.zone).map(c => c.name)
+    return el("div", {}, zones, unplaced.length ? el("div", { className: "next", textContent: `Not placed: ${unplaced.join(", ")}` }) : null)
+  }
+
+  // ---------- Interactive SVG Battle Map ----------
+
+  function buildBattleMapSection() {
+    const bm = state.battleMap
+    const section = el("section")
+
+    if (!bm) {
+      section.append(
+        el("h2", {}, "Battle Map & Zones"),
+        el("div", { className: "gen-card" },
+          el("p", { textContent: "No 2D battle map yet for this encounter. Generate a procedural dungeon, cave, or wilderness map (tokens auto-place onto walkable squares) or use classic zones below." }),
+          buildGeneratorControls(false),
+        ),
+        buildZonesView(),
+      )
+      return section
+    }
+
+    const cfg = bm.config
+    const mapW = cfg.widthCells * CELL_PX
+    const mapH = cfg.heightCells * CELL_PX
+    const totalW = mapW + AXIS_PAD
+    const totalH = mapH + AXIS_PAD
+    const gridScale = cfg.gridScale || 5
+
+    // Header + toolbar
+    const modeSeg = el("div", { className: "seg" })
+    for (const [m, label] of [["move", "Move"], ["ruler", "Ruler"], ["aoe", "AoE"], ["fog", "Fog"]]) {
+      modeSeg.append(el("button", {
+        className: `btn${ui.mode === m ? " active" : ""}`,
+        textContent: label,
+        onclick: () => { ui.mode = m; render(null) },
+      }))
+    }
+    const toolbar = el("div", { className: "toolbar" },
+      modeSeg,
+      el("button", {
+        className: `btn${bm.fog.enabled ? " active" : ""}`,
+        textContent: bm.fog.enabled ? "Fog: On" : "Fog: Off",
+        onclick: () => act("ui_fog", { enabled: !bm.fog.enabled }),
+      }),
+      el("button", {
+        className: `btn${ui.showGenPanel ? " active" : ""}`,
+        textContent: "New Map",
+        onclick: () => { ui.showGenPanel = !ui.showGenPanel; render(null) },
+      }),
+      el("button", {
+        className: `btn${ui.showZones ? " active" : ""}`,
+        textContent: "Zones",
+        onclick: () => { ui.showZones = !ui.showZones; render(null) },
+      }),
+    )
+
+    section.append(
+      el("h2", {},
+        el("span", { textContent: `Battle Map · ${cfg.kind} (${cfg.widthCells}×${cfg.heightCells})` }),
+        el("span", { textContent: `${gridScale} ft / sq` }),
+      ),
+      toolbar,
+    )
+
+    if (ui.showGenPanel) section.append(buildGeneratorControls(true))
+
+    if (ui.mode === "aoe") {
+      const shapeSel = el("select", { onchange: e => { ui.aoeShape = e.target.value } },
+        el("option", { value: "circle", selected: ui.aoeShape === "circle", textContent: "Circle (Radius)" }),
+        el("option", { value: "cone", selected: ui.aoeShape === "cone", textContent: "Cone (5e)" }),
+        el("option", { value: "line", selected: ui.aoeShape === "line", textContent: "Line (5 ft wide)" }),
+        el("option", { value: "cube", selected: ui.aoeShape === "cube", textContent: "Cube" }),
+      )
+      const sizeSel = el("select", { onchange: e => { ui.aoeSizeFt = Number(e.target.value) } },
+        ...[5, 10, 15, 20, 30, 40, 60].map(ft => el("option", { value: String(ft), selected: ui.aoeSizeFt === ft, textContent: `${ft} ft` })),
+      )
+      const labelInp = el("input", {
+        className: "ctrl",
+        placeholder: "Label (e.g. Fireball)",
+        value: ui.aoeLabel,
+        style: "width: 130px",
+        oninput: e => { ui.aoeLabel = e.target.value },
+      })
+      const colorInp = el("input", {
+        type: "color",
+        value: ui.aoeColor,
+        style: "width: 26px; height: 22px; padding: 0; border: 1px solid var(--border); background: none;",
+        oninput: e => { ui.aoeColor = e.target.value },
+      })
+      section.append(el("div", { className: "subbar" },
+        el("label", {}, "Shape", shapeSel),
+        el("label", {}, "Size", sizeSel),
+        labelInp,
+        colorInp,
+        el("span", { textContent: "Click or drag on map to place" }),
+      ))
+    } else if (ui.mode === "fog") {
+      section.append(el("div", { className: "subbar" },
+        el("span", { textContent: "Drag on map to reveal area" }),
+        el("button", { className: "btn", textContent: "Reveal 30 ft around party", onclick: () => act("ui_fog", { enabled: true, revealPartyRadiusFt: 30 }) }),
+        el("button", { className: "btn danger", textContent: "Re-shroud all", onclick: () => act("ui_fog", { enabled: true, clear: true }) }),
+      ))
+    } else if (ui.mode === "ruler") {
+      section.append(el("div", { className: "subbar" },
+        el("span", { textContent: "Drag anywhere on the map to measure D&D 5e grid distance." }),
+      ))
+    }
+
+    // Viewport container
+    const viewport = el("div", { className: `map-viewport mode-${ui.mode}` })
+    const hudBadge = el("div", { className: "map-badge", textContent: ui.mode === "move" ? "Drag tokens to move · Drag map to pan · Scroll to zoom" : `Mode: ${ui.mode}` })
+
+    const svg = svgEl("svg", { class: "map-svg", viewBox: `0 0 ${totalW} ${totalH}` })
+    const cameraG = svgEl("g", { class: "camera" })
+
+    // Axis coordinates (0..W-1 along top, 0..H-1 along left)
+    const axisG = svgEl("g", { "pointer-events": "none" })
+    axisG.append(svgEl("rect", { x: 0, y: 0, width: totalW, height: AXIS_PAD, fill: "#13161d" }))
+    axisG.append(svgEl("rect", { x: 0, y: 0, width: AXIS_PAD, height: totalH, fill: "#13161d" }))
+    for (let x = 0; x < cfg.widthCells; x++) {
+      const t = svgEl("text", {
+        x: AXIS_PAD + x * CELL_PX + CELL_PX / 2,
+        y: 14,
+        "text-anchor": "middle",
+        fill: "#8f98a8",
+        "font-size": 10,
+        "font-family": "ui-monospace, Consolas, monospace",
+      })
+      t.textContent = String(x)
+      axisG.append(t)
+    }
+    for (let y = 0; y < cfg.heightCells; y++) {
+      const t = svgEl("text", {
+        x: AXIS_PAD - 5,
+        y: AXIS_PAD + y * CELL_PX + CELL_PX / 2 + 3,
+        "text-anchor": "end",
+        fill: "#8f98a8",
+        "font-size": 10,
+        "font-family": "ui-monospace, Consolas, monospace",
+      })
+      t.textContent = String(y)
+      axisG.append(t)
+    }
+    cameraG.append(axisG)
+
+    // World layer translated by AXIS_PAD so (0, 0) matches cell (0, 0)
+    const worldG = svgEl("g", { transform: `translate(${AXIS_PAD} ${AXIS_PAD})` })
+
+    // Procedural SVG background via CSP-safe data URI
+    if (mapSvg) {
+      const encoded = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(mapSvg)
+      worldG.append(svgEl("image", { href: encoded, x: 0, y: 0, width: mapW, height: mapH, preserveAspectRatio: "none" }))
+    } else {
+      worldG.append(svgEl("rect", { x: 0, y: 0, width: mapW, height: mapH, fill: "#2b2b33" }))
+    }
+
+    // Map Objects layer
+    const objectsG = svgEl("g", { class: "objects-layer" })
+    for (const obj of bm.objects || []) {
+      const st = OBJ_STYLE[obj.kind] || OBJ_STYLE.prop
+      const ox = obj.x * CELL_PX
+      const oy = obj.y * CELL_PX
+      const ow = (obj.widthCells || 1) * CELL_PX
+      const oh = (obj.heightCells || 1) * CELL_PX
+      const g = svgEl("g")
+      const title = svgEl("title")
+      title.textContent = `${obj.label || obj.kind} (${obj.kind}) @ (${obj.x}, ${obj.y})`
+      g.append(title)
+      g.append(svgEl("rect", {
+        x: ox + 2, y: oy + 2, width: Math.max(4, ow - 4), height: Math.max(4, oh - 4), rx: 4,
+        fill: obj.color || st.fill, "fill-opacity": 0.72, stroke: st.stroke, "stroke-width": 1.5,
+      }))
+      const lbl = svgEl("text", {
+        x: ox + ow / 2, y: oy + oh / 2 + 4, "text-anchor": "middle",
+        fill: "#fff", "font-size": obj.label ? 10 : 14, "font-weight": 600, "pointer-events": "none",
+      })
+      lbl.textContent = obj.label ? obj.label.slice(0, 10) : st.glyph
+      g.append(lbl)
+      objectsG.append(g)
+    }
+    worldG.append(objectsG)
+
+    // AoE Templates layer
+    const aoesG = svgEl("g", { class: "aoes-layer" })
+    for (const aoe of bm.aoes || []) {
+      const color = aoe.color || "#e05a2b"
+      const hits = aoeHits[aoe.id] || []
+      const g = svgEl("g")
+      const title = svgEl("title")
+      title.textContent = `${aoe.label || aoe.shape} (${aoe.sizeFt} ft) — ${hits.length ? "Hits: " + hits.join(", ") : "No hits"}`
+      g.append(title)
+      if (aoe.shape === "circle") {
+        g.append(svgEl("circle", {
+          cx: aoe.x * CELL_PX, cy: aoe.y * CELL_PX, r: (aoe.sizeFt / gridScale) * CELL_PX,
+          fill: color, "fill-opacity": 0.24, stroke: color, "stroke-width": 2, "stroke-dasharray": "6 4",
+        }))
+      } else {
+        g.append(svgEl("polygon", {
+          points: aoePointsPx(aoe, gridScale),
+          fill: color, "fill-opacity": 0.24, stroke: color, "stroke-width": 2, "stroke-dasharray": "6 4",
+        }))
+      }
+      g.append(svgEl("circle", { cx: aoe.x * CELL_PX, cy: aoe.y * CELL_PX, r: 3.5, fill: color }))
+      const badge = svgEl("text", {
+        x: aoe.x * CELL_PX, y: aoe.y * CELL_PX - 6, "text-anchor": "middle",
+        fill: "#fff", stroke: "#111", "stroke-width": 2.5, "paint-order": "stroke",
+        "font-size": 10, "font-weight": 700, "pointer-events": "none",
+      })
+      badge.textContent = `${aoe.label || aoe.shape} ${aoe.sizeFt}ft${hits.length ? ` (${hits.length})` : ""}`
+      g.append(badge)
+      aoesG.append(g)
+    }
+    worldG.append(aoesG)
+
+    // Fog of War mask layer (above terrain/objects, below active tokens so DM/player can always see & move tokens)
+    if (bm.fog && bm.fog.enabled) {
+      const maskId = `fog-mask-${state.version || 0}`
+      const defs = svgEl("defs")
+      const mask = svgEl("mask", { id: maskId })
+      mask.append(svgEl("rect", { x: 0, y: 0, width: mapW, height: mapH, fill: "white" }))
+      for (const r of bm.fog.revealed || []) {
+        mask.append(svgEl("rect", { x: r.x * CELL_PX, y: r.y * CELL_PX, width: r.w * CELL_PX, height: r.h * CELL_PX, fill: "black" }))
+      }
+      defs.append(mask)
+      worldG.append(defs)
+      worldG.append(svgEl("rect", {
+        x: 0, y: 0, width: mapW, height: mapH,
+        fill: "#0b0e14", "fill-opacity": 0.86, mask: `url(#${maskId})`, "pointer-events": "none",
+      }))
+    }
+
+    // Tokens layer
+    const currentName = state.currentTurn && state.currentTurn.name
+    const tokensG = svgEl("g", { class: "tokens-layer" })
+    const tokenEls = new Map()
+
+    for (const c of state.combatants) {
+      if (!c.position) continue
+      const span = tokenSpan(c.sizeCategory)
+      const scale = tokenScale(c.sizeCategory)
+      const box = span * CELL_PX
+      const cx = c.position.x * CELL_PX + box / 2
+      const cy = c.position.y * CELL_PX + box / 2
+      const r = (box * scale) / 2
+      const isParty = c.isPersistedCharacter || (c.team || "").toLowerCase() === "party"
+      const isCurrent = c.name === currentName
+      const isSelected = c.name === ui.selectedName
+      const down = c.hp <= 0
+      const ratio = c.maxHp > 0 ? Math.max(0, Math.min(1, c.hp / c.maxHp)) : 0
+      const fill = isParty ? "#2d4a3e" : "#5a262a"
+      const stroke = isCurrent ? "#f5c451" : isParty ? "#d49b54" : "#d96b6b"
+
+      const g = svgEl("g", {
+        class: "token-g",
+        "data-name": c.name,
+        transform: `translate(${cx} ${cy})`,
+        opacity: down ? 0.55 : 1,
+      })
+      const tip = svgEl("title")
+      const condStr = (c.conditions || []).map(x => x.name).join(", ")
+      tip.textContent = `${c.name} · HP ${c.hp}/${c.maxHp} · AC ${c.ac} · (${c.position.x}, ${c.position.y})${c.sizeCategory ? " · " + c.sizeCategory : ""}${condStr ? " · " + condStr : ""}`
+      g.append(tip)
+
+      // Footprint square guide for Large+ creatures
+      if (span > 1) {
+        g.append(svgEl("rect", {
+          x: -box / 2 + 1, y: -box / 2 + 1, width: box - 2, height: box - 2, rx: 6,
+          fill: stroke, "fill-opacity": 0.14, stroke, "stroke-width": 1, "stroke-dasharray": "4 3",
+        }))
+      }
+      if (isCurrent) {
+        g.append(svgEl("circle", { r: r + 4, fill: "none", stroke: "#f5c451", "stroke-width": 2.2, "stroke-dasharray": "5 3" }))
+      }
+      if (isSelected) {
+        g.append(svgEl("circle", { r: r + 6.5, fill: "none", stroke: "#7BAE8C", "stroke-width": 2 }))
+      }
+      g.append(svgEl("circle", { r, fill, stroke, "stroke-width": 2.4 }))
+
+      const txt = svgEl("text", {
+        y: 4, "text-anchor": "middle", fill: "#faf7f0",
+        "font-size": Math.max(10, Math.min(16, r * 0.78)), "font-weight": 700, "pointer-events": "none",
+      })
+      txt.textContent = initials(c.name)
+      g.append(txt)
+
+      // Downed/dead marker
+      if (down) {
+        const d = r * 0.55
+        g.append(svgEl("path", { d: `M ${-d} ${-d} L ${d} ${d} M ${d} ${-d} L ${-d} ${d}`, stroke: "#f28b82", "stroke-width": 2.4, "pointer-events": "none" }))
+      }
+
+      // Compact HP bar beneath token
+      const bw = Math.max(24, Math.min(box - 4, r * 1.8))
+      const bh = 4
+      const by = r + 3
+      const barColor = down ? "#d9534f" : ratio <= 0.5 ? "#e0a83b" : "#66bb88"
+      g.append(svgEl("rect", { x: -bw / 2, y: by, width: bw, height: bh, rx: 2, fill: "#11151d", "pointer-events": "none" }))
+      if (ratio > 0) {
+        g.append(svgEl("rect", { x: -bw / 2, y: by, width: bw * ratio, height: bh, rx: 2, fill: barColor, "pointer-events": "none" }))
+      }
+
+      tokensG.append(g)
+      tokenEls.set(c.name, g)
+    }
+    worldG.append(tokensG)
+
+    // Ephemeral interaction overlay (drag ghost, ruler line, AoE preview, fog preview)
+    const previewG = svgEl("g", { class: "preview-layer", "pointer-events": "none" })
+    worldG.append(previewG)
+
+    cameraG.append(worldG)
+    svg.append(cameraG)
+    viewport.append(svg, hudBadge)
+
+    // Camera fit & transform
+    const camKey = `${cfg.seed}:${cfg.widthCells}x${cfg.heightCells}`
+    if (ui.cameraKey !== camKey) {
+      ui.zoom = 1
+      ui.panX = 0
+      ui.panY = 0
+      ui.cameraKey = camKey
+    }
+    function applyCamera() {
+      cameraG.setAttribute("transform", `translate(${ui.panX} ${ui.panY}) scale(${ui.zoom})`)
+    }
+    applyCamera()
+
+    function clientToWorld(clientX, clientY) {
+      const pt = svg.createSVGPoint()
+      pt.x = clientX
+      pt.y = clientY
+      const ctm = worldG.getScreenCTM()
+      if (!ctm) return { x: 0, y: 0 }
+      const p = pt.matrixTransform(ctm.inverse())
+      return { x: p.x, y: p.y }
+    }
+
+    function clientToSvg(clientX, clientY) {
+      const pt = svg.createSVGPoint()
+      pt.x = clientX
+      pt.y = clientY
+      const ctm = svg.getScreenCTM()
+      if (!ctm) return { x: 0, y: 0 }
+      const p = pt.matrixTransform(ctm.inverse())
+      return { x: p.x, y: p.y }
+    }
+
+    // Zoom HUD
+    const hud = el("div", { className: "map-hud" },
+      el("button", { textContent: "−", title: "Zoom out", onclick: () => { ui.zoom = Math.max(0.5, ui.zoom / 1.2); applyCamera() } }),
+      el("button", { textContent: "Fit", title: "Reset zoom & pan", onclick: () => { ui.zoom = 1; ui.panX = 0; ui.panY = 0; applyCamera() } }),
+      el("button", { textContent: "+", title: "Zoom in", onclick: () => { ui.zoom = Math.min(4, ui.zoom * 1.2); applyCamera() } }),
+    )
+    viewport.append(hud)
+
+    // Wheel zoom centered on cursor
+    viewport.addEventListener("wheel", e => {
+      e.preventDefault()
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+      const nextZoom = Math.max(0.5, Math.min(4, ui.zoom * factor))
+      const p = clientToSvg(e.clientX, e.clientY)
+      const ratio = nextZoom / ui.zoom
+      ui.panX = p.x - (p.x - ui.panX) * ratio
+      ui.panY = p.y - (p.y - ui.panY) * ratio
+      ui.zoom = nextZoom
+      applyCamera()
+    }, { passive: false })
+
+    // Unified pointer interaction (token drag, pan, ruler, AoE placer, fog reveal)
+    let drag = null
+
+    svg.addEventListener("pointerdown", e => {
+      if (e.button !== 0 && e.button !== 1) return
+      e.preventDefault()
+      svg.setPointerCapture(e.pointerId)
+
+      const tokenNode = e.target && e.target.closest ? e.target.closest(".token-g") : null
+      if (e.button === 1 || (ui.mode === "move" && !tokenNode)) {
+        const start = clientToSvg(e.clientX, e.clientY)
+        drag = { kind: "pan", startX: start.x, startY: start.y, origPanX: ui.panX, origPanY: ui.panY }
+        viewport.classList.add("panning")
+        return
+      }
+
+      const w = clientToWorld(e.clientX, e.clientY)
+      const cellX = Math.max(0, Math.min(cfg.widthCells - 1, Math.floor(w.x / CELL_PX)))
+      const cellY = Math.max(0, Math.min(cfg.heightCells - 1, Math.floor(w.y / CELL_PX)))
+
+      if (ui.mode === "move" && tokenNode) {
+        const name = tokenNode.getAttribute("data-name")
+        const c = state.combatants.find(x => x.name === name)
+        if (!c || !c.position) return
+        ui.selectedName = name
+        drag = { kind: "token", combatant: c, node: tokenNode, startPos: { ...c.position }, targetPos: { ...c.position }, moved: false }
+        tokenNode.classList.add("dragging")
+        return
+      }
+
+      if (ui.mode === "ruler") {
+        drag = { kind: "ruler", startCell: { x: cellX, y: cellY }, endCell: { x: cellX, y: cellY } }
+        return
+      }
+
+      if (ui.mode === "aoe") {
+        const ox = Math.round((w.x / CELL_PX) * 2) / 2
+        const oy = Math.round((w.y / CELL_PX) * 2) / 2
+        drag = { kind: "aoe", ox, oy, angleDeg: 0 }
+        drawAoePreview(previewG, drag, gridScale)
+        return
+      }
+
+      if (ui.mode === "fog") {
+        drag = { kind: "fog", x0: cellX, y0: cellY, x1: cellX, y1: cellY }
+        drawFogPreview(previewG, drag)
+      }
+    })
+
+    svg.addEventListener("pointermove", e => {
+      if (!drag) return
+      if (drag.kind === "pan") {
+        const p = clientToSvg(e.clientX, e.clientY)
+        ui.panX = drag.origPanX + (p.x - drag.startX)
+        ui.panY = drag.origPanY + (p.y - drag.startY)
+        applyCamera()
+        return
+      }
+      const w = clientToWorld(e.clientX, e.clientY)
+      if (drag.kind === "token") {
+        const span = tokenSpan(drag.combatant.sizeCategory)
+        const nx = Math.max(0, Math.min(cfg.widthCells - span, Math.floor(w.x / CELL_PX - (span - 1) / 2)))
+        const ny = Math.max(0, Math.min(cfg.heightCells - span, Math.floor(w.y / CELL_PX - (span - 1) / 2)))
+        if (nx !== drag.startPos.x || ny !== drag.startPos.y) drag.moved = true
+        drag.targetPos = { x: nx, y: ny }
+        const box = span * CELL_PX
+        drag.node.setAttribute("transform", `translate(${nx * CELL_PX + box / 2} ${ny * CELL_PX + box / 2})`)
+
+        previewG.replaceChildren()
+        const sx = drag.startPos.x * CELL_PX + box / 2
+        const sy = drag.startPos.y * CELL_PX + box / 2
+        const tx = nx * CELL_PX + box / 2
+        const ty = ny * CELL_PX + box / 2
+        previewG.append(svgEl("rect", { x: nx * CELL_PX, y: ny * CELL_PX, width: box, height: box, fill: "#f5c451", "fill-opacity": 0.18, stroke: "#f5c451", "stroke-width": 1.5 }))
+        previewG.append(svgEl("line", { x1: sx, y1: sy, x2: tx, y2: ty, stroke: "#f5c451", "stroke-width": 2, "stroke-dasharray": "5 4" }))
+        const ft = chebyshevFt(nx - drag.startPos.x, ny - drag.startPos.y, gridScale)
+        hudBadge.textContent = `${drag.combatant.name}: (${drag.startPos.x},${drag.startPos.y}) → (${nx},${ny}) · ${ft} ft`
+        return
+      }
+      if (drag.kind === "ruler") {
+        const cx = Math.max(0, Math.min(cfg.widthCells - 1, Math.floor(w.x / CELL_PX)))
+        const cy = Math.max(0, Math.min(cfg.heightCells - 1, Math.floor(w.y / CELL_PX)))
+        drag.endCell = { x: cx, y: cy }
+        previewG.replaceChildren()
+        const x1 = drag.startCell.x * CELL_PX + CELL_PX / 2
+        const y1 = drag.startCell.y * CELL_PX + CELL_PX / 2
+        const x2 = cx * CELL_PX + CELL_PX / 2
+        const y2 = cy * CELL_PX + CELL_PX / 2
+        const cells = Math.max(Math.abs(cx - drag.startCell.x), Math.abs(cy - drag.startCell.y))
+        const ft = cells * gridScale
+        previewG.append(svgEl("line", { x1, y1, x2, y2, stroke: "#7ec8f2", "stroke-width": 2.5, "stroke-dasharray": "6 4" }))
+        previewG.append(svgEl("circle", { cx: x1, cy: y1, r: 4, fill: "#7ec8f2" }))
+        previewG.append(svgEl("circle", { cx: x2, cy: y2, r: 4, fill: "#7ec8f2" }))
+        const lbl = svgEl("text", {
+          x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 8, "text-anchor": "middle",
+          fill: "#fff", stroke: "#111", "stroke-width": 3, "paint-order": "stroke", "font-size": 12, "font-weight": 700,
+        })
+        lbl.textContent = `${ft} ft (${cells} sq)`
+        previewG.append(lbl)
+        hudBadge.textContent = `Ruler: (${drag.startCell.x},${drag.startCell.y}) → (${cx},${cy}) = ${ft} ft`
+        return
+      }
+      if (drag.kind === "aoe") {
+        const dx = w.x / CELL_PX - drag.ox
+        const dy = w.y / CELL_PX - drag.oy
+        if (Math.hypot(dx, dy) > 0.25) {
+          drag.angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
+        }
+        drawAoePreview(previewG, drag, gridScale)
+        hudBadge.textContent = `AoE ${ui.aoeShape} ${ui.aoeSizeFt} ft @ (${drag.ox}, ${drag.oy}) · ${drag.angleDeg}°`
+        return
+      }
+      if (drag.kind === "fog") {
+        drag.x1 = Math.max(0, Math.min(cfg.widthCells - 1, Math.floor(w.x / CELL_PX)))
+        drag.y1 = Math.max(0, Math.min(cfg.heightCells - 1, Math.floor(w.y / CELL_PX)))
+        drawFogPreview(previewG, drag)
+        const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1)
+        const rw = Math.abs(drag.x1 - drag.x0) + 1, rh = Math.abs(drag.y1 - drag.y0) + 1
+        hudBadge.textContent = `Reveal fog: (${x},${y}) ${rw}×${rh} cells`
+      }
+    })
+
+    svg.addEventListener("pointerup", async e => {
+      if (!drag) return
+      const active = drag
+      drag = null
+      viewport.classList.remove("panning")
+      try { svg.releasePointerCapture(e.pointerId) } catch {}
+
+      if (active.kind === "token") {
+        active.node.classList.remove("dragging")
+        previewG.replaceChildren()
+        if (active.moved) {
+          await act("ui_move_token", { name: active.combatant.name, x: active.targetPos.x, y: active.targetPos.y })
+        } else {
+          render(null)
+        }
+      } else if (active.kind === "aoe") {
+        previewG.replaceChildren()
+        const args = {
+          shape: ui.aoeShape,
+          x: active.ox,
+          y: active.oy,
+          sizeFt: ui.aoeSizeFt,
+          angleDeg: active.angleDeg,
+          color: ui.aoeColor,
+        }
+        if (ui.aoeLabel.trim()) args.label = ui.aoeLabel.trim()
+        await act("ui_aoe", args)
+      } else if (active.kind === "fog") {
+        previewG.replaceChildren()
+        const x = Math.min(active.x0, active.x1)
+        const y = Math.min(active.y0, active.y1)
+        const w = Math.abs(active.x1 - active.x0) + 1
+        const h = Math.abs(active.y1 - active.y0) + 1
+        await act("ui_fog", { enabled: true, reveal: { x, y, w, h } })
+      }
+    })
+
+    section.append(viewport)
+
+    // Active AoE hit chips + clear button
+    if (bm.aoes && bm.aoes.length > 0) {
+      const list = el("div", { className: "aoe-list" })
+      for (const aoe of bm.aoes) {
+        const hits = aoeHits[aoe.id] || []
+        list.append(el("span", { className: "aoe-chip" },
+          el("span", { className: "swatch", style: `background:${aoe.color || "#e05a2b"}` }),
+          `${aoe.label || aoe.shape} ${aoe.sizeFt}ft · ${hits.length ? hits.join(", ") : "0 hits"}`,
+          el("button", { title: "Remove AoE", textContent: "×", onclick: () => act("ui_aoe", { remove: true, id: aoe.id }) }),
+        ))
+      }
+      if (bm.aoes.length > 1) {
+        list.append(el("button", { className: "btn danger", textContent: "Clear AoEs", onclick: () => act("ui_aoe", { clear: true }) }))
+      }
+      section.append(list)
+    }
+
+    // Selected combatant distance readout & map footer metadata
+    const sel = ui.selectedName ? state.combatants.find(c => c.name === ui.selectedName) : null
+    const refActor = sel && sel.position ? sel : state.currentTurn
+    let distSummary = `Theme: ${cfg.theme} · Seed: ${cfg.seed}`
+    if (refActor && refActor.position) {
+      const near = state.combatants
+        .filter(c => c.name !== refActor.name && c.position)
+        .map(c => ({ name: c.name, ft: edgeDistanceFt(refActor, c, gridScale) }))
+        .sort((a, b) => a.ft - b.ft)
+        .slice(0, 4)
+        .map(x => `${x.name} ${x.ft}ft`)
+      if (near.length) distSummary = `From ${refActor.name} (${refActor.position.x},${refActor.position.y}): ${near.join(" · ")}`
+    }
+    section.append(el("div", { className: "meta-strip" },
+      el("span", { textContent: distSummary }),
+      el("span", { textContent: `${cfg.theme} · seed ${cfg.seed}` }),
+    ))
+
+    if (ui.showZones) {
+      section.append(buildZonesView())
+    }
+
+    return section
+  }
+
+  function drawAoePreview(previewG, drag, gridScale) {
+    previewG.replaceChildren()
+    const temp = { shape: ui.aoeShape, x: drag.ox, y: drag.oy, sizeFt: ui.aoeSizeFt, angleDeg: drag.angleDeg }
+    if (ui.aoeShape === "circle") {
+      previewG.append(svgEl("circle", {
+        cx: drag.ox * CELL_PX, cy: drag.oy * CELL_PX, r: (ui.aoeSizeFt / gridScale) * CELL_PX,
+        fill: ui.aoeColor, "fill-opacity": 0.28, stroke: ui.aoeColor, "stroke-width": 2,
+      }))
+    } else {
+      previewG.append(svgEl("polygon", {
+        points: aoePointsPx(temp, gridScale),
+        fill: ui.aoeColor, "fill-opacity": 0.28, stroke: ui.aoeColor, "stroke-width": 2,
+      }))
+    }
+  }
+
+  function drawFogPreview(previewG, drag) {
+    previewG.replaceChildren()
+    const x = Math.min(drag.x0, drag.x1) * CELL_PX
+    const y = Math.min(drag.y0, drag.y1) * CELL_PX
+    const w = (Math.abs(drag.x1 - drag.x0) + 1) * CELL_PX
+    const h = (Math.abs(drag.y1 - drag.y0) + 1) * CELL_PX
+    previewG.append(svgEl("rect", { x, y, width: w, height: h, fill: "#7BAE8C", "fill-opacity": 0.25, stroke: "#7BAE8C", "stroke-width": 2, "stroke-dasharray": "5 3" }))
+  }
+
+  // ---------- Main render ----------
 
   function render(errorText) {
     const root = document.getElementById("root")
     root.replaceChildren()
     if (!state) {
-      root.append(el("div", { className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty", textContent: errorText && !/No encounter is active/.test(errorText) ? errorText : "No fight in progress." }))
+      root.append(el("div", {
+        className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty",
+        textContent: errorText && !/No encounter is active/.test(errorText) ? errorText : "No fight in progress. Start an encounter to view initiative and the 2D battle map.",
+      }))
       return reportSize()
     }
+
     const current = state.currentTurn && state.currentTurn.name
-    root.append(el("header", {}, el("h1", { textContent: "Encounter" }), el("span", { className: "round", textContent: `Round ${state.round}` })))
+    const gridScale = (state.battleMap && state.battleMap.config && state.battleMap.config.gridScale) || 5
+
+    root.append(el("header", {},
+      el("div", { className: "title-group" },
+        el("h1", { textContent: "Encounter" }),
+        el("span", { className: "round", textContent: `Round ${state.round}` }),
+        current ? el("span", { className: "turn-pill", textContent: `Turn: ${current}` }) : null,
+      ),
+    ))
     if (lastError) root.append(el("div", { className: "banner error-banner", textContent: lastError }))
     if (state.combatOver) root.append(el("div", { className: "banner", textContent: "Combat is over." }))
 
+    // Left column: Initiative ledger
     const ledger = el("ol")
     for (const c of state.combatants) {
       const down = c.hp <= 0
@@ -155,46 +1032,68 @@
       const chips = el("div", { className: "chips" })
       for (const cond of c.conditions || []) {
         const label = `${cond.name}${cond.level ? " " + cond.level : ""}${cond.roundsRemaining !== undefined ? ` (${cond.roundsRemaining})` : ""} ×`
-        chips.append(el("button", { className: "chip", title: "Remove", textContent: label, onclick: () => act("ui_toggle_condition", { name: c.name, condition: cond.name }) }))
+        chips.append(el("button", {
+          className: "chip", title: "Remove", textContent: label,
+          onclick: e => { e.stopPropagation(); act("ui_toggle_condition", { name: c.name, condition: cond.name }) },
+        }))
       }
-      const input = el("input", { placeholder: "+ condition", onkeydown: e => { if (e.key === "Enter" && input.value.trim()) act("ui_toggle_condition", { name: c.name, condition: input.value.trim() }) } })
+      const input = el("input", {
+        placeholder: "+ condition",
+        onclick: e => e.stopPropagation(),
+        onkeydown: e => {
+          if (e.key === "Enter" && input.value.trim()) {
+            e.stopPropagation()
+            act("ui_toggle_condition", { name: c.name, condition: input.value.trim() })
+          }
+        },
+      })
       chips.append(el("span", { className: "chip add" }, input))
-      const tags = [c.isDead ? "dead" : down ? (c.isPersistedCharacter ? "dying" : "down") : "", c.zone || ""].filter(Boolean).join(" · ")
+
+      const dist = state.currentTurn && c.name !== current ? edgeDistanceFt(state.currentTurn, c, gridScale) : null
+      const tags = [
+        c.isDead ? "dead" : down ? (c.isPersistedCharacter ? "dying" : "down") : "",
+        c.position ? `(${c.position.x},${c.position.y})` : (c.zone || ""),
+        dist !== null ? `${dist}ft` : "",
+      ].filter(Boolean).join(" · ")
+
       const hp = el("div", { className: "hp" },
-        el("button", { textContent: "−", title: "1 damage", onclick: () => act("ui_adjust_hp", { name: c.name, delta: -1 }) }),
+        el("button", { textContent: "−", title: "1 damage", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: -1 }) } }),
         ` ${c.hp}/${c.maxHp} `,
-        c.tempHp ? el("span", { className: "temp", title: "Temporary HP: damage comes off these first", textContent: `+${c.tempHp} ` }) : "",
-        el("button", { textContent: "+", title: "Heal 1", onclick: () => act("ui_adjust_hp", { name: c.name, delta: 1 }) }),
-        el("div", { className: "tag", textContent: `AC ${c.ac}` }))
-      ledger.append(el("li", { className: `row${c.name === current ? " current" : ""}${out ? " out" : ""}` },
+        c.tempHp ? el("span", { className: "temp", title: "Temporary HP", textContent: `+${c.tempHp} ` }) : "",
+        el("button", { textContent: "+", title: "Heal 1", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: 1 }) } }),
+        el("div", { className: "tag", textContent: `AC ${c.ac}` }),
+      )
+
+      const row = el("li", {
+        className: `row${c.name === current ? " current" : ""}${c.name === ui.selectedName ? " selected" : ""}${out ? " out" : ""}`,
+        onclick: () => { ui.selectedName = ui.selectedName === c.name ? null : c.name; render(null) },
+      },
         el("div", { className: "init", textContent: c.initiative }),
         el("div", {}, el("span", { className: "name", textContent: c.name }), el("span", { className: "tag", textContent: tags }), bar, chips),
-        hp))
+        hp,
+      )
+      ledger.append(row)
     }
+
     const upcoming = (state.upcoming || []).map(u => u.combatant.name)
-    const initiative = el("section", {}, el("h2", { textContent: "Initiative" }), ledger,
-      el("div", { className: "next", textContent: upcoming.length ? `Next: ${upcoming.join(", ")}` : "" }))
+    const initiative = el("section", {},
+      el("h2", {}, "Initiative"),
+      ledger,
+      upcoming.length ? el("div", { className: "next", textContent: `Next: ${upcoming.join(", ")}` }) : null,
+    )
 
-    const zones = el("div", { className: "zones" })
-    for (const zone of ["melee", "near", "far"]) {
-      const box = el("div", { className: "zone" }, el("b", { textContent: zone }))
-      for (const c of state.combatants.filter(c => c.zone === zone)) {
-        box.append(el("span", { className: `token${c.isPersistedCharacter ? " party" : ""}`, textContent: c.name }))
-      }
-      zones.append(box)
-    }
-    const unplaced = state.combatants.filter(c => !c.zone).map(c => c.name)
-    const zoneSection = el("section", {}, el("h2", { textContent: "Zones" }), zones,
-      el("div", { className: "next", textContent: unplaced.length ? `Not placed: ${unplaced.join(", ")}` : "" }))
-
-    root.append(el("div", { className: "board" }, initiative, zoneSection))
+    root.append(el("div", { className: "board" }, initiative, buildBattleMapSection()))
     reportSize()
   }
 
   ;(async () => {
     try {
-      const init = await request("ui/initialize", { appInfo: { name: "dnd-encounter", version: "1.0.0" }, appCapabilities: {}, protocolVersion: PROTOCOL_VERSION })
-      applyTheme(init && init.hostContext)
+      const init = await request("ui/initialize", {
+        appInfo: { name: "dnd-encounter-map", version: "2.0.0" },
+        appCapabilities: {},
+        protocolVersion: PROTOCOL_VERSION,
+      })
+      applyHostContext(init && init.hostContext)
       send({ method: "ui/notifications/initialized" })
     } catch (error) {
       render(`Couldn't connect to the host: ${error.message}`)

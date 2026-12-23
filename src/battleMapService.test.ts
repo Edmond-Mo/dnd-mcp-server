@@ -1,0 +1,119 @@
+import "./testDataDir.js"
+import { describe, test } from "node:test"
+import assert from "node:assert/strict"
+import { Encounter } from "./encounter.js"
+import {
+  buildBattleMapAppPayload,
+  encounterAttack,
+  endTurn,
+  generateEncounterMap,
+  loadEncounterSnapshot,
+  moveTokenInEncounter,
+  saveEncounterSnapshot,
+  updateEncounterAoe,
+  updateEncounterFog,
+  updateEncounterMapObject,
+} from "./encounterService.js"
+
+function makeTestEncounter(): Encounter {
+  return new Encounter([
+    { name: "Aldric", hp: 28, maxHp: 28, ac: 16, initiative: 18, isPersistedCharacter: false, xp: 0, team: "party", sizeCategory: "Medium" },
+    { name: "Goblin 1", hp: 7, maxHp: 7, ac: 15, initiative: 14, isPersistedCharacter: false, xp: 50, team: "enemies", monsterName: "Goblin", sizeCategory: "Small" },
+    { name: "Ogre", hp: 59, maxHp: 59, ac: 11, initiative: 9, isPersistedCharacter: false, xp: 450, team: "enemies", monsterName: "Ogre", sizeCategory: "Large" },
+  ])
+}
+
+describe("encounter battle-map service integration", () => {
+  test("generateEncounterMap attaches map, auto-places combatants, and survives snapshot round-trip", () => {
+    const enc = makeTestEncounter()
+    const res = generateEncounterMap(enc, { kind: "dungeon", size: "small", seed: "crypt-test", fogEnabled: true })
+    assert.equal(res.config.kind, "dungeon")
+    assert.equal(res.config.widthCells, 20)
+    assert.equal(res.config.heightCells, 15)
+    assert.equal(Object.keys(res.placed).length, 3)
+    assert.equal(enc.battleMap?.fog.enabled, true)
+    assert.ok((enc.battleMap?.fog.revealed.length ?? 0) >= 1)
+
+    // Snapshot persistence round-trip
+    saveEncounterSnapshot(enc)
+    const reloaded = loadEncounterSnapshot()
+    assert.ok(reloaded)
+    assert.deepEqual(reloaded.battleMap, enc.battleMap)
+    assert.deepEqual(reloaded.combatantNamed("Ogre").position, enc.combatantNamed("Ogre").position)
+    saveEncounterSnapshot(null)
+  })
+
+  test("moveTokenInEncounter computes feet moved, syncs zones on move and turn change, and feeds encounterAttack withinFiveFeet", () => {
+    const enc = makeTestEncounter()
+    generateEncounterMap(enc, { kind: "wilderness", size: "small", seed: "meadow" })
+    // Place Aldric at (4,4), Goblin 1 adjacent at (5,4) (5 ft), Ogre far at (14,10) (>30 ft)
+    moveTokenInEncounter(enc, "Aldric", 4, 4)
+    moveTokenInEncounter(enc, "Goblin 1", 5, 4)
+    const ogreMove = moveTokenInEncounter(enc, "Ogre", 14, 10)
+    assert.equal(enc.combatantNamed("Goblin 1").zone, "melee")
+    assert.equal(enc.combatantNamed("Ogre").zone, "far")
+    assert.equal(ogreMove.distancesFt["Aldric"], 50)
+
+    // Move Goblin 1 to (7, 4) -> 2 squares = 10 ft moved; now 15 ft from Aldric -> "near"
+    const gobMove = moveTokenInEncounter(enc, "Goblin 1", 7, 4)
+    assert.equal(gobMove.movedFt, 10)
+    assert.equal(gobMove.distancesFt["Aldric"], 15)
+    assert.equal(enc.combatantNamed("Goblin 1").zone, "near")
+
+    // Advancing turn to Goblin 1 keeps Aldric at "near" (15 ft) and Ogre at "far"
+    endTurn(enc)
+    assert.equal(enc.getCurrentTurn().name, "Goblin 1")
+    assert.equal(enc.combatantNamed("Aldric").zone, "near")
+
+    // Put Aldric Prone and adjacent to Goblin 1 -> spatial <= 5 ft grants melee advantage on Prone automatically!
+    enc.addCondition("Aldric", "Prone")
+    moveTokenInEncounter(enc, "Goblin 1", 5, 4)
+    const atk = encounterAttack(enc, { attacker: "Goblin 1", target: "Aldric", action: "Scimitar" })
+    assert.ok(atk.attack)
+    assert.equal(atk.attack.roll.mode, "advantage")
+  })
+
+  test("updateEncounterAoe, updateEncounterMapObject, updateEncounterFog, and buildBattleMapAppPayload work together", () => {
+    const enc = makeTestEncounter()
+    generateEncounterMap(enc, { kind: "cave", size: "small", seed: "cavern-aoe" })
+    moveTokenInEncounter(enc, "Aldric", 2, 2)
+    moveTokenInEncounter(enc, "Goblin 1", 10, 8)
+    moveTokenInEncounter(enc, "Ogre", 12, 7)
+
+    const aoeRes = updateEncounterAoe(enc, {
+      id: "fireball-1",
+      shape: "circle",
+      label: "Fireball",
+      x: 10.5,
+      y: 8.5,
+      sizeFt: 20,
+    })
+    assert.deepEqual(aoeRes.affected.sort(), ["Goblin 1", "Ogre"])
+
+    const objRes = updateEncounterMapObject(enc, {
+      id: "brazier-1",
+      kind: "fire",
+      label: "Brazier",
+      x: 10,
+      y: 8,
+    })
+    assert.equal(objRes.object?.kind, "fire")
+
+    const fogRes = updateEncounterFog(enc, {
+      enabled: true,
+      reveal: { id: "entry", x: 0, y: 0, w: 6, h: 6 },
+    })
+    assert.equal(fogRes.fog.enabled, true)
+    assert.equal(fogRes.fog.revealed.length, 1)
+
+    const payload = buildBattleMapAppPayload(enc)
+    assert.ok(payload.mapSvg?.startsWith("<svg "))
+    assert.deepEqual(payload.aoeHits["fireball-1"]?.sort(), ["Goblin 1", "Ogre"])
+
+    updateEncounterAoe(enc, { remove: true, id: "fireball-1" })
+    assert.equal(enc.battleMap?.aoes.length, 0)
+
+    updateEncounterMapObject(enc, { remove: true, id: "brazier-1" })
+    assert.equal(enc.battleMap?.objects.length, 0)
+  })
+})

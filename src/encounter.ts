@@ -4,6 +4,8 @@ import {
   type Condition,
 } from "./character.js"
 import { fuzzyMatch } from "./fuzzyMatch.js"
+import { normalizeTokenSize, tokenOccupiedSpan } from "./map/geometry.js"
+import type { AoeTemplate, BattleMapState, FogRect, GridPosition, MapObject } from "./map/types.js"
 
 /**
  * A combatant's position relative to whoever's turn it was when last declared, DM-declared -- see
@@ -60,6 +62,8 @@ export interface Combatant {
   recharging?: string[]
   /** Per-day actions ("1/day", "recharge after rest") used this fight, by name; each allows its number of uses per fight. */
   uses?: Record<string, number>
+  /** Optional 2D battle-map grid position (top-left cell occupied by this combatant's footprint). */
+  position?: GridPosition
 }
 
 /** One turn's action economy (see encounterService's spendTurnCost). */
@@ -89,6 +93,7 @@ export interface EncounterSnapshot {
   turnIndex: number
   round: number
   version: number
+  battleMap?: BattleMapState
 }
 
 export class Encounter {
@@ -97,6 +102,8 @@ export class Encounter {
   round: number
   /** Monotonic counter bumped by every mutating method below, so callers can detect state changes cheaply without diffing the full encounter. */
   version: number
+  /** Optional 2D battle map state (procedural map config, AoE templates, map objects, fog of war). */
+  battleMap?: BattleMapState
 
   constructor(combatants: Combatant[]) {
     if (combatants.length === 0) {
@@ -330,9 +337,15 @@ export class Encounter {
     return combatant
   }
 
-  /** Plain data for a snapshot file; fromJSON restores it exactly (turn, round, version included). */
+  /** Plain data for a snapshot file; fromJSON restores it exactly (turn, round, version, battleMap included). */
   toJSON(): EncounterSnapshot {
-    return { combatants: this.combatants, turnIndex: this.turnIndex, round: this.round, version: this.version }
+    return {
+      combatants: this.combatants,
+      turnIndex: this.turnIndex,
+      round: this.round,
+      version: this.version,
+      ...(this.battleMap ? { battleMap: this.battleMap } : {}),
+    }
   }
 
   /** Rebuilds a saved encounter, re-running the constructor's roster checks, then restoring its turn state. */
@@ -341,7 +354,138 @@ export class Encounter {
     encounter.turnIndex = snapshot.turnIndex
     encounter.round = snapshot.round
     encounter.version = snapshot.version
+    if (snapshot.battleMap) encounter.battleMap = snapshot.battleMap
     return encounter
+  }
+
+  /** Attach, replace, or clear the encounter's 2D battle map state. */
+  setBattleMap(map: BattleMapState | undefined): void {
+    this.battleMap = map
+    this.version++
+  }
+
+  private assertBattleMap(): BattleMapState {
+    if (!this.battleMap) {
+      throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+    }
+    return this.battleMap
+  }
+
+  /** Place or move a combatant's token to grid cell `(x, y)`, clamped inside map bounds when a map is active. */
+  setTokenPosition(name: string, x: number, y: number): Combatant {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error(`Invalid coordinates for "${name}": (${x}, ${y}).`)
+    }
+    const combatant = this.combatantNamed(name)
+    let nx = Math.round(x)
+    let ny = Math.round(y)
+    if (this.battleMap) {
+      const span = tokenOccupiedSpan(normalizeTokenSize(combatant.sizeCategory))
+      nx = Math.max(0, Math.min(this.battleMap.config.widthCells - span, nx))
+      ny = Math.max(0, Math.min(this.battleMap.config.heightCells - span, ny))
+    } else {
+      nx = Math.max(0, nx)
+      ny = Math.max(0, ny)
+    }
+    combatant.position = { x: nx, y: ny }
+    this.version++
+    return combatant
+  }
+
+  /** Remove a combatant's token from the battle map. */
+  clearTokenPosition(name: string): Combatant {
+    const combatant = this.combatantNamed(name)
+    delete combatant.position
+    this.version++
+    return combatant
+  }
+
+  /** Add or update an AoE template on the active battle map. */
+  upsertAoe(aoe: AoeTemplate): AoeTemplate {
+    const map = this.assertBattleMap()
+    const idx = map.aoes.findIndex(a => a.id === aoe.id)
+    if (idx >= 0) map.aoes[idx] = aoe
+    else map.aoes.push(aoe)
+    this.version++
+    return aoe
+  }
+
+  /** Remove an AoE template by id. Returns true when removed. */
+  removeAoe(id: string): boolean {
+    const map = this.assertBattleMap()
+    const before = map.aoes.length
+    map.aoes = map.aoes.filter(a => a.id !== id)
+    if (map.aoes.length === before) return false
+    this.version++
+    return true
+  }
+
+  /** Remove all AoE templates from the active battle map. */
+  clearAoes(): void {
+    const map = this.assertBattleMap()
+    map.aoes = []
+    this.version++
+  }
+
+  /** Add or update a tactical map object (door, pillar, terrain, fire, marker, etc.). */
+  upsertMapObject(obj: MapObject): MapObject {
+    const map = this.assertBattleMap()
+    const idx = map.objects.findIndex(o => o.id === obj.id)
+    if (idx >= 0) map.objects[idx] = obj
+    else map.objects.push(obj)
+    this.version++
+    return obj
+  }
+
+  /** Remove a tactical map object by id. Returns true when removed. */
+  removeMapObject(id: string): boolean {
+    const map = this.assertBattleMap()
+    const before = map.objects.length
+    map.objects = map.objects.filter(o => o.id !== id)
+    if (map.objects.length === before) return false
+    this.version++
+    return true
+  }
+
+  /** Toggle fog-of-war shading on or off. */
+  setFogEnabled(enabled: boolean): void {
+    const map = this.assertBattleMap()
+    map.fog.enabled = enabled
+    this.version++
+  }
+
+  /** Reveal a rectangular region of cells under fog of war (enabling fog if desired is left to caller). */
+  revealFogRect(rect: FogRect): FogRect {
+    const map = this.assertBattleMap()
+    const clamped: FogRect = {
+      id: rect.id,
+      x: Math.max(0, Math.min(map.config.widthCells - 1, Math.round(rect.x))),
+      y: Math.max(0, Math.min(map.config.heightCells - 1, Math.round(rect.y))),
+      w: Math.max(1, Math.min(map.config.widthCells, Math.round(rect.w))),
+      h: Math.max(1, Math.min(map.config.heightCells, Math.round(rect.h))),
+    }
+    const idx = map.fog.revealed.findIndex(r => r.id === clamped.id)
+    if (idx >= 0) map.fog.revealed[idx] = clamped
+    else map.fog.revealed.push(clamped)
+    this.version++
+    return clamped
+  }
+
+  /** Remove one revealed fog rectangle by id. */
+  removeFogRect(id: string): boolean {
+    const map = this.assertBattleMap()
+    const before = map.fog.revealed.length
+    map.fog.revealed = map.fog.revealed.filter(r => r.id !== id)
+    if (map.fog.revealed.length === before) return false
+    this.version++
+    return true
+  }
+
+  /** Re-shroud the entire map (clears all revealed rectangles). */
+  clearFogReveals(): void {
+    const map = this.assertBattleMap()
+    map.fog.revealed = []
+    this.version++
   }
 
   /** Records that a downed creature has been searched; refuses a second search, a saved character, or one still standing. */

@@ -8,6 +8,7 @@
 
 import fs from "fs"
 import path from "path"
+import crypto from "crypto"
 import { atomicWriteFileSync, readJson } from "./atomicWrite.js"
 import type { Campaign } from "./campaign.js"
 import { campaignEncounterFile, getActiveName, logRuling } from "./campaignStore.js"
@@ -34,6 +35,9 @@ import { prepareSpell, slotResourceName, spellSlotsFor, syncSpellSlots } from ".
 import { MAX_COMBATANT_XP, exactName, findCondition, findMonsterExact, monsterStatBlock, srdSlugify, type MonsterAction, type MonsterStatBlock } from "./srd.js"
 import { attackLine, checkLine, conditionsText, damageText, hpText } from "./summary.js"
 import { MASTERY_EFFECTS, findClass2024, findSpecies2024, parseSizeCategory, weaponProfile, type WeaponProfile } from "./srd2024.js"
+import { combatantsInAoe, moveDistanceFeet, normalizeTokenSize, tokenDistanceFeet, tokenOccupiedSpan, zoneFromDistanceFeet } from "./map/geometry.js"
+import { autoPlaceCombatants, generateBattleMap, renderBattleMapSvg, type GenerateMapInput } from "./map/mapGenerator.js"
+import type { AoeShape, AoeTemplate, BattleMapState, FogRect, MapObject, MapObjectKind } from "./map/types.js"
 
 /** One raw combatant as passed to start_encounter, before it's resolved to a persisted character, SRD monster, or ad-hoc entry. */
 export interface CombatantInput {
@@ -381,7 +385,9 @@ export function endTurn(encounter: Encounter): string[] {
   } else if (ending.conditions) {
     encounter.setConditions(ending.name, tickConditionsList(ending.conditions))
   }
-  return rollRecharges(encounter, encounter.nextTurn())
+  const next = encounter.nextTurn()
+  if (encounter.battleMap) syncZonesFromBattleMap(encounter)
+  return rollRecharges(encounter, next)
 }
 
 /** end_encounter: sets a baseline lastSeen on every campaign NPC that fell in the fight (matched by combatant name). Returns their names. */
@@ -654,7 +660,12 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
   // Saved characters at 0 hp are already blocked by Unconscious; monsters/ad-hoc combatants have no such condition.
   if (attacker.isDead) throw new Error(`${attacker.name} is dead and can't attack.`) // e.g. Exhaustion 6: dead with hp > 0, no Unconscious
   if (!attacker.isPersistedCharacter && attacker.hp <= 0) throw new Error(`${attacker.name} is at 0 HP and can't attack.`)
-  const withinFiveFeet = input.withinFiveFeet ?? target.zone === "melee"
+  const gridScale = encounter.battleMap?.config.gridScale ?? 5
+  const mappedWithinFiveFeet =
+    attacker.position && target.position
+      ? tokenDistanceFeet(attacker.position, attacker.sizeCategory, target.position, target.sizeCategory, gridScale) <= 5
+      : undefined
+  const withinFiveFeet = input.withinFiveFeet ?? mappedWithinFiveFeet ?? target.zone === "melee"
   const cover = input.cover ? COVER_BONUS[input.cover] : 0
   const targetAC = target.ac + cover
   const flags = {
@@ -1340,4 +1351,322 @@ export function depositLoot(loot: { items: (Omit<LootItem, "ruleset"> & { rulese
   if (loot.gp > 0) character.addGold(loot.gp)
   save(character)
   syncEncounterCombatant(encounter, character)
+}
+
+// ---------- battle-map orchestration (no MCP/transport imports) ----------
+
+function shortId(prefix: string): string {
+  return `${prefix}-${crypto.randomBytes(4).toString("hex")}`
+}
+
+/** Sync every placed combatant's abstract Zone ("melee"/"near"/"far") relative to the active turn's placed combatant. */
+export function syncZonesFromBattleMap(encounter: Encounter): void {
+  const actor = encounter.getCurrentTurn()
+  if (!actor.position) return
+  const gridScale = encounter.battleMap?.config.gridScale ?? 5
+  for (const c of encounter.combatants) {
+    if (!c.position) continue
+    if (c.name === actor.name) {
+      c.zone = "melee"
+      continue
+    }
+    const dist = tokenDistanceFeet(actor.position, actor.sizeCategory, c.position, c.sizeCategory, gridScale)
+    c.zone = zoneFromDistanceFeet(dist)
+  }
+}
+
+export interface GenerateEncounterMapOptions extends GenerateMapInput {
+  autoPlace?: boolean
+  fogEnabled?: boolean
+  revealPartyRadiusFt?: number
+}
+
+/** Generate and attach a procedural battle map to the active encounter, optionally auto-placing tokens and initial fog. */
+export function generateEncounterMap(encounter: Encounter, options: GenerateEncounterMapOptions = {}) {
+  const seed = options.seed?.trim() || crypto.randomBytes(4).toString("hex")
+  const generated = generateBattleMap({
+    kind: options.kind,
+    size: options.size,
+    seed,
+    complexity: options.complexity,
+    theme: options.theme,
+    gridScale: options.gridScale,
+  })
+
+  const state: BattleMapState = {
+    config: generated.config,
+    aoes: [],
+    objects: [],
+    fog: { enabled: Boolean(options.fogEnabled), revealed: [] },
+  }
+  encounter.setBattleMap(state)
+
+  const autoPlace = options.autoPlace ?? true
+  const placed: Record<string, { x: number; y: number }> = {}
+  if (autoPlace) {
+    const isParty = (c: Combatant) => c.isPersistedCharacter || c.team?.toLowerCase() === "party"
+    const placements = autoPlaceCombatants(
+      generated.grid,
+      generated.rooms,
+      encounter.combatants.map(c => ({ name: c.name, isParty: isParty(c), sizeCategory: c.sizeCategory })),
+    )
+    for (const [name, pos] of placements) {
+      encounter.setTokenPosition(name, pos.x, pos.y)
+      placed[name] = pos
+    }
+    syncZonesFromBattleMap(encounter)
+  } else {
+    // Clamp any already-placed tokens inside the new map dimensions.
+    for (const c of encounter.combatants) {
+      if (c.position) {
+        const updated = encounter.setTokenPosition(c.name, c.position.x, c.position.y)
+        placed[c.name] = updated.position!
+      }
+    }
+  }
+
+  if (state.fog.enabled) {
+    const radiusFt = options.revealPartyRadiusFt ?? 30
+    revealFogAroundParty(encounter, radiusFt)
+  }
+
+  const line =
+    `Battle map generated: ${generated.config.kind} (${generated.config.theme}, ${generated.config.widthCells}×${generated.config.heightCells} @ ${generated.config.gridScale} ft, seed "${seed}")` +
+    (Object.keys(placed).length ? ` — placed ${Object.keys(placed).length} token(s)` : "") +
+    (state.fog.enabled ? " [fog on]" : "")
+
+  return {
+    line,
+    config: generated.config,
+    rooms: generated.rooms,
+    placed,
+    fog: state.fog,
+    version: encounter.version,
+  }
+}
+
+/** Reveal square fog regions around every placed party member (default 30 ft radius). */
+export function revealFogAroundParty(encounter: Encounter, radiusFt = 30): FogRect[] {
+  const map = encounter.battleMap
+  if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+  const radiusCells = Math.max(1, Math.ceil(radiusFt / map.config.gridScale))
+  const party = encounter.combatants.filter(
+    c => c.position && (c.isPersistedCharacter || c.team?.toLowerCase() === "party"),
+  )
+  const revealed: FogRect[] = []
+  for (const c of party) {
+    const span = tokenOccupiedSpan(normalizeTokenSize(c.sizeCategory))
+    const x = Math.max(0, c.position!.x - radiusCells)
+    const y = Math.max(0, c.position!.y - radiusCells)
+    const maxX = Math.min(map.config.widthCells, c.position!.x + span + radiusCells)
+    const maxY = Math.min(map.config.heightCells, c.position!.y + span + radiusCells)
+    revealed.push(
+      encounter.revealFogRect({
+        id: shortId("fog"),
+        x,
+        y,
+        w: Math.max(1, maxX - x),
+        h: Math.max(1, maxY - y),
+      }),
+    )
+  }
+  return revealed
+}
+
+/** Place or move a combatant on the battle map, reporting feet moved, nearby distances, and overlapping AoEs. */
+export function moveTokenInEncounter(encounter: Encounter, name: string, x: number, y: number) {
+  const before = encounter.combatantNamed(name).position
+  const combatant = encounter.setTokenPosition(name, x, y)
+  const gridScale = encounter.battleMap?.config.gridScale ?? 5
+  const movedFt = before ? moveDistanceFeet(before, combatant.position!, gridScale) : undefined
+  syncZonesFromBattleMap(encounter)
+
+  const distancesFt: Record<string, number> = {}
+  for (const other of encounter.combatants) {
+    if (other.name === combatant.name || !other.position) continue
+    distancesFt[other.name] = tokenDistanceFeet(
+      combatant.position!,
+      combatant.sizeCategory,
+      other.position,
+      other.sizeCategory,
+      gridScale,
+    )
+  }
+
+  const insideAoes = (encounter.battleMap?.aoes ?? [])
+    .filter(aoe => combatantsInAoe([combatant], aoe, gridScale).length > 0)
+    .map(aoe => aoe.label ? `${aoe.label} (${aoe.id})` : aoe.id)
+
+  const line =
+    `${combatant.name} → (${combatant.position!.x}, ${combatant.position!.y})` +
+    (movedFt !== undefined ? ` [${movedFt} ft]` : " [placed]") +
+    (insideAoes.length ? ` — inside AoE: ${insideAoes.join(", ")}` : "")
+
+  return {
+    line,
+    combatant,
+    movedFt: movedFt ?? null,
+    distancesFt,
+    insideAoes,
+    version: encounter.version,
+  }
+}
+
+export interface AoeInput {
+  id?: string
+  remove?: boolean
+  clear?: boolean
+  shape?: AoeShape
+  label?: string
+  x?: number
+  y?: number
+  sizeFt?: number
+  angleDeg?: number
+  widthFt?: number
+  color?: string
+}
+
+/** Add, update, remove, or clear AoE templates and report every combatant whose footprint overlaps. */
+export function updateEncounterAoe(encounter: Encounter, input: AoeInput) {
+  const map = encounter.battleMap
+  if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+
+  if (input.clear) {
+    encounter.clearAoes()
+    return { line: "Cleared all AoE templates.", aoes: map.aoes, affected: [] as string[], version: encounter.version }
+  }
+  if (input.remove) {
+    if (!input.id) throw new Error("Pass `id` to remove an AoE template (or `clear: true` to remove all).")
+    const removed = encounter.removeAoe(input.id)
+    if (!removed) throw new Error(`AoE template "${input.id}" not found.`)
+    return { line: `Removed AoE template ${input.id}.`, removed: input.id, aoes: map.aoes, affected: [] as string[], version: encounter.version }
+  }
+  if (!input.shape || input.x === undefined || input.y === undefined || input.sizeFt === undefined) {
+    throw new Error("Placing an AoE requires `shape`, `x`, `y`, and `sizeFt`.")
+  }
+  const aoe: AoeTemplate = {
+    id: input.id?.trim() || shortId("aoe"),
+    shape: input.shape,
+    ...(input.label ? { label: input.label } : {}),
+    x: input.x,
+    y: input.y,
+    sizeFt: input.sizeFt,
+    angleDeg: input.angleDeg ?? 0,
+    ...(input.widthFt !== undefined ? { widthFt: input.widthFt } : {}),
+    ...(input.color ? { color: input.color } : {}),
+  }
+  encounter.upsertAoe(aoe)
+  const affected = combatantsInAoe(encounter.combatants, aoe, map.config.gridScale).map(c => c.name)
+  const title = aoe.label ? `${aoe.label} (${aoe.shape} ${aoe.sizeFt} ft)` : `${aoe.shape} ${aoe.sizeFt} ft`
+  const line =
+    `AoE ${title} at (${aoe.x}, ${aoe.y})` +
+    (affected.length ? ` — hits: ${affected.join(", ")}` : " — no placed combatants in area")
+  return { line, aoe, affected, aoes: map.aoes, version: encounter.version }
+}
+
+export interface MapObjectInput {
+  id?: string
+  remove?: boolean
+  kind?: MapObjectKind
+  label?: string
+  x?: number
+  y?: number
+  widthCells?: number
+  heightCells?: number
+  color?: string
+}
+
+/** Place, update, or remove a tactical object/terrain marker on the active battle map. */
+export function updateEncounterMapObject(encounter: Encounter, input: MapObjectInput) {
+  const map = encounter.battleMap
+  if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+  if (input.remove) {
+    if (!input.id) throw new Error("Pass `id` to remove a map object.")
+    const removed = encounter.removeMapObject(input.id)
+    if (!removed) throw new Error(`Map object "${input.id}" not found.`)
+    return { line: `Removed map object ${input.id}.`, removed: input.id, objects: map.objects, version: encounter.version }
+  }
+  if (!input.kind || input.x === undefined || input.y === undefined) {
+    throw new Error("Placing a map object requires `kind`, `x`, and `y`.")
+  }
+  const obj: MapObject = {
+    id: input.id?.trim() || shortId("obj"),
+    kind: input.kind,
+    ...(input.label ? { label: input.label } : {}),
+    x: Math.max(0, Math.min(map.config.widthCells - 1, Math.round(input.x))),
+    y: Math.max(0, Math.min(map.config.heightCells - 1, Math.round(input.y))),
+    widthCells: Math.max(1, Math.min(map.config.widthCells, Math.round(input.widthCells ?? 1))),
+    heightCells: Math.max(1, Math.min(map.config.heightCells, Math.round(input.heightCells ?? 1))),
+    ...(input.color ? { color: input.color } : {}),
+  }
+  encounter.upsertMapObject(obj)
+  const line = `Placed ${obj.label ? `${obj.label} (${obj.kind})` : obj.kind} at (${obj.x}, ${obj.y}) [${obj.widthCells}×${obj.heightCells}]`
+  return { line, object: obj, objects: map.objects, version: encounter.version }
+}
+
+export interface FogUpdateInput {
+  enabled?: boolean
+  reveal?: { id?: string; x: number; y: number; w: number; h: number }
+  revealPartyRadiusFt?: number
+  removeId?: string
+  clear?: boolean
+}
+
+/** Update fog-of-war state on the active battle map. */
+export function updateEncounterFog(encounter: Encounter, input: FogUpdateInput) {
+  const map = encounter.battleMap
+  if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+  const actions: string[] = []
+  if (input.clear) {
+    encounter.clearFogReveals()
+    actions.push("cleared reveals")
+  }
+  if (input.enabled !== undefined) {
+    encounter.setFogEnabled(input.enabled)
+    actions.push(input.enabled ? "fog enabled" : "fog disabled")
+  }
+  if (input.removeId) {
+    if (!encounter.removeFogRect(input.removeId)) {
+      throw new Error(`Fog region "${input.removeId}" not found.`)
+    }
+    actions.push(`hid region ${input.removeId}`)
+  }
+  if (input.reveal) {
+    const rect = encounter.revealFogRect({
+      id: input.reveal.id?.trim() || shortId("fog"),
+      x: input.reveal.x,
+      y: input.reveal.y,
+      w: input.reveal.w,
+      h: input.reveal.h,
+    })
+    actions.push(`revealed (${rect.x},${rect.y}) ${rect.w}×${rect.h}`)
+  }
+  if (input.revealPartyRadiusFt !== undefined) {
+    const rects = revealFogAroundParty(encounter, input.revealPartyRadiusFt)
+    actions.push(`revealed ${input.revealPartyRadiusFt} ft around ${rects.length} party token(s)`)
+  }
+  const line = `Fog of war: ${actions.length ? actions.join("; ") : map.fog.enabled ? "enabled" : "disabled"}`
+  return { line, fog: map.fog, version: encounter.version }
+}
+
+/** Build the full UI payload for the MCP App (includes deterministically rendered SVG and AoE hit lists without bloating model tools). */
+export function buildBattleMapAppPayload(encounter: Encounter) {
+  const map = encounter.battleMap
+  const mapSvg = map ? renderBattleMapSvg(map.config) : null
+  const aoeHits: Record<string, string[]> = {}
+  if (map) {
+    for (const aoe of map.aoes) {
+      aoeHits[aoe.id] = combatantsInAoe(encounter.combatants, aoe, map.config.gridScale).map(c => c.name)
+    }
+  }
+  return {
+    encounter: {
+      ...encounter,
+      currentTurn: encounter.getCurrentTurn(),
+      upcoming: encounter.upcomingTurns(),
+      combatOver: encounter.isCombatOver(),
+    },
+    mapSvg,
+    aoeHits,
+  }
 }

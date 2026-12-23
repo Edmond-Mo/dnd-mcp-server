@@ -74,6 +74,12 @@ import {
   syncEncounterCombatant,
   weaponAttack,
   targetCreatureType,
+  buildBattleMapAppPayload,
+  generateEncounterMap,
+  moveTokenInEncounter,
+  updateEncounterAoe,
+  updateEncounterFog,
+  updateEncounterMapObject,
 } from "./encounterService.js"
 import { campaignView, characterView, encounterView, partyView } from "./views.js"
 import {
@@ -174,7 +180,7 @@ const server = new McpServer(
       "DICE: every random or mechanical outcome comes from a tool, never from you. Tools that roll return a one-line result first " +
         "(\"d20 14 + 5 = 19 vs AC 15 → hit, 7 damage\"): show that line to the player, then narrate it.",
       "",
-      "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), next_turn to " +
+      "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight), optional 2D tactical map with encounter_generate_map / encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog (auto-places tokens, calculates exact feet, detects AoE hits, and feeds melee distance into encounter_attack), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), next_turn to " +
         "advance, get_encounter for state; a downed hero's turn is character_death_save; loot_creature target: \"all\" searches the bodies; end_encounter awards XP (its chaosDelta and logText replace set_campaign chaos and add_log_entry calls). award_xp pays XP for wins that " +
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
         "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
@@ -233,6 +239,13 @@ const ENCOUNTER_VIEW_URI = "ui://dnd/encounter"
 const MCP_APP_MIME = "text/html;profile=mcp-app"
 /** Tools whose results the encounter view shows; clients without MCP Apps support ignore this and keep the text reply. */
 const ENCOUNTER_VIEW = { ui: { resourceUri: ENCOUNTER_VIEW_URI } }
+/** Primary read tool also exposes a side-pane entrypoint in Antigravity ("+" menu -> Battle Map). */
+const ENCOUNTER_VIEW_PANE = {
+  ui: { resourceUri: ENCOUNTER_VIEW_URI },
+  "com.google.antigravity/ui": {
+    entrypoints: [{ type: "aux_pane", title: "Battle Map" }],
+  },
+}
 /** Tools only the view calls: hidden from the model by clients that support MCP Apps. */
 const VIEW_ONLY = { ui: { resourceUri: ENCOUNTER_VIEW_URI, visibility: ["app"] } }
 
@@ -240,8 +253,8 @@ server.registerResource(
   "encounter-view",
   ENCOUNTER_VIEW_URI,
   {
-    title: "Encounter tracker",
-    description: "Live initiative order, HP, conditions and zones for the current fight.",
+    title: "Encounter tracker & battle map",
+    description: "Live initiative order, HP, conditions, zones, and interactive 2D battle map for the current fight.",
     mimeType: MCP_APP_MIME,
   },
   async uri => ({
@@ -1902,7 +1915,7 @@ server.registerTool(
 server.registerTool(
   "get_encounter",
   {
-    _meta: ENCOUNTER_VIEW,
+    _meta: ENCOUNTER_VIEW_PANE,
     title: "Get the current encounter state",
     description:
       "Return the current combat encounter's turn order and state, including currentTurn, combatOver, and `upcoming` -- the next 3 turns computed with the real turn logic, each tagged with its round and whether it opens a new round. Turn order skips dead characters and downed monsters, but a persisted character at 0 hp who isn't dead still gets a turn: on it, call character_death_save (unless they're stable -- 3 successes -- which needs no roll), then next_turn.",
@@ -1942,6 +1955,7 @@ server.registerTool(
 server.registerTool(
   "cast_spell",
   {
+    _meta: ENCOUNTER_VIEW,
     title: "Cast a spell",
     description:
       "A saved character casts a 2024 SRD spell: checks it's on their class list, spends a spell slot (slots are resources on the sheet, back on a long rest -- a Warlock's on a short rest too) and, in a fight, the action, bonus action or reaction its casting time needs (one slot per turn). " +
@@ -2153,6 +2167,7 @@ server.registerTool(
 server.registerTool(
   "encounter_set_zone",
   {
+    _meta: ENCOUNTER_VIEW,
     title: "Declare a combatant's position in the current encounter",
     description:
       "Declare a combatant's zone (\"melee\"/\"near\"/\"far\") relative to whoever's turn it is right now. Works for any combatant, persisted or ad-hoc -- zone has no Character-side field. encounter_attack treats a target in \"melee\" as within 5 ft of the attacker (Prone advantage, auto-crits on Paralyzed/Unconscious) unless its withinFiveFeet is passed; character_attack ignores zones. A zone persists until re-declared -- it is NOT automatically re-anchored to the new active combatant as turns advance, so re-call this both when a combatant's position actually changes AND after the turn moves on to someone else, if the zone should still mean something relative to them.",
@@ -2165,6 +2180,252 @@ server.registerTool(
     assertEncounterActive(currentEncounter)
     const combatant = currentEncounter.setZone(combatantName, zone)
     return json({ combatantName, zone: combatant.zone })
+  },
+)
+
+const mapKindSchema = z.enum(["dungeon", "cave", "wilderness"])
+const mapSizeSchema = z.enum(["small", "medium", "large"])
+const mapThemeSchema = z.enum(["stone", "cavern", "forest", "crypt"])
+const aoeShapeSchema = z.enum(["circle", "cone", "line", "cube"])
+const mapObjectKindSchema = z.enum(["wall", "door", "pillar", "difficult_terrain", "water", "fire", "trap", "prop", "marker"])
+
+server.registerTool(
+  "encounter_generate_map",
+  {
+    _meta: ENCOUNTER_VIEW,
+    title: "Generate a procedural 2D battle map for the current encounter",
+    description:
+      "Generate a deterministic procedural SVG battle map (dungeon, cave, or wilderness) for the active encounter and optionally auto-place combatants onto walkable, non-overlapping floor squares (party vs enemies). Once tokens are placed on the map, encounter_attack automatically derives withinFiveFeet from exact edge-to-edge token distance, and zones stay synced on moves and turn changes.",
+    inputSchema: z.object({
+      kind: mapKindSchema.default("dungeon").describe('Map layout: "dungeon" (rooms + corridors), "cave" (organic cavern), or "wilderness" (open ground + terrain blobs)'),
+      size: mapSizeSchema.default("small").describe('"small" (20x15), "medium" (30x22), or "large" (40x30) grid squares'),
+      theme: mapThemeSchema.optional().describe('Palette override: "stone", "cavern", "forest", or "crypt" (defaults from kind)'),
+      seed: z.string().trim().min(1).max(64).optional().describe("Optional seed for reproducible generation; random if omitted"),
+      complexity: z.number().min(0).max(1).default(0.5).describe("Feature/room density from 0 to 1 (default 0.5)"),
+      gridScale: z.number().int().min(1).max(100).default(5).describe("Feet per grid square (standard D&D 5e = 5)"),
+      autoPlace: z.boolean().default(true).describe("Auto-place combatants onto walkable floor cells (party and enemies separated)"),
+      fogEnabled: z.boolean().default(false).describe("Start with fog of war enabled (revealing around placed party tokens)"),
+      revealPartyRadiusFt: z.number().int().min(5).max(120).default(30).describe("Initial reveal radius in feet around each party token when fogEnabled is true"),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = generateEncounterMap(currentEncounter, input)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "encounter_move_token",
+  {
+    _meta: ENCOUNTER_VIEW,
+    title: "Place or move a combatant token on the battle map",
+    description:
+      "Place or move a combatant's token to grid cell (x, y) (0-indexed top-left cell of its footprint; Large occupies 2x2, Huge 3x3). Returns feet moved, exact edge-to-edge distances to all other placed combatants, and any AoE templates the token now stands inside.",
+    inputSchema: z.object({
+      combatantName: z.string().describe("Name of the combatant in the active encounter"),
+      x: z.number().int().min(0).max(100).describe("Target grid column (0-indexed from left)"),
+      y: z.number().int().min(0).max(100).describe("Target grid row (0-indexed from top)"),
+    }).strict(),
+  },
+  async ({ combatantName, x, y }) => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = moveTokenInEncounter(currentEncounter, combatantName, x, y)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "encounter_aoe",
+  {
+    _meta: ENCOUNTER_VIEW,
+    title: "Place, update, or remove an AoE template on the battle map",
+    description:
+      "Place or update an Area of Effect template (circle, 5e cone, line, or cube) on the active battle map and immediately return every placed combatant whose size footprint overlaps it (so you know exact targets for cast_spell or encounter_attack). Pass remove: true with id to delete one, or clear: true to remove all.",
+    inputSchema: z.object({
+      id: z.string().trim().min(1).max(64).optional().describe("Template id (generated if omitted; pass existing id to update or remove)"),
+      remove: z.literal(true).optional().describe("Remove the template matching `id`"),
+      clear: z.literal(true).optional().describe("Remove all AoE templates from the map"),
+      shape: aoeShapeSchema.optional().describe('AoE shape: "circle" (radius = sizeFt), "cone" (5e cone length = sizeFt), "line" (length = sizeFt), or "cube" (side = sizeFt)'),
+      label: z.string().trim().min(1).max(60).optional().describe('Short label shown on the map, e.g. "Fireball" or "Burning Hands"'),
+      x: z.number().finite().min(0).max(100).optional().describe("Origin X in grid-cell coordinates (e.g. 10.5 for center of col 10, or 10 for grid intersection)"),
+      y: z.number().finite().min(0).max(100).optional().describe("Origin Y in grid-cell coordinates"),
+      sizeFt: z.number().positive().max(300).optional().describe("Radius (circle), length (cone/line), or side length (cube) in feet"),
+      angleDeg: z.number().finite().min(-360).max(360).optional().describe("Direction in degrees for cone/line/cube (0 = east, 90 = south, 180 = west, 270 = north)"),
+      widthFt: z.number().positive().max(100).optional().describe("Line width in feet (default 5)"),
+      color: z.string().trim().min(3).max(32).optional().describe('Optional CSS color, e.g. "#e05a2b"'),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = updateEncounterAoe(currentEncounter, input)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "encounter_map_object",
+  {
+    _meta: ENCOUNTER_VIEW,
+    title: "Place, update, or remove a tactical map object",
+    description:
+      "Add, update, or remove a tactical terrain feature or marker on the active battle map (door, pillar, difficult_terrain, water, fire, trap, wall, prop, marker).",
+    inputSchema: z.object({
+      id: z.string().trim().min(1).max(64).optional().describe("Object id (generated if omitted; pass existing id to update or remove)"),
+      remove: z.literal(true).optional().describe("Remove the map object matching `id`"),
+      kind: mapObjectKindSchema.optional().describe("Object type"),
+      label: z.string().trim().min(1).max(60).optional().describe('Optional label, e.g. "Locked Door" or "Brazier"'),
+      x: z.number().int().min(0).max(100).optional().describe("Top-left grid column"),
+      y: z.number().int().min(0).max(100).optional().describe("Top-left grid row"),
+      widthCells: z.number().int().min(1).max(20).optional().describe("Width in grid squares (default 1)"),
+      heightCells: z.number().int().min(1).max(20).optional().describe("Height in grid squares (default 1)"),
+      color: z.string().trim().min(3).max(32).optional().describe("Optional CSS color"),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = updateEncounterMapObject(currentEncounter, input)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "encounter_fog",
+  {
+    _meta: ENCOUNTER_VIEW,
+    title: "Manage fog of war on the battle map",
+    description:
+      "Toggle fog of war, reveal a rectangular region of grid cells, reveal a radius around all placed party tokens, remove a revealed region, or clear all reveals.",
+    inputSchema: z.object({
+      enabled: z.boolean().optional().describe("Turn fog of war on (true) or off (false)"),
+      reveal: z.object({
+        id: z.string().trim().min(1).max(64).optional(),
+        x: z.number().int().min(0).max(100),
+        y: z.number().int().min(0).max(100),
+        w: z.number().int().min(1).max(100),
+        h: z.number().int().min(1).max(100),
+      }).strict().optional().describe("Reveal a rectangular cell area"),
+      revealPartyRadiusFt: z.number().int().min(5).max(120).optional().describe("Reveal a square radius in feet around each placed party member"),
+      removeId: z.string().trim().min(1).max(64).optional().describe("Hide/remove a previously revealed fog rectangle by id"),
+      clear: z.literal(true).optional().describe("Clear all revealed rectangles (re-shroud the map)"),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = updateEncounterFog(currentEncounter, input)
+    return reply(line, result)
+  },
+)
+
+/* -- App-only battle map tools (called by ui/encounter.html, hidden from the model) -- */
+
+server.registerTool(
+  "ui_get_battle_map",
+  {
+    _meta: VIEW_ONLY,
+    title: "Fetch full battle map state and SVG (encounter view)",
+    description: "Used by the encounter view to load encounter state, procedural SVG background, and AoE hit lists without adding SVG XML to model context.",
+    inputSchema: z.object({}).strict(),
+  },
+  async () => {
+    if (!currentEncounter) {
+      return json({ encounter: null, mapSvg: null, aoeHits: {} })
+    }
+    return json(buildBattleMapAppPayload(currentEncounter))
+  },
+)
+
+server.registerTool(
+  "ui_generate_map",
+  {
+    _meta: VIEW_ONLY,
+    title: "Generate a battle map (encounter view)",
+    description: "Used by the encounter view's map generator toolbar.",
+    inputSchema: z.object({
+      kind: mapKindSchema.default("dungeon"),
+      size: mapSizeSchema.default("small"),
+      theme: mapThemeSchema.optional(),
+      seed: z.string().trim().min(1).max(64).optional(),
+      fogEnabled: z.boolean().optional(),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = generateEncounterMap(currentEncounter, { ...input, autoPlace: true })
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "ui_move_token",
+  {
+    _meta: VIEW_ONLY,
+    title: "Move a combatant token (encounter view)",
+    description: "Used by the encounter view's drag-and-drop battle map.",
+    inputSchema: z.object({
+      name: z.string(),
+      x: z.number().int().min(0).max(100),
+      y: z.number().int().min(0).max(100),
+    }).strict(),
+  },
+  async ({ name, x, y }) => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = moveTokenInEncounter(currentEncounter, name, x, y)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "ui_aoe",
+  {
+    _meta: VIEW_ONLY,
+    title: "Manage AoE template (encounter view)",
+    description: "Used by the encounter view's AoE placement toolbar.",
+    inputSchema: z.object({
+      id: z.string().optional(),
+      remove: z.literal(true).optional(),
+      clear: z.literal(true).optional(),
+      shape: aoeShapeSchema.optional(),
+      label: z.string().optional(),
+      x: z.number().finite().min(0).max(100).optional(),
+      y: z.number().finite().min(0).max(100).optional(),
+      sizeFt: z.number().positive().max(300).optional(),
+      angleDeg: z.number().finite().min(-360).max(360).optional(),
+      widthFt: z.number().positive().max(100).optional(),
+      color: z.string().optional(),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = updateEncounterAoe(currentEncounter, input)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "ui_fog",
+  {
+    _meta: VIEW_ONLY,
+    title: "Manage fog of war (encounter view)",
+    description: "Used by the encounter view's fog toolbar.",
+    inputSchema: z.object({
+      enabled: z.boolean().optional(),
+      reveal: z.object({
+        id: z.string().optional(),
+        x: z.number().int().min(0).max(100),
+        y: z.number().int().min(0).max(100),
+        w: z.number().int().min(1).max(100),
+        h: z.number().int().min(1).max(100),
+      }).strict().optional(),
+      revealPartyRadiusFt: z.number().int().min(5).max(120).optional(),
+      removeId: z.string().optional(),
+      clear: z.literal(true).optional(),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = updateEncounterFog(currentEncounter, input)
+    return reply(line, result)
   },
 )
 
