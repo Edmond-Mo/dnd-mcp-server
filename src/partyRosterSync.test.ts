@@ -343,3 +343,32 @@ describe("resting in a fight", () => {
     assert.equal(loadOrThrow("PSR Sync Hero").tempHP, 5);
   });
 });
+
+describe("party rests and worldClock auto-advance", () => {
+  test("party_short_rest (+1h) and party_long_rest (+8h) advance Harptos clock when initialized", () => {
+    makePersistedCharacter("Clock Hero", { hp: 5 });
+    const campaign = makeCampaign(["Clock Hero"]);
+    campaign.setWorldClock({ year: 1492, month: "Flamerule", day: 30, hour: 21, minute: 0 });
+
+    const shortRes = partyShortRest(campaign);
+    assert.equal(shortRes.time?.hour, 22);
+    assert.equal(shortRes.time?.day, 30);
+
+    // 22:00 + 8h -> 06:00 next day, which after 30 Flamerule is Midsummer!
+    const longRes = partyLongRest(campaign);
+    assert.equal(longRes.time?.festival, "Midsummer");
+    assert.equal(longRes.time?.hour, 6);
+    assert.deepEqual(longRes.crossedFestivals, ["Midsummer, 1492 DR"]);
+  });
+
+  test("party_long_rest does not advance worldClock when nobody could rest", () => {
+    makePersistedCharacter("Fallen Clock Hero", { hp: 0, deathSaveFailures: 1 });
+    const campaign = makeCampaign(["Fallen Clock Hero"]);
+    campaign.setWorldClock({ year: 1492, month: "Hammer", day: 1, hour: 10 });
+
+    const longRes = partyLongRest(campaign);
+    assert.equal(longRes.results.length, 0);
+    assert.equal(longRes.time, undefined);
+    assert.equal(campaign.worldClock?.hour, 10);
+  });
+});

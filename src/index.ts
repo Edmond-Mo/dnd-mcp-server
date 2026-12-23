@@ -8,6 +8,7 @@ import { z } from "zod"
 import { CompanionDispatchSession } from "./companionDispatch.js"
 import { conversationOptionsSchema, sceneBlockSchema } from "./conversation.js"
 import { type Campaign, DEFAULT_MCGUFFIN_CHANCE, campaignConstraints, wanderersFor } from "./campaign.js"
+import { ADVANCE_UNTIL_TARGETS, HARPTOS_FESTIVALS, HARPTOS_MONTHS, worldClockView } from "./calendar.js"
 import { contentTopics } from "./topics.js"
 
 /** The content topic ids, for the session-zero tool descriptions. */
@@ -185,7 +186,7 @@ const server = new McpServer(
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
         "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
         "upsert_quest, upsert_npc (give NPCs a motive) and upsert_location (remove: true deletes); add_log_entry; add_secret/reveal_secret for truths the party hasn't " +
-        "found; close_session when the player stops or says \"checkpoint\" (update NPCs/quests/locations/secrets first, then pass recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, and optional chaosDelta so a new conversation resumes seamlessly); set_campaign for session zero (stakes, lines, veils) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
+        "found; set_time / advance_time track the Forgotten Realms Calendar of Harptos (year DR, month/festival, day, hour, season, weather; party rests auto-advance when set); close_session when the player stops or says \"checkpoint\" (update NPCs/quests/locations/secrets first, then pass recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, and optional chaosDelta so a new conversation resumes seamlessly); set_campaign for session zero (stakes, lines, veils, setting) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
         "question about the world that no rule answers -- oracle, instead of choosing yourself; set_campaign chaos at scene ends (+1 if the " +
         "party lost control, -1 if they held it; chaos affects only the oracle).",
       "",
@@ -1403,11 +1404,14 @@ server.registerTool(
   {
     title: "Take a short rest for the whole party",
     description:
-      "Apply a short rest (character_short_rest's effect) to every character in the active campaign's partyMembers list, and save each. Requires an active campaign. Silently skips any partyMembers name with no matching saved character (e.g. deleted after being added to the party) or whose file fails to load, and dedupes partyMembers entries that resolve to the same character (e.g. a case-only variant).",
+      "Apply a short rest (character_short_rest's effect) to every character in the active campaign's partyMembers list, and save each. Requires an active campaign. When the campaign's Harptos worldClock is initialized, automatically advances in-game time by +1 hour and saves the campaign. Silently skips any partyMembers name with no matching saved character (e.g. deleted after being added to the party) or whose file fails to load, and dedupes partyMembers entries that resolve to the same character (e.g. a case-only variant).",
     inputSchema: z.object({}).strict(),
   },
   async () => {
-    return json(partyShortRest(loadCampaign(), currentEncounter))
+    const campaign = loadCampaign()
+    const result = partyShortRest(campaign, currentEncounter)
+    if (result.time) saveCampaign(campaign)
+    return json(result)
   },
 )
 
@@ -1416,11 +1420,14 @@ server.registerTool(
   {
     title: "Take a long rest for the whole party",
     description:
-      "Apply a long rest (character_long_rest's effect) to every character in the active campaign's partyMembers list, and save each. Requires an active campaign. Silently skips any partyMembers name with no matching saved character (e.g. deleted after being added to the party) or whose file fails to load, and dedupes partyMembers entries that resolve to the same character (e.g. a case-only variant). Dead or 0-hp members are skipped (a long rest needs at least 1 hp) and listed in skipped.",
+      "Apply a long rest (character_long_rest's effect) to every character in the active campaign's partyMembers list, and save each. Requires an active campaign. When the campaign's Harptos worldClock is initialized and at least one member rests, automatically advances in-game time by +8 hours and saves the campaign. Silently skips any partyMembers name with no matching saved character (e.g. deleted after being added to the party) or whose file fails to load, and dedupes partyMembers entries that resolve to the same character (e.g. a case-only variant). Dead or 0-hp members are skipped (a long rest needs at least 1 hp) and listed in skipped.",
     inputSchema: z.object({}).strict(),
   },
   async () => {
-    return json(partyLongRest(loadCampaign(), currentEncounter))
+    const campaign = loadCampaign()
+    const result = partyLongRest(campaign, currentEncounter)
+    if (result.time) saveCampaign(campaign)
+    return json(result)
   },
 )
 
@@ -2602,7 +2609,8 @@ server.registerTool(
       "Called with no arguments at all, it asks the player for stakes, lines and veils through a form where the client supports that; otherwise it says to ask in chat. " +
       "tempo: how encounter_check paces wandering fights -- steady (default; rarely long gaps, never back-to-back), gentle (fewer fights, longer breathers), swingy (same average, streaky). Ask at session zero; change it only when the player asks. The danger counter carries over; the change is logged. " +
       "chaos, 1-9 (default 5): the percent chance an oracle roll also triggers a random event; at the end of a scene or fight raise it by 1 if things slipped out of the party's control, lower it by 1 if they held it. It affects only the oracle. " +
-      "mcguffinChance, 0-1 (default 0.5): the chance each new arc gets a MacGuffin.",
+      "mcguffinChance, 0-1 (default 0.5): the chance each new arc gets a MacGuffin. " +
+      "setting: optional campaign setting/region label shown in get_campaign (e.g. \"Forgotten Realms — Sword Coast\"); pass \"\" to clear.",
     inputSchema: z.object({
       stakes: z.string().optional().describe('The player\'s answer on darkness and lethality, e.g. "gritty; character death is on the table"'),
       lines: z.array(z.string()).optional().describe("Content that must never appear: content topics or free text"),
@@ -2610,12 +2618,13 @@ server.registerTool(
       tempo: z.enum(TEMPOS).optional().describe("steady, gentle or swingy"),
       chaos: z.number().int().min(1).max(9).optional().describe("New chaos (absolute): 1 calm, 5 default, 9 spiralling"),
       mcguffinChance: z.number().min(0).max(1).optional().describe("Chance a new arc gets a MacGuffin"),
+      setting: z.string().max(160).optional().describe('Campaign setting / region, e.g. "Forgotten Realms — Sword Coast". Pass "" to clear.'),
     }).strict(),
   },
-  async ({ stakes, lines, veils, tempo, chaos, mcguffinChance }) => {
+  async ({ stakes, lines, veils, tempo, chaos, mcguffinChance, setting }) => {
     let campaign = loadCampaign()
     let answers: { stakes?: string; lines?: string[]; veils?: string[] } = { stakes, lines, veils }
-    if ([stakes, lines, veils, tempo, chaos, mcguffinChance].every(v => v === undefined)) {
+    if ([stakes, lines, veils, tempo, chaos, mcguffinChance, setting].every(v => v === undefined)) {
       const asked = await askStakes()
       if (!asked) {
         return json({
@@ -2632,8 +2641,10 @@ server.registerTool(
     if (tempo !== undefined) campaign.setTempo(tempo)
     if (chaos !== undefined) campaign.setChaos(chaos)
     if (mcguffinChance !== undefined) campaign.setMcGuffinChance(mcguffinChance)
+    if (setting !== undefined) campaign.setSetting(setting)
     saveCampaign(campaign, false)
     return json({
+      ...(campaign.setting ? { setting: campaign.setting } : {}),
       stakes: campaign.stakes,
       linesAndVeils: campaign.linesAndVeils,
       encounterClock: encounterClockView(campaign.encounterClock ?? newClock()),
@@ -2833,12 +2844,13 @@ server.registerTool(
       lines: z.array(z.string()).optional().describe(`Content that must never appear: content topics (${TOPIC_IDS}) or free text`),
       veils: z.array(z.string()).optional().describe("Content that may happen, but off-screen: content topics or free text"),
       mcguffinChance: z.number().min(0).max(1).optional().describe("Chance (0-1) that each new arc, this seed's included, gets a MacGuffin. Default 0.5"),
+      setting: z.string().max(160).optional().describe('Optional campaign setting / region, e.g. "Forgotten Realms — Sword Coast"'),
     }).strict(),
   },
-  async ({ name, seedId, bbegOverride, stakes, lines, veils, mcguffinChance }) => {
+  async ({ name, seedId, bbegOverride, stakes, lines, veils, mcguffinChance, setting }) => {
     assertNoEncounterForCampaignChange()
     const sessionZero = stakes !== undefined || lines !== undefined || veils !== undefined ? { stakes, lines, veils } : undefined
-    const { campaign, bbeg, complications, mcguffin, picks } = startCampaign(name, seedId, bbegOverride, Math.random, loadRecentPicks(), sessionZero, mcguffinChance)
+    const { campaign, bbeg, complications, mcguffin, picks } = startCampaign(name, seedId, bbegOverride, Math.random, loadRecentPicks(), sessionZero, mcguffinChance, setting)
     if (seedId) rememberPicks([...seedPicks([seedId]), ...picks])
     // levelRange: the levels the seed is written for; create_character_from_srd's level starts the hero there.
     const constraints = campaignConstraints(campaign)
@@ -2938,6 +2950,78 @@ server.registerTool(
         xpAwardsThisSession,
         ...(xpAwardsThisSession === 0 ? { note: "No XP was awarded this session. If the party got past a real obstacle without a fight, award_xp it now." } : {}),
         logged: entry,
+      })
+    })
+  },
+)
+
+server.registerTool(
+  "set_time",
+  {
+    title: "Set the campaign's Forgotten Realms date, time, and weather",
+    description:
+      "Initialize or set the active campaign's in-game clock using the Forgotten Realms Calendar of Harptos (Dalereckoning, DR). " +
+      `Months (30 days / 3 tendays each): ${HARPTOS_MONTHS.map(m => `${m.number} ${m.name} (${m.alias})`).join(", ")}. ` +
+      `Annual festivals: ${HARPTOS_FESTIVALS.map(f => f.leapOnly ? `${f.name} (leap years: year % 4 === 0)` : f.name).join(", ")}. ` +
+      "Omitted fields keep their current values when the clock is already set (or default to 1 Hammer, 1492 DR, 08:00 when initializing). " +
+      "Once set, get_campaign shows worldClock and party_short_rest (+1h) / party_long_rest (+8h) advance it automatically.",
+    inputSchema: z.object({
+      year: z.number().int().optional().describe("Dalereckoning year (e.g. 1492). Defaults to existing year or 1492 DR."),
+      month: z.union([z.string(), z.number().int().min(1).max(12)]).optional().describe('Harptos month name ("Marpenoth"), alias ("Leaffall"), or number 1-12. Mutually exclusive with festival.'),
+      day: z.number().int().min(1).max(30).optional().describe("Day of the month (1-30). Defaults to 1 when changing month without day."),
+      festival: z.string().optional().describe('Intercalary festival day: "Midwinter", "Greengrass", "Midsummer", "Shieldmeet" (leap years only), "Highharvestide", or "The Feast of the Moon". Mutually exclusive with month/day.'),
+      hour: z.number().int().min(0).max(23).optional().describe("Hour of day (0-23). Defaults to existing hour or 8 on first set."),
+      minute: z.number().int().min(0).max(59).optional().describe("Minute of hour (0-59). Resets to 0 if hour is passed without minute."),
+      weather: z.string().max(160).optional().describe('Current weather / atmosphere (e.g. "Cold fen fog and drizzle"). Pass "" to clear.'),
+    }).strict(),
+  },
+  async ({ year, month, day, festival, hour, minute, weather }) => {
+    return withCampaign(campaign => {
+      const clock = campaign.setWorldClock({ year, month, day, festival, hour, minute, weather })
+      const view = worldClockView(clock)
+      return reply(view.formatted + (view.weather ? ` — ${view.weather}` : ""), view)
+    })
+  },
+)
+
+server.registerTool(
+  "advance_time",
+  {
+    title: "Advance the campaign's Forgotten Realms clock",
+    description:
+      "Move the active campaign's Calendar of Harptos clock strictly forward during travel, rituals, exploration, waiting, or downtime. " +
+      "Pass numeric durations (minutes, hours, days, tendays — where 1 tenday = 10 days) OR `until` to jump forward to the next named time of day " +
+      "(dawn 06:00, morning 08:00, highsun 12:00, afternoon 14:00, dusk 18:00, evening 20:00, night 22:00, midnight 00:00). " +
+      "Automatically rolls across 30-day months, annual festival days, Shieldmeet leap years, seasons, and years, reporting any crossed festivals or season/year changes. " +
+      "Requires set_time to have initialized the campaign clock first.",
+    inputSchema: z.object({
+      minutes: z.number().int().min(0).optional().describe("Minutes to advance (e.g. 10 for a ritual cast)"),
+      hours: z.number().int().min(0).optional().describe("Hours to advance (e.g. 4 for a travel watch)"),
+      days: z.number().int().min(0).optional().describe("Days to advance"),
+      tendays: z.number().int().min(0).optional().describe("Tendays to advance (1 tenday = 10 days)"),
+      until: z.enum(ADVANCE_UNTIL_TARGETS).optional().describe("Jump forward to the next occurrence of this time of day (mutually exclusive with numeric durations)"),
+      weather: z.string().max(160).optional().describe('Optional updated weather after time passes; pass "" to clear'),
+      log: z.string().max(300).optional().describe("Optional short note to append to the campaign log stamped with the new Harptos date/time"),
+    }).strict(),
+  },
+  async ({ minutes, hours, days, tendays, until, weather, log }) => {
+    return withCampaign(campaign => {
+      const result = campaign.advanceWorldClock({ minutes, hours, days, tendays, until, weather })
+      const logged = log?.trim()
+        ? campaign.addLogEntry(`[${result.view.formatted}] ${log.trim()}`)
+        : undefined
+      const summaryLine =
+        result.view.formatted +
+        (result.view.weather ? ` — ${result.view.weather}` : "") +
+        (result.crossedFestivals.length ? ` (crossed: ${result.crossedFestivals.join(", ")})` : "")
+      return reply(summaryLine, {
+        time: result.view,
+        elapsedMinutes: result.elapsedMinutes,
+        daysPassed: result.daysPassed,
+        crossedFestivals: result.crossedFestivals,
+        ...(result.seasonChanged ? { seasonChanged: result.seasonChanged } : {}),
+        ...(result.yearChanged ? { yearChanged: result.yearChanged } : {}),
+        ...(logged ? { logged } : {}),
       })
     })
   },

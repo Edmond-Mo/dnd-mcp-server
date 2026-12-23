@@ -237,6 +237,8 @@ export function startCampaign(
   stakes?: { stakes?: string; lines?: string[]; veils?: string[] },
   /** The chance a new arc gets a MacGuffin (default DEFAULT_MCGUFFIN_CHANCE); the seed's arc rolls it here. */
   mcguffinChance?: number,
+  /** Optional campaign setting / region (e.g. "Forgotten Realms — Sword Coast"). */
+  setting?: string,
 ): { campaign: Campaign; bbeg?: string; complications?: SeedComplication[]; mcguffin?: Omit<ReturnType<typeof rollArcMcGuffin>, "picks">; picks: Pick[] } {
   if (existsNamed(name)) {
     throw new Error(`A campaign named "${name}" already exists.`)
@@ -249,6 +251,7 @@ export function startCampaign(
   const withStakes = (campaign: Campaign) => {
     if (stakes) campaign.setStakes(stakes)
     if (mcguffinChance !== undefined) campaign.setMcGuffinChance(mcguffinChance)
+    if (setting !== undefined) campaign.setSetting(setting)
     return campaign
   }
   if (!seedId) {

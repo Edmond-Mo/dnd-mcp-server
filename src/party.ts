@@ -9,6 +9,7 @@ import path from "path"
 import { fileURLToPath } from "url"
 import { readJson } from "./atomicWrite.js"
 import { XP_AWARD_PREFIX, isDefeatedNPC, isFriendly, type Campaign, type NPC, type Quest } from "./campaign.js"
+import type { AdvanceWorldClockResult, WorldClockView } from "./calendar.js"
 import { save as saveCampaign } from "./campaignStore.js"
 import { Character, xpThresholdForLevel, type Resource } from "./character.js"
 import { buildCharacterFromSRD, rollBuildOptions, rollLevelUps, rollWeaponMasteries, setWeaponMasteries } from "./characterBuilder.js"
@@ -60,6 +61,22 @@ export function assertCanRest(encounter: Encounter | null): void {
   }
 }
 
+function advanceRestClock(campaign: Campaign, hours: number): {
+  time?: WorldClockView
+  crossedFestivals?: string[]
+  seasonChanged?: AdvanceWorldClockResult["seasonChanged"]
+  yearChanged?: AdvanceWorldClockResult["yearChanged"]
+} {
+  if (!campaign.worldClock) return {}
+  const adv = campaign.advanceWorldClock({ hours })
+  return {
+    time: adv.view,
+    ...(adv.crossedFestivals.length ? { crossedFestivals: adv.crossedFestivals } : {}),
+    ...(adv.seasonChanged ? { seasonChanged: adv.seasonChanged } : {}),
+    ...(adv.yearChanged ? { yearChanged: adv.yearChanged } : {}),
+  }
+}
+
 export function partyShortRest(campaign: Campaign, encounter: Encounter | null = null) {
   assertCanRest(encounter)
   const { resolved, skipped } = resolvePartyCharacters(campaign.partyMembers)
@@ -69,7 +86,8 @@ export function partyShortRest(campaign: Campaign, encounter: Encounter | null =
     save(character)
     rested.push({ name, resources: character.resources })
   }
-  return { rested, skipped }
+  const clockUpdate = rested.length > 0 ? advanceRestClock(campaign, 1) : {}
+  return { rested, skipped, ...clockUpdate }
 }
 
 /** party_long_rest. A dead or 0-hp party member is skipped (a long rest needs at least 1 hp) and listed in `skipped`. */
@@ -95,7 +113,8 @@ export function partyLongRest(campaign: Campaign, encounter: Encounter | null = 
       exhaustionLevel: character.exhaustionLevel(),
     })
   }
-  return { results, skipped }
+  const clockUpdate = results.length > 0 ? advanceRestClock(campaign, 8) : {}
+  return { results, skipped, ...clockUpdate }
 }
 
 /** start_encounter's includeParty: appends every living party member not already listed (compared by slug). */

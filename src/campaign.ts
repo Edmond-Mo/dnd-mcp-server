@@ -2,6 +2,16 @@
 
 import { DEFAULT_CHAOS } from "./dice.js"
 import { CAMPAIGN_TONES, type CampaignTone } from "./campaignTone.js"
+import {
+  advanceWorldClock as advanceCalendarClock,
+  normalizeWorldClock,
+  setWorldClock as setCalendarClock,
+  worldClockView,
+  type AdvanceWorldClockInput,
+  type AdvanceWorldClockResult,
+  type SetWorldClockInput,
+  type WorldClock,
+} from "./calendar.js"
 import { type EncounterClock, type Tempo, encounterClockView, newClock, normalizeClock } from "./encounterClock.js"
 import { fuzzyMatch } from "./fuzzyMatch.js"
 import { slugifyName } from "./slug.js"
@@ -146,6 +156,10 @@ export interface CampaignOptions {
   mcguffinChance?: number
   /** Narrative continuity memory (scene anchor, voice notes, relationships, open promises) shown in campaignBrief. */
   continuity?: CampaignContinuity
+  /** Campaign setting / region, e.g. "Forgotten Realms — Sword Coast". Shown in campaignBrief when set. */
+  setting?: string
+  /** In-game Forgotten Realms Calendar of Harptos clock (year, dayOfYear, hour, minute, weather). */
+  worldClock?: WorldClock
 }
 
 /** A threat's pieces as they join a campaign: its villain and allies, places, quest (with escalation stages) and secrets. */
@@ -190,6 +204,8 @@ export class Campaign {
   wanderers?: string[]
   mcguffinChance?: number
   continuity?: CampaignContinuity
+  setting?: string
+  worldClock?: WorldClock
 
   constructor(options: CampaignOptions) {
     if (options.name.trim() === "") {
@@ -216,6 +232,30 @@ export class Campaign {
     // Clamp rather than throw, so a hand-edited save still loads.
     if (typeof options.mcguffinChance === "number" && Number.isFinite(options.mcguffinChance)) this.mcguffinChance = Math.min(1, Math.max(0, options.mcguffinChance))
     this.continuity = normalizeContinuity(options.continuity)
+    if (typeof options.setting === "string" && options.setting.trim()) this.setting = options.setting.trim()
+    this.worldClock = normalizeWorldClock(options.worldClock)
+  }
+
+  /** Sets or clears the campaign's setting/region label (e.g. "Forgotten Realms — Sword Coast"). */
+  setSetting(setting: string): void {
+    const trimmed = setting.trim()
+    this.setting = trimmed || undefined
+  }
+
+  /** Initializes or updates the campaign's Calendar of Harptos world clock. */
+  setWorldClock(input: SetWorldClockInput): WorldClock {
+    this.worldClock = setCalendarClock(this.worldClock, input)
+    return this.worldClock
+  }
+
+  /** Advances the campaign's Calendar of Harptos world clock; throws if not initialized yet. */
+  advanceWorldClock(input: AdvanceWorldClockInput): AdvanceWorldClockResult {
+    if (!this.worldClock) {
+      throw new Error("Campaign time isn't set yet. Initialize it with set_time (Calendar of Harptos) first.")
+    }
+    const result = advanceCalendarClock(this.worldClock, input)
+    this.worldClock = result.clock
+    return result
   }
 
   /** Sets the chance a new arc gets a MacGuffin, 0 to 1. */
@@ -592,6 +632,8 @@ export class Campaign {
       wanderers: this.wanderers,
       mcguffinChance: this.mcguffinChance,
       ...(this.continuity ? { continuity: this.continuity } : {}),
+      ...(this.setting ? { setting: this.setting } : {}),
+      ...(this.worldClock ? { worldClock: this.worldClock } : {}),
     }
   }
 }
@@ -723,6 +765,8 @@ const escalationLine = (q: Quest) => `${q.escalationStage}/${q.escalationStages!
 export function campaignBrief<R>(campaign: Campaign, partyRoster: R[], recentLogCount = 5) {
   return {
     name: campaign.name,
+    ...(campaign.setting ? { setting: campaign.setting } : {}),
+    ...(campaign.worldClock ? { worldClock: worldClockView(campaign.worldClock) } : {}),
     stakes: campaign.stakes ?? null,
     linesAndVeils: campaign.linesAndVeils ?? null,
     chaos: campaign.chaos ?? DEFAULT_CHAOS,

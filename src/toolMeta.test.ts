@@ -30,6 +30,8 @@ describe("toolAnnotations", () => {
     assert.equal(toolAnnotations("encounter_move_token").idempotentHint, true);
     assert.deepEqual(toolAnnotations("ui_get_battle_map"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(toolAnnotations("set_campaign"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("set_time"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("advance_time"), { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
   });
 
   test("the always-load set names per-turn tools", () => {

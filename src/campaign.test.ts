@@ -622,3 +622,31 @@ describe("the brief's NPCs and quest links", () => {
     assert.equal(campaignBrief(new Campaign({ name: "Few", npcs: npcs.slice(0, 3) }), []).npcsOmitted, undefined);
   });
 });
+
+describe("worldClock and setting", () => {
+  test("setting and Harptos worldClock round-trip through JSON and appear in campaignBrief", () => {
+    const campaign = new Campaign({ name: "Sword Coast" });
+    assert.equal(campaign.setting, undefined);
+    assert.equal(campaign.worldClock, undefined);
+    assert.throws(() => campaign.advanceWorldClock({ hours: 1 }), /Initialize it with set_time/);
+
+    campaign.setSetting("Forgotten Realms — Sword Coast");
+    campaign.setWorldClock({ year: 1492, month: "Marpenoth", day: 14, hour: 19, weather: "Harbor mist" });
+
+    const roundTripped = Campaign.fromJSON(JSON.parse(JSON.stringify(campaign)));
+    assert.equal(roundTripped.setting, "Forgotten Realms — Sword Coast");
+    const brief = campaignBrief(roundTripped, []);
+    assert.equal(brief.setting, "Forgotten Realms — Sword Coast");
+    assert.equal(brief.worldClock?.month, "Marpenoth");
+    assert.equal(brief.worldClock?.day, 14);
+    assert.equal(brief.worldClock?.season, "Autumn");
+    assert.equal(brief.worldClock?.weather, "Harbor mist");
+
+    const adv = roundTripped.advanceWorldClock({ hours: 6 });
+    assert.equal(adv.view.day, 15);
+    assert.equal(adv.view.hour, 1);
+
+    roundTripped.setSetting("");
+    assert.equal(roundTripped.setting, undefined);
+  });
+});
