@@ -205,7 +205,10 @@ function buildMapView(campaign: Campaign, map: ExplorationMap): AtlasMapView {
         const seen = n.lastSeen?.toLowerCase() ?? ""
         return seen.length > 0 && (seen.includes(nameLower) || (linkedLoc && seen.includes(linkedLoc.name.toLowerCase())))
       })
-      .map(n => ({ name: n.name, disposition: n.disposition }))
+      .map(n => ({
+        name: n.nameKnown === false ? (n.alias?.trim() || "Unnamed stranger") : n.name,
+        disposition: n.disposition,
+      }))
     const childMap = p.childMapId ? atlas.maps.find(m => m.id === p.childMapId) : undefined
     const isPartyHere = atlas.partyLocation?.mapId === map.id && atlas.partyLocation?.pinId === p.id
     return {

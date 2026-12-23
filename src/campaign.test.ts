@@ -621,6 +621,27 @@ describe("the brief's NPCs and quest links", () => {
     assert.equal(brief.activeQuests.find(q => q.name === "Side")!.partOf, "Main");
     assert.equal(campaignBrief(new Campaign({ name: "Few", npcs: npcs.slice(0, 3) }), []).npcsOmitted, undefined);
   });
+
+  test("unintroduced NPCs carry nameKnown: false and alias in campaignBrief until introduced", () => {
+    const campaign = new Campaign({ name: "Introductions" });
+    campaign.upsertNPC("Bess Bramstead", {
+      description: "Young woman with a birch broom",
+      disposition: "wary",
+      nameKnown: false,
+      alias: "Young woman with a birch broom",
+    });
+
+    const before = campaignBrief(campaign, []);
+    assert.equal(before.npcs[0].name, "Bess Bramstead");
+    assert.equal(before.npcs[0].nameKnown, false);
+    assert.equal(before.npcs[0].alias, "Young woman with a birch broom");
+
+    campaign.upsertNPC("Bess Bramstead", { nameKnown: true });
+    const after = campaignBrief(campaign, []);
+    assert.equal(after.npcs[0].name, "Bess Bramstead");
+    assert.equal("nameKnown" in after.npcs[0], false);
+    assert.equal("alias" in after.npcs[0], false);
+  });
 });
 
 describe("worldClock and setting", () => {

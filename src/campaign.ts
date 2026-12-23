@@ -74,6 +74,10 @@ export interface NPC {
   shop?: { itemName: string; price: number }[]
   /** What this NPC wants, so they can push back on the party instead of agreeing to everything. */
   motive?: string
+  /** Whether the party has learned this NPC's proper name in play. Omitted/true = known; false = DM-only until introduced. */
+  nameKnown?: boolean
+  /** Observable handle shown in briefs and player-facing UI before `nameKnown` is true (e.g. "Young woman with a birch broom"). */
+  alias?: string
 }
 
 export interface Location {
@@ -761,7 +765,13 @@ function briefNPCs(campaign: Campaign) {
   const ranked = [...living.filter(tied), ...living.filter(n => !tied(n)).reverse()]
   const shown = ranked.slice(0, BRIEF_NPCS)
   return {
-    npcs: shown.map(n => ({ name: n.name, disposition: n.disposition, ...(n.motive ? { motive: n.motive } : {}), ...(n.lastSeen ? { lastSeen: n.lastSeen } : {}) })),
+    npcs: shown.map(n => ({
+      name: n.name,
+      ...(n.nameKnown === false ? { nameKnown: false, ...(n.alias ? { alias: n.alias } : {}) } : {}),
+      disposition: n.disposition,
+      ...(n.motive ? { motive: n.motive } : {}),
+      ...(n.lastSeen ? { lastSeen: n.lastSeen } : {}),
+    })),
     ...(ranked.length > shown.length ? { npcsOmitted: ranked.length - shown.length } : {}),
   }
 }

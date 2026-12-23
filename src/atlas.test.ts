@@ -162,4 +162,47 @@ describe("pointcrawl exploration atlas", () => {
     assert.equal(formatTravelHours(24), "1 day")
     assert.equal(formatTravelHours(72), "3 days")
   })
+
+  test("masks unintroduced NPC names on player-facing atlas pins until nameKnown is true", () => {
+    const camp = new Campaign({
+      name: TEST_CAMPAIGN,
+      npcs: [
+        {
+          name: "Bess Bramstead",
+          description: "Young woman on the stoop",
+          disposition: "suspicious",
+          lastSeen: "Bramstead Cottage stoop",
+          nameKnown: false,
+          alias: "Young woman with a birch broom",
+        },
+        {
+          name: "Mystery Watcher",
+          description: "Hooded figure",
+          disposition: "aloof",
+          lastSeen: "Bramstead Cottage hedge",
+          nameKnown: false,
+        },
+      ],
+    })
+    camp.atlas = upsertAtlasMap(camp.atlas, { name: "Hamlet", scope: "local" }).atlas
+    camp.atlas = upsertAtlasPin(camp.atlas, {
+      mapId: "hamlet",
+      name: "Bramstead Cottage",
+      x: 40,
+      y: 60,
+      status: "visited",
+    }).atlas
+    saveCampaign(camp)
+
+    const masked = buildAtlasPayload()
+    const names = masked.activeMap!.pins[0].npcsHere.map(n => n.name)
+    assert.deepEqual(names, ["Young woman with a birch broom", "Unnamed stranger"])
+    assert.ok(!names.includes("Bess Bramstead"))
+    assert.ok(!names.includes("Mystery Watcher"))
+
+    camp.upsertNPC("Bess Bramstead", { nameKnown: true })
+    saveCampaign(camp)
+    const revealed = buildAtlasPayload()
+    assert.equal(revealed.activeMap!.pins[0].npcsHere[0].name, "Bess Bramstead")
+  })
 })

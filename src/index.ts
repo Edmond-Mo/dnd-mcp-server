@@ -206,7 +206,9 @@ const server = new McpServer(
         "party lost control, -1 if they held it; chaos affects only the oracle).",
       "",
       "STYLE: write dialogue the way people actually talk: short, practical, saying less than they know. State the point directly, and never " +
-        "have a character tell the listener what they already know. Give each NPC their own voice.",
+        "have a character tell the listener what they already know. Give each NPC their own voice. Never call an NPC by their proper name in " +
+        "narration or dialogue until the player character actually learns it (via introduction, overhearing, or prior knowledge); until then, " +
+        "refer to them by observable appearance or role and record them with upsert_npc nameKnown: false and alias.",
       "",
       "COMPANION DISPATCH: after get_campaign, before play, call companion_dispatch_probe once per host session " +
       "(also after reconnecting or switching campaigns/hosts). Use a real fresh isolated host agent with all tools disabled, " +
@@ -2732,7 +2734,7 @@ server.registerTool(
   {
     title: "Roll a random NPC",
     description:
-      "Roll a stranger instead of inventing one: a name, an occupation, something they want, a manner of speaking, a quirk, a virtue, a flaw, a temperament, a look, how hard they chase the want (drive), their mood right now, and how they react when attacked, bribed, threatened, betrayed or flattered. Voice the manner, don't quote it; let the flaw show in what they do; open with the mood and the look; when the party applies pressure, play the rolled reaction. For a walk-on extra, the look and manner are enough. If they matter beyond this scene, upsert_npc them (the want makes a good motive).",
+      "Roll a stranger instead of inventing one: a name, an occupation, something they want, a manner of speaking, a quirk, a virtue, a flaw, a temperament, a look, how hard they chase the want (drive), their mood right now, and how they react when attacked, bribed, threatened, betrayed or flattered. Voice the manner, don't quote it; let the flaw show in what they do; open with the mood and the look; when the party applies pressure, play the rolled reaction. The rolled name is DM-only until they introduce themselves or someone names them in-scene -- refer to them by their look or occupation until then. For a walk-on extra, the look and manner are enough. If they matter beyond this scene, upsert_npc them (the want makes a good motive; pass nameKnown: false and an observable alias if they haven't given their name yet).",
     inputSchema: z.object({}).strict(),
   },
   async () => {
@@ -3468,6 +3470,7 @@ server.registerTool(
     title: "Add, update or remove an NPC",
     description:
       "Write an NPC in the campaign's live record. A name not yet tracked creates the NPC (description and disposition required; give them a motive). " +
+      "If the party hasn't learned this NPC's name yet, pass nameKnown: false and an observable alias (e.g. 'young woman with a birch broom') so briefs remind you not to leak their name and the World Map masks it; set nameKnown: true once introduced. " +
       "An existing name updates only the fields given. shop makes the NPC a vendor for buy_item, or replaces their stock. remove: true deletes the NPC (name only).",
     inputSchema: z.object({
       name: z.string().describe("Name of the NPC"),
@@ -3475,6 +3478,14 @@ server.registerTool(
       disposition: z.string().optional().describe("How they feel about the party. Required to create one."),
       motive: z.string().optional().describe("What they want -- gives them a reason to push back instead of agreeing to everything"),
       lastSeen: z.string().optional().describe("Where/when they were last seen"),
+      nameKnown: z
+        .boolean()
+        .optional()
+        .describe("Set false when the party hasn't learned this NPC's proper name yet (masks their name on the player World Map and flags it in get_campaign); flip to true once introduced"),
+      alias: z
+        .string()
+        .optional()
+        .describe("Observable handle used before nameKnown is true (e.g. 'Young woman with a birch broom')"),
       statBlock: z
         .string()
         .optional()
