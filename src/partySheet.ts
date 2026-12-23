@@ -1,7 +1,8 @@
 /**
  * Live Party Sheet service backing the `ui://dnd/party` MCP App side pane.
  * Reads the active campaign (secret-free), resolved party characters, Harptos worldClock,
- * and optional versioned campaign portraits from `<campaignsDir>/<kebab-slug>/portraits/`.
+ * SRD 2024 spell/mastery/hit-die details, and optional versioned campaign portraits from
+ * `<campaignsDir>/<kebab-slug>/portraits/`.
  * Computes a fast stat-based fingerprint so the open side pane can auto-refresh with near-zero
  * overhead whenever any tool writes updated time, HP, resources, gold, items, or portraits.
  *
@@ -22,8 +23,11 @@ import {
   xpThresholdForLevel,
   type Ability,
   type Character,
+  type InventoryItem,
 } from "./character.js"
+import { resolveHitDieSize } from "./characterBuilder.js"
 import { resolvePartyCharacters } from "./party.js"
+import { findSpell2024, MASTERY_EFFECTS, weaponProfile } from "./srd2024.js"
 import { characterView } from "./views.js"
 
 const ABILITIES: readonly Ability[] = ["str", "dex", "con", "int", "wis", "cha"]
@@ -48,6 +52,39 @@ const SKILLS: readonly { name: string; ability: Ability }[] = [
   { name: "Stealth", ability: "dex" },
   { name: "Survival", ability: "wis" },
 ]
+
+export type EquipmentSlotIcon =
+  | "shield"
+  | "blade"
+  | "dagger"
+  | "bow"
+  | "mace"
+  | "staff"
+  | "book"
+  | "relic"
+  | "cloak"
+  | "pouch"
+  | "trap"
+
+export interface EquipmentSlotCard {
+  slot: string
+  icon: EquipmentSlotIcon
+  item: string
+  detail: string
+  status: string
+}
+
+export interface WeaponMasteryDetail {
+  weapon: string
+  mastery: string
+  note: string
+}
+
+export interface SpellGroups {
+  cantrips: string[]
+  prepared: string[]
+  freeCast: string[]
+}
 
 export interface PortraitVersionEntry {
   version: number
@@ -88,6 +125,13 @@ export interface PartySheetCharacter {
   savingThrows: Record<Ability, { modifier: number; proficient: boolean }>
   skills: { name: string; ability: Ability; modifier: number; proficient: boolean; expertise: boolean }[]
   passivePerception: number
+  initiative: number
+  initiativeNote: string
+  hitDie: string
+  acNote: string
+  equipmentSlots: EquipmentSlotCard[]
+  weaponMasteryDetails: WeaponMasteryDetail[]
+  spellGroups: SpellGroups | null
   xpCurrentLevelFloor: number
   xpNextLevel: number | null
   xpProgressPct: number
@@ -222,7 +266,6 @@ function resolvePortraitFiles(
       notes: ver?.notes,
     }
   }
-  // Fallback: check `<kebab>/v1/{upper,fullbody}.jpg` if manifest isn't present yet.
   const kebab = toKebabSlug(characterName)
   const upperFallback = resolveSafeInside(portraitsDir, `${kebab}/v1/upper.jpg`)
   const fullFallback = resolveSafeInside(portraitsDir, `${kebab}/v1/fullbody.jpg`)
@@ -240,6 +283,239 @@ function mimeForImagePath(filePath: string): string {
   if (ext === ".png") return "image/png"
   if (ext === ".webp") return "image/webp"
   return "image/jpeg"
+}
+
+const fmtSigned = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
+
+function safeWeaponInfo(itemName: string, baseWeapon?: string): { detail: string; isRanged: boolean; icon: EquipmentSlotIcon } | null {
+  const stripped = itemName.replace(/^\d+\s+/, "").replace(/s$/i, "")
+  for (const candidate of [baseWeapon, itemName, stripped].filter((x): x is string => Boolean(x))) {
+    try {
+      const wp = weaponProfile(candidate)
+      if (!wp) continue
+      const dmg = wp.damage.map(d => `${d.dice} ${d.type}`).join(" + ")
+      const props = [wp.finesse ? "Finesse" : null, wp.ranged ? "Ranged" : "Melee", wp.mastery ? wp.mastery.name : null]
+        .filter(Boolean)
+        .join(" · ")
+      const lower = candidate.toLowerCase()
+      const icon: EquipmentSlotIcon =
+        lower.includes("bow") || lower.includes("crossbow") || lower.includes("sling")
+          ? "bow"
+          : lower.includes("dagger") || lower.includes("dart")
+            ? "dagger"
+            : lower.includes("mace") || lower.includes("hammer") || lower.includes("flail") || lower.includes("club")
+              ? "mace"
+              : lower.includes("staff") || lower.includes("spear") || lower.includes("halberd") || lower.includes("glaive")
+                ? "staff"
+                : "blade"
+      return { detail: `${dmg}${props ? ` · ${props}` : ""}`, isRanged: wp.ranged, icon }
+    } catch {
+      // Not an SRD weapon
+    }
+  }
+  return null
+}
+
+/** Derives up to 6 tabletop RPG equipment slot cards from a character's live inventory for the 3-column ragdoll alcove. */
+function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
+  const inv: InventoryItem[] = character.inventory ?? []
+  const used = new Set<number>()
+  const slots: EquipmentSlotCard[] = []
+
+  const take = (
+    pred: (it: InventoryItem) => boolean,
+    slotLabel: string,
+    icon: EquipmentSlotIcon,
+    defaultStatus: string,
+    detailFn?: (it: InventoryItem) => string,
+  ): boolean => {
+    const idx = inv.findIndex((it, i) => !used.has(i) && pred(it))
+    if (idx === -1) return false
+    used.add(idx)
+    const it = inv[idx]
+    const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+    slots.push({
+      slot: slotLabel,
+      icon,
+      item: `${it.name}${qty}`,
+      detail: detailFn ? detailFn(it) : it.equipped ? "Equipped gear" : "Carried in loadout",
+      status: it.equipped ? "Equipped" : defaultStatus,
+    })
+    return true
+  }
+
+  // 1. Body Armor or Garment
+  const tookArmor = take(
+    it => it.slot === "armor" || /\b(armor|mail|shirt|plate|breastplate|hide|leather|padded)\b/i.test(it.name),
+    "Armor",
+    "shield",
+    "Worn",
+    it => (it.acBonus ? `AC bonus +${it.acBonus}` : "Protective armor"),
+  )
+  if (!tookArmor) {
+    take(
+      it => /\b(cloak|robe|tunic|dress|vestments|clothes)\b/i.test(it.name),
+      "Garment",
+      "cloak",
+      "Worn",
+      () => "Unarmored attire",
+    )
+  }
+
+  // 2. Shield or Off-Hand Focus / Spellbook
+  const tookShield = take(
+    it => it.slot === "shield" || /\bshield\b/i.test(it.name),
+    "Off-Hand",
+    "shield",
+    "Ready",
+    () => "+2 AC when wielded",
+  )
+  if (!tookShield) {
+    take(
+      it => /\b(spellbook|holy symbol|amulet|reliquary|focus|orb|wand|rod)\b/i.test(it.name),
+      "Focus / Tome",
+      "book",
+      "Ready",
+      it => (/\bholy|amulet|reliquary\b/i.test(it.name) ? "Divine spellcasting focus" : "Arcane focus & preparation"),
+    )
+  }
+
+  // 3. Primary Weapon
+  for (let i = 0; i < inv.length && slots.length < 4; i++) {
+    if (used.has(i)) continue
+    const it = inv[i]
+    const w = safeWeaponInfo(it.name, it.baseWeapon)
+    if (w && !w.isRanged) {
+      used.add(i)
+      const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+      slots.push({
+        slot: slots.some(s => s.slot === "Main Hand") ? "Sidearm" : "Main Hand",
+        icon: w.icon,
+        item: `${it.name}${qty}`,
+        detail: w.detail,
+        status: it.equipped ? "Equipped" : "Ready",
+      })
+      break
+    }
+  }
+
+  // 4. Ranged or Secondary Weapon
+  for (let i = 0; i < inv.length && slots.length < 5; i++) {
+    if (used.has(i)) continue
+    const it = inv[i]
+    const w = safeWeaponInfo(it.name, it.baseWeapon)
+    if (w) {
+      used.add(i)
+      const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+      slots.push({
+        slot: w.isRanged ? "Ranged" : "Sidearm",
+        icon: w.icon,
+        item: `${it.name}${qty}`,
+        detail: w.detail,
+        status: it.equipped ? "Equipped" : "Ready",
+      })
+      break
+    }
+  }
+
+  // 5. Relic / Holy Symbol / Focus / Spellbook (if not already taken)
+  if (slots.length < 6) {
+    take(
+      it => /\b(spellbook|holy symbol|amulet|reliquary|arcane focus|prayer|tome|book)\b/i.test(it.name),
+      "Relic & Tome",
+      "relic",
+      "Carried",
+      () => "Spellcasting & reference",
+    )
+  }
+
+  // 6. Tools / Traps / Kits / Packs to fill up to 6 slots cleanly
+  const utilityMatchers: { test: RegExp; slot: string; icon: EquipmentSlotIcon; detail: string }[] = [
+    { test: /\b(thieves|tools|supplies|kit)\b/i, slot: "Tools & Kit", icon: "pouch", detail: "Utility & trade gear" },
+    { test: /\b(trap|caltrops|arrow|bolt|quiver|rope|lantern)\b/i, slot: "Field Gear", icon: "trap", detail: "Tactical & camp gear" },
+    { test: /\b(cloak|robe|boots|ring|amulet)\b/i, slot: "Worn", icon: "cloak", detail: "Worn gear" },
+    { test: /\b(pack|bag|pouch|satchel|sketch|map)\b/i, slot: "Pack", icon: "pouch", detail: "Expedition supplies" },
+  ]
+  for (const m of utilityMatchers) {
+    if (slots.length >= 6) break
+    take(it => m.test.test(it.name), m.slot, m.icon, "Carried", () => m.detail)
+  }
+
+  // Fill any remaining slots with unused notable items so the 3+3 ragdoll framing stays balanced
+  for (let i = 0; i < inv.length && slots.length < 6; i++) {
+    if (used.has(i)) continue
+    used.add(i)
+    const it = inv[i]
+    const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+    const w = safeWeaponInfo(it.name, it.baseWeapon)
+    slots.push({
+      slot: w ? (w.isRanged ? "Ranged" : "Weapon") : "Gear",
+      icon: w ? w.icon : "pouch",
+      item: `${it.name}${qty}`,
+      detail: w ? w.detail : it.equipped ? "Equipped item" : "Carried item",
+      status: it.equipped ? "Equipped" : "Carried",
+    })
+  }
+
+  return slots
+}
+
+function buildWeaponMasteryDetails(character: Character): WeaponMasteryDetail[] {
+  return (character.weaponMasteries ?? []).map(weapon => {
+    try {
+      const wp = weaponProfile(weapon)
+      const mastery = wp.mastery?.name ?? "Mastery"
+      const note = MASTERY_EFFECTS[mastery]
+        ? MASTERY_EFFECTS[mastery].charAt(0).toUpperCase() + MASTERY_EFFECTS[mastery].slice(1) + "."
+        : "2024 SRD Weapon Mastery."
+      return { weapon, mastery, note }
+    } catch {
+      return { weapon, mastery: "Mastery", note: "2024 SRD Weapon Mastery." }
+    }
+  })
+}
+
+function buildSpellGroups(character: Character): SpellGroups | null {
+  const spells = character.spells ?? []
+  if (spells.length === 0) return null
+  const cantrips: string[] = []
+  const prepared: string[] = []
+  const freeCast: string[] = []
+
+  for (const sp of spells) {
+    const srd = findSpell2024(sp.name) as
+      | { level?: number; ritual?: boolean; casting_time?: string; damage_roll?: string; concentration?: boolean }
+      | undefined
+    const tags: string[] = []
+    if (srd?.damage_roll && srd.level === 0) tags.push(srd.damage_roll)
+    if (srd?.ritual) tags.push("Ritual")
+    if (srd?.casting_time && /reaction/i.test(srd.casting_time)) tags.push("Reaction")
+    else if (srd?.casting_time && /bonus/i.test(srd.casting_time)) tags.push("Bonus")
+    if (srd?.concentration) tags.push("Conc.")
+    if (sp.free) tags.push("1/Long Rest")
+
+    const label = tags.length ? `${sp.name} (${tags.join(", ")})` : sp.name
+    if (sp.free || sp.source === "feat" || sp.source === "species") {
+      freeCast.push(label)
+    } else if (srd?.level === 0) {
+      cantrips.push(label)
+    } else {
+      prepared.push(label)
+    }
+  }
+  return { cantrips, prepared, freeCast }
+}
+
+function buildACNote(character: Character, dexMod: number): string {
+  const armor = (character.inventory ?? []).find(
+    it => it.equipped && (it.slot === "armor" || /\b(armor|mail|shirt|plate|breastplate|hide|leather|padded)\b/i.test(it.name)),
+  )
+  const shield = (character.inventory ?? []).find(it => it.equipped && (it.slot === "shield" || /\bshield\b/i.test(it.name)))
+  const parts: string[] = []
+  if (armor) parts.push(armor.name)
+  else parts.push(`Unarmored (10 + DEX ${fmtSigned(dexMod)})`)
+  if (shield) parts.push(`${shield.name} (+2)`)
+  return parts.join(" · ")
 }
 
 /**
@@ -260,7 +536,6 @@ export function computePartySheetHash(): string {
   const campaignFile = path.join(dataDir, "campaigns", `${slugifyCampaign(activeName)}.json`)
   h.update("|camp:").update(activeName).update(":").update(statToken(campaignFile))
 
-  // Peek partyMembers quickly from campaign file if present so every member's JSON stat is hashed.
   try {
     const raw = JSON.parse(fs.readFileSync(campaignFile, "utf8")) as { partyMembers?: string[] }
     const members = Array.isArray(raw.partyMembers) ? raw.partyMembers : []
@@ -317,7 +592,25 @@ function buildPartyCharacter(
   const perception = skills.find(s => s.name === "Perception")!
   const passivePerception = 10 + perception.modifier
 
+  const hasAlert =
+    (character.traits ?? []).some(t => /^alert$/i.test(t.name.trim())) ||
+    (character.feats ?? []).some(f => /^alert$/i.test(f.trim())) ||
+    /^alert$/i.test(character.backgroundFeat?.trim() ?? "")
+  const initiative = abilityModifiers.dex + (hasAlert ? character.proficiencyBonus : 0) + checkBonus
+  const initiativeNote = hasAlert
+    ? `DEX ${fmtSigned(abilityModifiers.dex)} · Alert +${character.proficiencyBonus}`
+    : `DEX ${fmtSigned(abilityModifiers.dex)}`
+
+  let hitDieSize = 8
+  try {
+    hitDieSize = resolveHitDieSize(character)
+  } catch {
+    hitDieSize = 8
+  }
   const level = character.level ?? 1
+  const hitDie = `${level}d${hitDieSize}`
+  const acNote = buildACNote(character, abilityModifiers.dex)
+
   const xpCurrentLevelFloor = xpThresholdForLevel(level)
   const xpNextLevel = level < 20 ? xpThresholdForLevel(level + 1) : null
   const xpProgressPct =
@@ -342,6 +635,13 @@ function buildPartyCharacter(
     savingThrows,
     skills,
     passivePerception,
+    initiative,
+    initiativeNote,
+    hitDie,
+    acNote,
+    equipmentSlots: deriveEquipmentSlots(character),
+    weaponMasteryDetails: buildWeaponMasteryDetails(character),
+    spellGroups: buildSpellGroups(character),
     xpCurrentLevelFloor,
     xpNextLevel,
     xpProgressPct,

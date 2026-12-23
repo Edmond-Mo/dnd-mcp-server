@@ -49,6 +49,18 @@ describe("partySheet service", () => {
       proficiencies: ["Arcana", "Perception"],
       expertise: ["Arcana"],
       savingThrowProficiencies: ["int", "wis"],
+      inventory: [
+        { name: "Leather Armor", equipped: true, slot: "armor" },
+        { name: "Shortbow", equipped: false },
+        { name: "Spellbook", equipped: false },
+      ],
+      spells: [
+        { name: "Fire Bolt", source: "class" },
+        { name: "Detect Magic", source: "class" },
+        { name: "Sleep", source: "feat", free: true },
+      ],
+      weaponMasteries: ["Shortbow"],
+      traits: [{ name: "Alert", source: "feat" }],
       gold: 25,
       isPlayerCharacter: true,
     })
@@ -78,6 +90,14 @@ describe("partySheet service", () => {
     assert.equal(member.savingThrows.int.modifier, 6) // +4 INT + 2 prof
     assert.equal(member.skills.find(s => s.name === "Arcana")?.modifier, 8) // +4 INT + 4 expertise
     assert.equal(member.passivePerception, 13) // 10 + 1 WIS + 2 prof
+    assert.equal(member.initiative, 4) // +2 DEX + 2 Alert
+    assert.match(member.initiativeNote, /Alert \+2/)
+    assert.equal(member.hitDie, "1d6")
+    assert.equal(member.equipmentSlots.length, 3)
+    assert.equal(member.weaponMasteryDetails[0]?.mastery, "Vex")
+    assert.deepEqual(member.spellGroups?.cantrips, ["Fire Bolt (1d10)"])
+    assert.deepEqual(member.spellGroups?.prepared, ["Detect Magic (Ritual, Conc.)"])
+    assert.deepEqual(member.spellGroups?.freeCast, ["Sleep (Conc., 1/Long Rest)"])
     assert.equal(member.xpNextLevel, 300)
     assert.equal(member.xpProgressPct, 25)
 
