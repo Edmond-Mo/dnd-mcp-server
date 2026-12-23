@@ -28,6 +28,7 @@ import {
 import { resolveHitDieSize } from "./characterBuilder.js"
 import { resolvePartyCharacters } from "./party.js"
 import {
+  findArmor2024,
   findClass2024,
   findFeat2024,
   findSpecies2024,
@@ -75,12 +76,20 @@ export type EquipmentSlotIcon =
   | "pouch"
   | "trap"
 
+export interface TooltipInfo {
+  title: string
+  subtitle?: string
+  meta?: string[]
+  body?: string
+}
+
 export interface EquipmentSlotCard {
   slot: string
   icon: EquipmentSlotIcon
   item: string
   detail: string
   status: string
+  tooltip?: TooltipInfo
 }
 
 export interface WeaponMasteryDetail {
@@ -89,16 +98,28 @@ export interface WeaponMasteryDetail {
   note: string
 }
 
+export interface SpellDetail {
+  label: string
+  name: string
+  levelLabel: string
+  castingTime?: string
+  range?: string
+  duration?: string
+  components?: string
+  desc?: string
+}
+
 export interface SpellGroups {
-  cantrips: string[]
-  prepared: string[]
-  freeCast: string[]
+  cantrips: SpellDetail[]
+  prepared: SpellDetail[]
+  freeCast: SpellDetail[]
 }
 
 export interface FeatureDetail {
   name: string
   tag: string
   desc: string
+  fullDesc?: string
 }
 
 export interface PortraitVersionEntry {
@@ -145,6 +166,7 @@ export interface PartySheetCharacter {
   hitDie: string
   acNote: string
   equipmentSlots: EquipmentSlotCard[]
+  itemTooltips: Record<string, TooltipInfo>
   weaponMasteryDetails: WeaponMasteryDetail[]
   spellGroups: SpellGroups | null
   features: FeatureDetail[]
@@ -303,7 +325,10 @@ function mimeForImagePath(filePath: string): string {
 
 const fmtSigned = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
 
-function safeWeaponInfo(itemName: string, baseWeapon?: string): { detail: string; isRanged: boolean; icon: EquipmentSlotIcon } | null {
+function safeWeaponInfo(
+  itemName: string,
+  baseWeapon?: string,
+): { detail: string; isRanged: boolean; icon: EquipmentSlotIcon; tooltip: TooltipInfo } | null {
   const stripped = itemName.replace(/^\d+\s+/, "").replace(/s$/i, "")
   for (const candidate of [baseWeapon, itemName, stripped].filter((x): x is string => Boolean(x))) {
     try {
@@ -324,12 +349,84 @@ function safeWeaponInfo(itemName: string, baseWeapon?: string): { detail: string
               : lower.includes("staff") || lower.includes("spear") || lower.includes("halberd") || lower.includes("glaive")
                 ? "staff"
                 : "blade"
-      return { detail: `${dmg}${props ? ` · ${props}` : ""}`, isRanged: wp.ranged, icon }
+      const masteryName = wp.mastery?.name
+      const masteryEffect = masteryName && MASTERY_EFFECTS[masteryName]
+        ? `${masteryName}: ${MASTERY_EFFECTS[masteryName].charAt(0).toUpperCase() + MASTERY_EFFECTS[masteryName].slice(1)}.`
+        : undefined
+      const meta = [dmg, wp.ranged ? "Ranged Weapon" : "Melee Weapon", ...(wp.finesse ? ["Finesse"] : []), ...(wp.bonus ? [`+${wp.bonus} Magic`] : [])]
+      return {
+        detail: `${dmg}${props ? ` · ${props}` : ""}`,
+        isRanged: wp.ranged,
+        icon,
+        tooltip: {
+          title: itemName,
+          subtitle: `${wp.name} · 2024 SRD Weapon`,
+          meta,
+          body: masteryEffect,
+        },
+      }
     } catch {
       // Not an SRD weapon
     }
   }
   return null
+}
+
+function safeArmorTooltip(it: InventoryItem): TooltipInfo | null {
+  const candidates = [it.baseArmor, it.name].filter((x): x is string => Boolean(x))
+  for (const c of candidates) {
+    try {
+      const doc = findArmor2024(c) as
+        | { name?: string; category?: string; ac_display?: string; grants_stealth_disadvantage?: boolean; strength_score_required?: number | null }
+        | undefined
+      if (!doc) continue
+      const isShield = /\bshield\b/i.test(doc.name ?? c)
+      const subtitle = isShield
+        ? "Shield · 2024 SRD"
+        : `${doc.category ? doc.category.charAt(0).toUpperCase() + doc.category.slice(1) : "Armor"} Armor · 2024 SRD`
+      const meta: string[] = [isShield ? "+2 AC" : `AC ${doc.ac_display ?? ""}`]
+      if (doc.grants_stealth_disadvantage) meta.push("Stealth Disadvantage")
+      if (doc.strength_score_required) meta.push(`STR ${doc.strength_score_required}+`)
+      if (it.acBonus) meta.push(`Bonus +${it.acBonus} AC`)
+      return {
+        title: it.name,
+        subtitle,
+        meta,
+        body: it.equipped ? "Currently worn/equipped and factored into Effective AC." : "Carried in pack (not currently equipped).",
+      }
+    } catch {
+      // Not SRD armor
+    }
+  }
+  return null
+}
+
+function buildItemTooltip(it: InventoryItem): TooltipInfo {
+  const weapon = safeWeaponInfo(it.name, it.baseWeapon)
+  if (weapon) {
+    const bonusMeta: string[] = []
+    if (it.attackBonus) bonusMeta.push(`${fmtSigned(it.attackBonus)} attack`)
+    if (it.damageBonus) bonusMeta.push(`${fmtSigned(it.damageBonus)} damage`)
+    return {
+      ...weapon.tooltip,
+      meta: [...(weapon.tooltip.meta ?? []), ...bonusMeta, it.equipped ? "Equipped" : "Carried"],
+    }
+  }
+  const armor = safeArmorTooltip(it)
+  if (armor) return armor
+
+  const meta: string[] = [it.equipped ? "Equipped" : "Carried"]
+  if (it.slot) meta.push(`Slot: ${it.slot}`)
+  if (it.quantity && it.quantity > 1) meta.push(`Qty ×${it.quantity}`)
+  if (it.acBonus) meta.push(`${fmtSigned(it.acBonus)} AC`)
+  if (it.savingThrowBonus) meta.push(`${fmtSigned(it.savingThrowBonus)} saves`)
+  if (it.abilityCheckBonus) meta.push(`${fmtSigned(it.abilityCheckBonus)} checks`)
+  if (it.resistances?.length) meta.push(`Resist: ${it.resistances.join(", ")}`)
+  return {
+    title: it.name,
+    subtitle: it.slot ? `Gear · ${it.slot}` : "Inventory Item",
+    meta,
+  }
 }
 
 /** Derives up to 6 tabletop RPG equipment slot cards from a character's live inventory for the 3-column ragdoll alcove. */
@@ -356,6 +453,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
       item: `${it.name}${qty}`,
       detail: detailFn ? detailFn(it) : it.equipped ? "Equipped gear" : "Carried in loadout",
       status: it.equipped ? "Equipped" : defaultStatus,
+      tooltip: buildItemTooltip(it),
     })
     return true
   }
@@ -410,6 +508,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
         item: `${it.name}${qty}`,
         detail: w.detail,
         status: it.equipped ? "Equipped" : "Ready",
+        tooltip: buildItemTooltip(it),
       })
       break
     }
@@ -429,6 +528,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
         item: `${it.name}${qty}`,
         detail: w.detail,
         status: it.equipped ? "Equipped" : "Ready",
+        tooltip: buildItemTooltip(it),
       })
       break
     }
@@ -470,6 +570,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
       item: `${it.name}${qty}`,
       detail: w ? w.detail : it.equipped ? "Equipped item" : "Carried item",
       status: it.equipped ? "Equipped" : "Carried",
+      tooltip: buildItemTooltip(it),
     })
   }
 
@@ -494,14 +595,33 @@ function buildWeaponMasteryDetails(character: Character): WeaponMasteryDetail[] 
 function buildSpellGroups(character: Character): SpellGroups | null {
   const spells = character.spells ?? []
   if (spells.length === 0) return null
-  const cantrips: string[] = []
-  const prepared: string[] = []
-  const freeCast: string[] = []
+  const cantrips: SpellDetail[] = []
+  const prepared: SpellDetail[] = []
+  const freeCast: SpellDetail[] = []
 
   for (const sp of spells) {
-    const srd = findSpell2024(sp.name) as
-      | { level?: number; ritual?: boolean; casting_time?: string; damage_roll?: string; concentration?: boolean }
+    let srd:
+      | {
+          level?: number
+          school?: { name?: string }
+          ritual?: boolean
+          casting_time?: string
+          range_text?: string
+          duration?: string
+          verbal?: boolean
+          somatic?: boolean
+          material?: boolean
+          material_specified?: string
+          damage_roll?: string
+          concentration?: boolean
+          desc?: string
+        }
       | undefined
+    try {
+      srd = findSpell2024(sp.name) as typeof srd
+    } catch {
+      srd = undefined
+    }
     const tags: string[] = []
     if (srd?.damage_roll && srd.level === 0) tags.push(srd.damage_roll)
     if (srd?.ritual) tags.push("Ritual")
@@ -511,12 +631,44 @@ function buildSpellGroups(character: Character): SpellGroups | null {
     if (sp.free) tags.push("1/Long Rest")
 
     const label = tags.length ? `${sp.name} (${tags.join(", ")})` : sp.name
+    const school = srd?.school?.name ?? ""
+    const levelLabel =
+      srd?.level === 0
+        ? `${school ? `${school} ` : ""}Cantrip`
+        : srd?.level
+          ? `Level ${srd.level}${school ? ` ${school}` : ""}${srd.ritual ? " · Ritual" : ""}`
+          : sp.free
+            ? "Origin / Free Spell"
+            : "Spell"
+    const compList = [
+      srd?.verbal ? "V" : null,
+      srd?.somatic ? "S" : null,
+      srd?.material ? "M" : null,
+    ].filter(Boolean)
+    const castingTime = srd?.casting_time
+      ? srd.casting_time.charAt(0).toUpperCase() + srd.casting_time.slice(1)
+      : undefined
+    const duration = srd?.duration
+      ? (srd.concentration ? `Concentration, ${srd.duration}` : srd.duration.charAt(0).toUpperCase() + srd.duration.slice(1))
+      : undefined
+
+    const entry: SpellDetail = {
+      label,
+      name: sp.name,
+      levelLabel,
+      ...(castingTime ? { castingTime } : {}),
+      ...(srd?.range_text ? { range: srd.range_text } : {}),
+      ...(duration ? { duration } : {}),
+      ...(compList.length ? { components: compList.join(", ") } : {}),
+      ...(srd?.desc ? { desc: cleanSrdSummary(srd.desc, 520) } : {}),
+    }
+
     if (sp.free || sp.source === "feat" || sp.source === "species") {
-      freeCast.push(label)
+      freeCast.push(entry)
     } else if (srd?.level === 0) {
-      cantrips.push(label)
+      cantrips.push(entry)
     } else {
-      prepared.push(label)
+      prepared.push(entry)
     }
   }
   return { cantrips, prepared, freeCast }
@@ -605,16 +757,16 @@ function safeFindSpecies(race: string | undefined): SrdSpeciesDoc | null {
   return null
 }
 
-function lookupSpeciesTraitDesc(speciesDoc: SrdSpeciesDoc | null, traitName: string): string {
+function lookupSpeciesTraitDesc(speciesDoc: SrdSpeciesDoc | null, traitName: string, maxChars = 220): string {
   const key = traitName.trim().toLowerCase()
   const direct = speciesDoc?.traits?.find(t => t.name.trim().toLowerCase() === key)
-  if (direct?.desc) return cleanSrdSummary(direct.desc, 220)
+  if (direct?.desc) return cleanSrdSummary(direct.desc, maxChars)
   // Fallback across all 2024 SRD species (handles hybrid ancestries cleanly)
   for (const spName of listSpecies2024()) {
     try {
       const doc = findSpecies2024(spName) as SrdSpeciesDoc
       const found = doc.traits?.find(t => t.name.trim().toLowerCase() === key)
-      if (found?.desc) return cleanSrdSummary(found.desc, 220)
+      if (found?.desc) return cleanSrdSummary(found.desc, maxChars)
     } catch {
       // skip
     }
@@ -622,11 +774,11 @@ function lookupSpeciesTraitDesc(speciesDoc: SrdSpeciesDoc | null, traitName: str
   return ""
 }
 
-function lookupFeatDesc(featName: string): string {
+function lookupFeatDesc(featName: string, maxChars = 260): string {
   try {
     const doc = findFeat2024(featName) as SrdFeatDoc
     const benefitText = (doc.benefits ?? []).map(b => b.desc).filter(Boolean).join(" ")
-    return cleanSrdSummary(benefitText || doc.desc, 260)
+    return cleanSrdSummary(benefitText || doc.desc, maxChars)
   } catch {
     return ""
   }
@@ -640,11 +792,11 @@ function buildFeatureEntries(character: Character, abilityModifiers: Record<Abil
   const seen = new Set<string>()
   const level = character.level ?? 1
 
-  const pushUnique = (name: string, tag: string, desc: string) => {
+  const pushUnique = (name: string, tag: string, desc: string, fullDesc?: string) => {
     const key = name.trim().toLowerCase().replace(/\s*\([^)]*\)$/, "")
     if (seen.has(key)) return
     seen.add(key)
-    entries.push({ name, tag, desc })
+    entries.push({ name, tag, desc, ...(fullDesc && fullDesc !== desc ? { fullDesc } : {}) })
   }
 
   // 1. Class & Subclass features gained up to current level
@@ -665,6 +817,7 @@ function buildFeatureEntries(character: Character, abilityModifiers: Record<Abil
 
     let displayName = feature.name
     let desc = cleanSrdSummary(feature.desc, 240)
+    let fullDesc = cleanSrdSummary(feature.desc, 750)
     if (lower === "sneak attack") {
       const dice = `${Math.ceil(level / 2)}d6`
       displayName = `Sneak Attack (${dice})`
@@ -680,20 +833,23 @@ function buildFeatureEntries(character: Character, abilityModifiers: Record<Abil
           .map(r => `${r.max} ${r.name.replace(/spell slots\s*/i, "").replace(/[()]/g, "").trim()} slots`)
           .join(", ")
         desc = `Spell Attack ${fmtSigned(atk)} · Save DC ${dc}${slotSummary ? ` · ${slotSummary} (Long Rest)` : ""}.`
+        fullDesc = `${desc} ${cleanSrdSummary(feature.desc, 480)}`.trim()
       }
     }
-    pushUnique(displayName, `${sourceLabel} ${firstLevel}`, desc)
+    pushUnique(displayName, `${sourceLabel} ${firstLevel}`, desc, fullDesc)
   }
 
   // 2. Origin Feat & Feats (with 2024 SRD benefit descriptions)
   const freeSpells = (character.spells ?? []).filter(sp => sp.free).map(sp => sp.name)
   const addFeat = (featName: string, tag: string) => {
-    let desc = lookupFeatDesc(featName)
+    let desc = lookupFeatDesc(featName, 260)
+    let fullDesc = lookupFeatDesc(featName, 750)
     if (/^magic initiate/i.test(featName) && freeSpells.length) {
-      desc = `Free 1/Long Rest cast of ${freeSpells.join(", ")} without spending a spell slot.` + (desc ? ` ${desc}` : "")
-      desc = cleanSrdSummary(desc, 250)
+      const lead = `Free 1/Long Rest cast of ${freeSpells.join(", ")} without spending a spell slot.`
+      desc = cleanSrdSummary(`${lead} ${desc}`, 250)
+      fullDesc = `${lead} ${fullDesc}`.trim()
     }
-    pushUnique(featName, tag, desc || "Character feat.")
+    pushUnique(featName, tag, desc || "Character feat.", fullDesc || undefined)
   }
 
   if (character.backgroundFeat) {
@@ -716,8 +872,9 @@ function buildFeatureEntries(character: Character, abilityModifiers: Record<Abil
   for (const trait of character.traits ?? []) {
     if (trait.source === "feat") {
       const tag = character.race ? `${character.race} Feat` : "Feat"
-      const desc = lookupFeatDesc(trait.name) || describeTraitBonuses(trait)
-      pushUnique(trait.name, tag, desc || "Character feat.")
+      const desc = lookupFeatDesc(trait.name, 260) || describeTraitBonuses(trait)
+      const fullDesc = lookupFeatDesc(trait.name, 750) || desc
+      pushUnique(trait.name, tag, desc || "Character feat.", fullDesc || undefined)
     }
   }
 
@@ -727,16 +884,20 @@ function buildFeatureEntries(character: Character, abilityModifiers: Record<Abil
     if (trait.source === "feat") continue
     if (trait.source === "species" && SKIP_BOOKKEEPING_TRAITS.has(trait.name.trim().toLowerCase())) continue
     const desc =
-      (trait.source === "species" ? lookupSpeciesTraitDesc(speciesDoc, trait.name) : "") ||
-      lookupFeatDesc(trait.name) ||
+      (trait.source === "species" ? lookupSpeciesTraitDesc(speciesDoc, trait.name, 220) : "") ||
+      lookupFeatDesc(trait.name, 260) ||
       describeTraitBonuses(trait)
+    const fullDesc =
+      (trait.source === "species" ? lookupSpeciesTraitDesc(speciesDoc, trait.name, 700) : "") ||
+      lookupFeatDesc(trait.name, 700) ||
+      desc
     const tag =
       trait.source === "species"
         ? character.race || "Species"
         : trait.source
           ? trait.source.charAt(0).toUpperCase() + trait.source.slice(1)
           : "Trait"
-    pushUnique(trait.name, tag, desc)
+    pushUnique(trait.name, tag, desc, fullDesc || undefined)
   }
 
   return entries
@@ -876,6 +1037,7 @@ function buildPartyCharacter(
     hitDie,
     acNote,
     equipmentSlots: deriveEquipmentSlots(character),
+    itemTooltips: Object.fromEntries((character.inventory ?? []).map(it => [it.name, buildItemTooltip(it)])),
     weaponMasteryDetails: buildWeaponMasteryDetails(character),
     spellGroups: buildSpellGroups(character),
     features: buildFeatureEntries(character, abilityModifiers),

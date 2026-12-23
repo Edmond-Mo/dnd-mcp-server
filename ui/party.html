@@ -388,16 +388,55 @@
 
   .empty { text-align: center; padding: 36px 16px; color: var(--muted-foreground); font-size: 13px; }
   .err-banner { padding: 10px 13px; border-radius: 8px; border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); font-size: 12px; }
+
+  /* Rich CRPG Mouseover Tooltip */
+  .has-tip { cursor: help; }
+  .spell-ul li.has-tip {
+    padding: 3px 5px; margin: -3px -5px; border-radius: 6px;
+    transition: background 120ms ease;
+  }
+  .spell-ul li.has-tip:hover { background: color-mix(in srgb, var(--primary) 13%, transparent); }
+  .skill-row.has-tip:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); border-radius: 5px; padding-left: 4px; padding-right: 4px; }
+  .pack-item.has-tip:hover, .feat-card.has-tip:hover, .stat-crest.has-tip:hover, .vital-box.has-tip:hover, .vital-hp.has-tip:hover {
+    border-color: var(--primary);
+  }
+  .crpg-tooltip {
+    position: fixed; left: 0; top: 0; z-index: 250;
+    pointer-events: none;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 10px 12px; border-radius: 10px;
+    background: color-mix(in srgb, var(--card) 96%, var(--background));
+    color: var(--foreground);
+    border: 1px solid color-mix(in srgb, var(--primary) 65%, var(--border));
+    box-shadow:
+      inset 0 0 0 2px color-mix(in srgb, var(--background) 65%, transparent),
+      0 14px 32px -10px rgba(0, 0, 0, 0.6);
+    opacity: 0; transform: translateY(3px);
+    transition: opacity 110ms ease, transform 110ms ease;
+    font-size: 12px; line-height: 1.45;
+  }
+  .crpg-tooltip.visible { opacity: 1; transform: translateY(0); }
+  .tip-title { font-family: Georgia, "Palatino Linotype", serif; font-size: 14px; font-weight: 700; color: var(--foreground); line-height: 1.2; }
+  .tip-sub { font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 2px; }
+  .tip-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tip-pill {
+    font-family: var(--font-mono); font-size: 10.5px; padding: 1px 6px; border-radius: 4px;
+    background: color-mix(in srgb, var(--background) 85%, var(--card));
+    border: 1px solid var(--border); color: var(--muted-foreground);
+  }
+  .tip-body { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--card-border); color: var(--foreground); font-size: 11.5px; line-height: 1.5; }
 </style>
 </head>
 <body>
 <div id="root"><div class="empty">Opening Party Grimoire…</div></div>
+<div id="crpg-tooltip" class="crpg-tooltip" role="tooltip" aria-hidden="true"></div>
 <script>
   "use strict"
   const PROTOCOL_VERSION = "2026-01-26"
   const POLL_MS = 2500
   const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"]
   const ABILITY_LABELS = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" }
+  const ABILITY_NAMES = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" }
 
   let nextId = 1
   const pending = new Map()
@@ -411,6 +450,65 @@
   let showAllSkills = false
   let lightboxState = null
   let justSynced = false
+  let tipSeq = 0
+  let activeTipId = null
+  const tipRegistry = new Map()
+
+  function regTip(data) {
+    if (!data || (!data.title && !data.body)) return ""
+    const id = `t${++tipSeq}`
+    tipRegistry.set(id, data)
+    return `data-tip-id="${id}"`
+  }
+
+  function hideTooltip() {
+    activeTipId = null
+    const el = document.getElementById("crpg-tooltip")
+    if (el) {
+      el.classList.remove("visible")
+      el.setAttribute("aria-hidden", "true")
+    }
+  }
+
+  function positionTooltip(anchorX, anchorY) {
+    const el = document.getElementById("crpg-tooltip")
+    if (!el) return
+    const pad = 10
+    const offset = 14
+    const rect = el.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    let x = anchorX + offset
+    if (x + rect.width > vw - pad) x = Math.max(pad, anchorX - rect.width - offset)
+    if (x + rect.width > vw - pad) x = Math.max(pad, vw - rect.width - pad)
+    let y = anchorY + offset
+    if (y + rect.height > vh - pad) y = Math.max(pad, anchorY - rect.height - offset)
+    if (y + rect.height > vh - pad) y = Math.max(pad, vh - rect.height - pad)
+    el.style.left = `${Math.round(x)}px`
+    el.style.top = `${Math.round(y)}px`
+  }
+
+  function showTooltip(id, anchorX, anchorY) {
+    if (lightboxState) return hideTooltip()
+    const data = tipRegistry.get(id)
+    const el = document.getElementById("crpg-tooltip")
+    if (!data || !el) return hideTooltip()
+    if (activeTipId !== id) {
+      activeTipId = id
+      const metaHtml = data.meta && data.meta.length
+        ? `<div class="tip-meta">${data.meta.map(m => `<span class="tip-pill">${esc(m)}</span>`).join("")}</div>`
+        : ""
+      el.innerHTML = `
+        <div class="tip-title">${esc(data.title)}</div>
+        ${data.subtitle ? `<div class="tip-sub">${esc(data.subtitle)}</div>` : ""}
+        ${metaHtml}
+        ${data.body ? `<div class="tip-body">${esc(data.body)}</div>` : ""}
+      `
+    }
+    el.setAttribute("aria-hidden", "false")
+    positionTooltip(anchorX, anchorY)
+    el.classList.add("visible")
+  }
 
   const portraitCache = new Map()
   const portraitLoading = new Set()
@@ -439,11 +537,50 @@
   })
 
   window.addEventListener("keydown", e => {
-    if (e.key === "Escape" && lightboxState) {
-      lightboxState = null
-      render()
+    if (e.key === "Escape") {
+      hideTooltip()
+      if (lightboxState) {
+        lightboxState = null
+        render()
+      }
     }
   })
+
+  window.addEventListener("scroll", hideTooltip, true)
+  window.addEventListener("blur", hideTooltip)
+
+  document.addEventListener("pointerover", e => {
+    const target = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (!target) return
+    showTooltip(target.getAttribute("data-tip-id"), e.clientX, e.clientY)
+  })
+
+  document.addEventListener("pointermove", e => {
+    if (!activeTipId) return
+    const target = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (!target) {
+      hideTooltip()
+      return
+    }
+    const id = target.getAttribute("data-tip-id")
+    if (id !== activeTipId) showTooltip(id, e.clientX, e.clientY)
+    else positionTooltip(e.clientX, e.clientY)
+  })
+
+  document.addEventListener("pointerout", e => {
+    if (!activeTipId) return
+    const related = e.relatedTarget instanceof Element ? e.relatedTarget.closest("[data-tip-id]") : null
+    if (!related) hideTooltip()
+  })
+
+  document.addEventListener("focusin", e => {
+    const target = e.target instanceof Element ? e.target.closest("[data-tip-id]") : null
+    if (!target) return
+    const r = target.getBoundingClientRect()
+    showTooltip(target.getAttribute("data-tip-id"), r.left + r.width / 2, r.bottom)
+  })
+
+  document.addEventListener("focusout", hideTooltip)
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && autoSync) refresh(false)
@@ -634,8 +771,26 @@
       badges.push(`<span class="badge" style="font-style:italic;">Forgotten Realms (DR)</span>`)
     }
 
+    const clockTip = wc
+      ? regTip({
+          title: wc.festival ? `${wc.festival}, ${wc.year} ${wc.era}` : `${wc.day} ${wc.month} (${wc.monthAlias}), ${wc.year} ${wc.era}`,
+          subtitle: `Forgotten Realms · Calendar of Harptos`,
+          meta: [
+            `Day ${wc.dayOfYear} of ${wc.isShieldmeetYear ? 366 : 365}`,
+            wc.season,
+            ...(wc.isShieldmeetYear ? ["Shieldmeet Year"] : []),
+            `${pad2(wc.hour)}:${pad2(wc.minute)} ${wc.timeOfDay}`,
+          ],
+          body: wc.weather ? `Current Weather: ${wc.weather}. Auto-advances +1h on Short Rest and +8h on Long Rest.` : "Auto-advances +1h on Short Rest and +8h on Long Rest.",
+        })
+      : regTip({
+          title: "Calendar of Harptos (Unset)",
+          subtitle: "Forgotten Realms Dalereckoning (DR)",
+          body: "Ask the DM to call set_time with a starting year, month/day (or festival), hour, and weather. Once anchored, rests and travel advance this clock automatically.",
+        })
+
     return `
-      <div class="dnd-inset clock-bar">
+      <div class="dnd-inset clock-bar has-tip" ${clockTip}>
         <div class="clock-left">
           <span class="clock-label">Harptos Clock</span>
           <span class="font-dnd clock-date">${esc(dateText)}</span>
@@ -679,8 +834,9 @@
 
   function renderSlotCard(sl) {
     const isActive = sl.status === "Equipped" || sl.status === "Worn"
+    const tipAttr = sl.tooltip ? regTip(sl.tooltip) : ""
     return `
-      <div class="equip-slot">
+      <div class="equip-slot ${tipAttr ? "has-tip" : ""}" ${tipAttr}>
         <div class="equip-slot-top">
           <span class="equip-slot-k">${slotIconSvg(sl.icon)} ${esc(sl.slot)}</span>
           <span class="equip-status ${isActive ? "active" : ""}">${esc(sl.status)}</span>
@@ -728,11 +884,25 @@
 
     const statCards = ABILITIES.map(ab => {
       const save = m.savingThrows[ab]
+      const baseScore = s.abilityScores ? s.abilityScores[ab] : m.effectiveScores[ab]
+      const effScore = m.effectiveScores[ab]
+      const abMod = m.abilityModifiers[ab]
+      const tipAttr = regTip({
+        title: `${ABILITY_NAMES[ab]} (${effScore})`,
+        subtitle: `Modifier ${fmtMod(abMod)} · Saving Throw ${fmtMod(save.modifier)}`,
+        meta: [
+          ...(baseScore !== effScore ? [`Base ${baseScore} → Effective ${effScore}`] : [`Score ${effScore}`]),
+          save.proficient ? `Proficient Save (+${s.proficiencyBonus})` : "Non-proficient Save",
+        ],
+        body: save.proficient
+          ? `Saving Throw: ${ABILITY_LABELS[ab]} (${fmtMod(abMod)}) + Proficiency (+${s.proficiencyBonus}) = ${fmtMod(save.modifier)}.`
+          : `Saving Throw: ${ABILITY_LABELS[ab]} (${fmtMod(abMod)}) = ${fmtMod(save.modifier)}.`,
+      })
       return `
-        <div class="stat-crest">
+        <div class="stat-crest has-tip" ${tipAttr}>
           <div class="stat-label">${ABILITY_LABELS[ab]}</div>
-          <div class="font-dnd stat-mod tabular">${fmtMod(m.abilityModifiers[ab])}</div>
-          <div class="stat-score-pill font-mono">${m.effectiveScores[ab]}</div>
+          <div class="font-dnd stat-mod tabular">${fmtMod(abMod)}</div>
+          <div class="stat-score-pill font-mono">${effScore}</div>
           <div class="stat-save ${save.proficient ? "prof" : ""}">
             <span>${save.proficient ? "◆" : "◇"}</span>
             <span>Save ${fmtMod(save.modifier)}</span>
@@ -769,6 +939,28 @@
       </div>
     ` : ""
 
+    const renderSpellList = (list, glyph) => {
+      if (!list || !list.length) return `<li style="color:var(--muted-foreground);">None</li>`
+      return list.map(sp => {
+        const isObj = typeof sp === "object" && sp !== null
+        const label = isObj ? sp.label : sp
+        const tipAttr = isObj
+          ? regTip({
+              title: sp.name,
+              subtitle: sp.levelLabel,
+              meta: [
+                ...(sp.castingTime ? [`Cast: ${sp.castingTime}`] : []),
+                ...(sp.range ? [`Range: ${sp.range}`] : []),
+                ...(sp.duration ? [`Duration: ${sp.duration}`] : []),
+                ...(sp.components ? [`Comp: ${sp.components}`] : []),
+              ],
+              body: sp.desc,
+            })
+          : ""
+        return `<li class="${tipAttr ? "has-tip" : ""}" ${tipAttr}><span style="color:var(--primary);">${glyph}</span><span>${esc(label)}</span></li>`
+      }).join("")
+    }
+
     const resources = s.resources || []
     const sg = m.spellGroups
     const spellPanel = (sg || resources.length) ? `
@@ -784,7 +976,9 @@
                 const pips = r.max <= 10
                   ? `<span class="slot-diamonds">${"◆".repeat(Math.max(0, r.current))}${"◇".repeat(Math.max(0, r.max - r.current))}</span>`
                   : `<span class="font-mono" style="color:var(--primary);font-weight:700;">${r.current}/${r.max}</span>`
-                return `<div class="dnd-inset slot-chip"><span style="color:var(--muted-foreground);">${esc(r.name)}</span>${pips}</div>`
+                const rech = r.recharge === "shortRest" ? "Recharges on Short Rest" : r.recharge === "longRest" ? "Recharges on Long Rest" : "Recharges on Short or Long Rest"
+                const rTip = regTip({ title: r.name, subtitle: `${r.current} / ${r.max} remaining`, body: rech })
+                return `<div class="dnd-inset slot-chip has-tip" ${rTip}><span style="color:var(--muted-foreground);">${esc(r.name)}</span>${pips}</div>`
               }).join("")}
             </div>
           ` : ""}
@@ -793,27 +987,15 @@
           <div class="spell-cols">
             <div class="dnd-inset spell-box">
               <div class="font-dnd spell-box-title">Cantrips · At Will</div>
-              <ul class="spell-ul">
-                ${sg.cantrips.length
-                  ? sg.cantrips.map(sp => `<li><span style="color:var(--primary);">✦</span><span>${esc(sp)}</span></li>`).join("")
-                  : `<li style="color:var(--muted-foreground);">None</li>`}
-              </ul>
+              <ul class="spell-ul">${renderSpellList(sg.cantrips, "✦")}</ul>
             </div>
             <div class="dnd-inset spell-box">
               <div class="font-dnd spell-box-title">Prepared Spells</div>
-              <ul class="spell-ul">
-                ${sg.prepared.length
-                  ? sg.prepared.map(sp => `<li><span style="color:var(--primary);">◆</span><span>${esc(sp)}</span></li>`).join("")
-                  : `<li style="color:var(--muted-foreground);">None</li>`}
-              </ul>
+              <ul class="spell-ul">${renderSpellList(sg.prepared, "◆")}</ul>
             </div>
             <div class="dnd-inset spell-box">
               <div class="font-dnd spell-box-title">Origin Feat &amp; Free Magic</div>
-              <ul class="spell-ul">
-                ${sg.freeCast.length
-                  ? sg.freeCast.map(sp => `<li><span style="color:var(--primary);">★</span><span>${esc(sp)}</span></li>`).join("")
-                  : `<li style="color:var(--muted-foreground);">None</li>`}
-              </ul>
+              <ul class="spell-ul">${renderSpellList(sg.freeCast, "★")}</ul>
             </div>
           </div>
         ` : ""}
@@ -830,6 +1012,39 @@
     }
 
     const inv = s.inventory || []
+
+    const xpTip = regTip({
+      title: `Experience Points (${s.xp} XP)`,
+      subtitle: m.xpNextLevel ? `${m.xpProgressPct}% toward Level ${(s.level ?? 1) + 1}` : "Maximum Level Reached",
+      meta: m.xpNextLevel ? [`Next Level: ${m.xpNextLevel} XP`, `${Math.max(0, m.xpNextLevel - s.xp)} XP remaining`] : ["Level 20"],
+      body: m.readyToLevel ? "Ready to level up! Ask the DM to run level_up_character." : undefined,
+    })
+    const hpTip = regTip({
+      title: `Hit Points (${s.hp} / ${s.maxHP})`,
+      subtitle: hpStatusText,
+      meta: [
+        `Hit Die: ${m.hitDie}`,
+        `Remaining: ${s.hitDiceRemaining ?? 0}/${s.level ?? 1}`,
+        ...(s.tempHP > 0 ? [`Temp HP: +${s.tempHP}`] : []),
+      ],
+      body: "Spend Hit Dice on a Short Rest to recover HP. A Long Rest restores full HP and all spent Hit Dice (2024 rules).",
+    })
+    const acTip = regTip({
+      title: `Effective Armor Class: ${s.effectiveAC}`,
+      subtitle: m.acNote,
+      meta: [`Base Sheet AC ${s.ac}`, ...(s.effectiveAC !== s.ac ? [`Active Bonuses ${fmtMod(s.effectiveAC - s.ac)}`] : [])],
+    })
+    const initTip = regTip({
+      title: `Initiative: ${fmtMod(m.initiative)}`,
+      subtitle: m.initiativeNote,
+      body: "Added to d20 when rolling combat turn order.",
+    })
+    const speedTip = regTip({
+      title: `Walking Speed: ${s.effectiveSpeed ?? 30} ft`,
+      subtitle: `Proficiency Bonus +${s.proficiencyBonus}`,
+      meta: [`${Math.floor((s.effectiveSpeed ?? 30) / 5)} squares per turn`, `Passive Perception ${m.passivePerception}`],
+    })
+    const itemTooltips = m.itemTooltips || {}
 
     return `
       <!-- Hero Dossier: Class-Framed Upper Portrait + Vitals -->
@@ -858,7 +1073,7 @@
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;">
                   <h2 class="font-dnd hero-name">${esc(s.name)}</h2>
                   <span class="badge pill">${s.isPlayerCharacter ? "Player Character" : "Companion"}</span>
-                  ${s.hasInspiration ? `<span class="badge pill primary">★ Heroic Inspiration</span>` : ""}
+                  ${s.hasInspiration ? `<span class="badge pill primary has-tip" ${regTip({ title: "Heroic Inspiration", subtitle: "Active", body: "Expend to reroll any d20 Test immediately after rolling." })}>★ Heroic Inspiration</span>` : ""}
                   ${m.readyToLevel ? `<span class="badge pill good">▲ Ready to Level</span>` : ""}
                   ${s.concentratingOn ? `<span class="badge pill">◎ ${esc(s.concentratingOn)}</span>` : ""}
                 </div>
@@ -869,7 +1084,7 @@
                   <span style="color:var(--muted-foreground);">PURSE </span>
                   <strong style="color:var(--primary);">${s.gold ?? 0} GP</strong>
                 </div>
-                <div class="dnd-inset purse-box">
+                <div class="dnd-inset purse-box has-tip" ${xpTip}>
                   <span style="color:var(--muted-foreground);">XP </span>
                   <strong>${s.xp}${m.xpNextLevel ? `/${m.xpNextLevel}` : ""}</strong>
                 </div>
@@ -879,7 +1094,7 @@
             ${bioLines.length ? `<p class="bio-text">${esc(bioLines.join(" "))}</p>` : ""}
 
             <div class="vitals-strip">
-              <div class="dnd-inset vital-hp">
+              <div class="dnd-inset vital-hp has-tip" ${hpTip}>
                 <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
                   <span class="vital-k">Hit Points</span>
                   <span class="font-dnd tabular" style="font-size:17px;font-weight:700;">
@@ -893,7 +1108,7 @@
                 </div>
               </div>
 
-              <div class="dnd-inset vital-box">
+              <div class="dnd-inset vital-box has-tip" ${acTip}>
                 <div class="vital-k">Armor Class</div>
                 <div class="ac-shield-wrap">
                   <svg viewBox="0 0 44 48" style="width:44px;height:44px;color:var(--primary);" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -901,16 +1116,16 @@
                   </svg>
                   <span class="font-dnd ac-shield-num">${s.effectiveAC}</span>
                 </div>
-                <div class="vital-sub" title="${esc(m.acNote)}">Effective AC</div>
+                <div class="vital-sub">Effective AC</div>
               </div>
 
-              <div class="dnd-inset vital-box">
+              <div class="dnd-inset vital-box has-tip" ${initTip}>
                 <div class="vital-k">Initiative</div>
                 <div class="font-dnd vital-big tabular">${fmtMod(m.initiative)}</div>
-                <div class="vital-sub" title="${esc(m.initiativeNote)}">${esc(m.initiativeNote)}</div>
+                <div class="vital-sub">${esc(m.initiativeNote)}</div>
               </div>
 
-              <div class="dnd-inset vital-box">
+              <div class="dnd-inset vital-box has-tip" ${speedTip}>
                 <div class="vital-k">Speed</div>
                 <div class="font-dnd vital-big tabular">${s.effectiveSpeed ?? 30}<span style="font-size:12px;font-weight:400;"> ft</span></div>
                 <div class="vital-sub">Prof Bonus +${s.proficiencyBonus}</div>
@@ -980,8 +1195,19 @@
           <div>
             ${skillsToRender.map(sk => {
               const marker = sk.expertise ? "◆◆" : sk.proficient ? "◆" : "◇"
+              const abMod = m.abilityModifiers[sk.ability]
+              const tier = sk.expertise
+                ? `Expertise (+${s.proficiencyBonus * 2})`
+                : sk.proficient
+                  ? `Proficient (+${s.proficiencyBonus})`
+                  : "Not proficient"
+              const skTip = regTip({
+                title: `${sk.name} (${fmtMod(sk.modifier)})`,
+                subtitle: `${ABILITY_NAMES[sk.ability]} Check · ${tier}`,
+                body: `${ABILITY_LABELS[sk.ability]} (${fmtMod(abMod)})${sk.expertise ? ` + Expertise (+${s.proficiencyBonus * 2})` : sk.proficient ? ` + Proficiency (+${s.proficiencyBonus})` : ""} = ${fmtMod(sk.modifier)}. Passive ${sk.name}: ${10 + sk.modifier}.`,
+              })
               return `
-                <div class="skill-row">
+                <div class="skill-row has-tip" ${skTip}>
                   <div class="skill-l">
                     <span class="skill-mark ${sk.proficient || sk.expertise ? "prof" : ""}">${marker}</span>
                     <span style="${sk.proficient || sk.expertise ? "font-weight:600;" : "color:var(--muted-foreground);"}">${esc(sk.name)}</span>
@@ -1012,8 +1238,9 @@
               ${inv.length ? inv.map(it => {
                 const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
                 const tag = it.equipped ? "Equipped" : (it.slot || "Gear")
+                const itTip = itemTooltips[it.name] ? regTip(itemTooltips[it.name]) : ""
                 return `
-                  <div class="dnd-inset pack-item">
+                  <div class="dnd-inset pack-item ${itTip ? "has-tip" : ""}" ${itTip}>
                     <span style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.name)}${esc(qty)}</span>
                     <span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(tag)}</span>
                   </div>
@@ -1030,15 +1257,22 @@
               </div>
             </div>
             <div class="feat-list">
-              ${featureItems.length ? featureItems.map(f => `
-                <div class="dnd-inset feat-card">
+              ${featureItems.length ? featureItems.map(f => {
+                const fTip = regTip({
+                  title: f.name,
+                  subtitle: f.tag,
+                  body: f.fullDesc || f.desc,
+                })
+                return `
+                <div class="dnd-inset feat-card has-tip" ${fTip}>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                     <span class="font-dnd" style="font-size:14px;font-weight:700;">${esc(f.name)}</span>
                     <span style="color:var(--muted-foreground);font-size:11px;">${esc(f.tag)}</span>
                   </div>
                   ${f.desc ? `<p>${esc(f.desc)}</p>` : ""}
                 </div>
-              `).join("") : `<div style="color:var(--muted-foreground);font-size:12px;">No features recorded.</div>`}
+              `
+              }).join("") : `<div style="color:var(--muted-foreground);font-size:12px;">No features recorded.</div>`}
             </div>
           </section>
         </div>
@@ -1070,6 +1304,9 @@
   function render() {
     const root = document.getElementById("root")
     if (!root) return
+    tipRegistry.clear()
+    tipSeq = 0
+    hideTooltip()
 
     if (!payload) {
       root.innerHTML = `<div class="page">${lastError ? `<div class="err-banner">${esc(lastError)}</div>` : `<div class="empty">Loading Party Grimoire…</div>`}</div>`
