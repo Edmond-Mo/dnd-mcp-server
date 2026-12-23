@@ -824,11 +824,10 @@
     const skillsToRender = visibleSkills.length ? visibleSkills : m.skills
     const toolProfs = (s.proficiencies || []).filter(p => !m.skills.some(sk => sk.name.toLowerCase() === p.trim().toLowerCase()))
 
-    const featureItems = []
-    if (s.backgroundFeat) featureItems.push({ name: s.backgroundFeat, tag: "Origin Feat", desc: `Background feat (${s.background || "Origin"}).` })
-    for (const f of (s.feats || [])) featureItems.push({ name: f, tag: "Feat", desc: "Character feat." })
-    for (const t of (s.traits || [])) featureItems.push({ name: t.name, tag: t.source ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : "Trait", desc: t.notes || "" })
-    if (s.persona && s.persona.voice) featureItems.push({ name: "Voice & Demeanor", tag: "Companion", desc: s.persona.voice })
+    const featureItems = [...(m.features || [])]
+    if (s.persona && s.persona.voice) {
+      featureItems.push({ name: "Voice & Demeanor", tag: "Companion", desc: s.persona.voice })
+    }
 
     const inv = s.inventory || []
 

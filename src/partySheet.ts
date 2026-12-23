@@ -27,7 +27,16 @@ import {
 } from "./character.js"
 import { resolveHitDieSize } from "./characterBuilder.js"
 import { resolvePartyCharacters } from "./party.js"
-import { findSpell2024, MASTERY_EFFECTS, weaponProfile } from "./srd2024.js"
+import {
+  findClass2024,
+  findFeat2024,
+  findSpecies2024,
+  findSpell2024,
+  findSubclass2024,
+  listSpecies2024,
+  MASTERY_EFFECTS,
+  weaponProfile,
+} from "./srd2024.js"
 import { characterView } from "./views.js"
 
 const ABILITIES: readonly Ability[] = ["str", "dex", "con", "int", "wis", "cha"]
@@ -86,6 +95,12 @@ export interface SpellGroups {
   freeCast: string[]
 }
 
+export interface FeatureDetail {
+  name: string
+  tag: string
+  desc: string
+}
+
 export interface PortraitVersionEntry {
   version: number
   createdAt?: string
@@ -132,6 +147,7 @@ export interface PartySheetCharacter {
   equipmentSlots: EquipmentSlotCard[]
   weaponMasteryDetails: WeaponMasteryDetail[]
   spellGroups: SpellGroups | null
+  features: FeatureDetail[]
   xpCurrentLevelFloor: number
   xpNextLevel: number | null
   xpProgressPct: number
@@ -506,6 +522,226 @@ function buildSpellGroups(character: Character): SpellGroups | null {
   return { cantrips, prepared, freeCast }
 }
 
+const CASTING_ABILITY_BY_CLASS: Record<string, Ability> = {
+  wizard: "int",
+  artificer: "int",
+  cleric: "wis",
+  druid: "wis",
+  ranger: "wis",
+  bard: "cha",
+  paladin: "cha",
+  sorcerer: "cha",
+  warlock: "cha",
+}
+
+/** Strips markdown formatting and trims long SRD rule text cleanly on a sentence boundary. */
+function cleanSrdSummary(raw: string | undefined, maxChars = 230): string {
+  if (!raw) return ""
+  const plain = raw
+    .replace(/\r\n/g, "\n")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    .replace(/\n+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (plain.length <= maxChars) return plain
+  const cut = plain.slice(0, maxChars)
+  const lastPeriod = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "))
+  if (lastPeriod >= Math.floor(maxChars * 0.45)) {
+    let trimmed = cut.slice(0, lastPeriod + 1).trim()
+    // Drop a dangling 1-word subheading stub (e.g. "Thaumaturge.") if cut right after it.
+    trimmed = trimmed.replace(/\s+[A-Z][A-Za-z'’-]{1,22}\.$/, "")
+    return trimmed
+  }
+  const lastSpace = cut.lastIndexOf(" ")
+  return (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim() + "…"
+}
+
+type SrdClassDoc = {
+  name?: string
+  features?: { name: string; desc?: string; gained_at?: { level: number }[] }[]
+}
+type SrdSpeciesDoc = {
+  name?: string
+  traits?: { name: string; desc?: string }[]
+}
+type SrdFeatDoc = {
+  name?: string
+  desc?: string
+  benefits?: { desc: string }[]
+}
+
+function safeFindClass(name: string | undefined): SrdClassDoc | null {
+  if (!name) return null
+  try {
+    return (findClass2024(name) as SrdClassDoc) ?? null
+  } catch {
+    return null
+  }
+}
+
+function safeFindSubclass(name: string | undefined): SrdClassDoc | null {
+  if (!name) return null
+  try {
+    return (findSubclass2024(name) as SrdClassDoc) ?? null
+  } catch {
+    return null
+  }
+}
+
+function safeFindSpecies(race: string | undefined): SrdSpeciesDoc | null {
+  if (!race) return null
+  const candidates = [race, ...race.split(/[-/\s]+/).filter(Boolean).reverse()]
+  for (const c of candidates) {
+    try {
+      const doc = findSpecies2024(c) as SrdSpeciesDoc | undefined
+      if (doc) return doc
+    } catch {
+      // try next candidate
+    }
+  }
+  return null
+}
+
+function lookupSpeciesTraitDesc(speciesDoc: SrdSpeciesDoc | null, traitName: string): string {
+  const key = traitName.trim().toLowerCase()
+  const direct = speciesDoc?.traits?.find(t => t.name.trim().toLowerCase() === key)
+  if (direct?.desc) return cleanSrdSummary(direct.desc, 220)
+  // Fallback across all 2024 SRD species (handles hybrid ancestries cleanly)
+  for (const spName of listSpecies2024()) {
+    try {
+      const doc = findSpecies2024(spName) as SrdSpeciesDoc
+      const found = doc.traits?.find(t => t.name.trim().toLowerCase() === key)
+      if (found?.desc) return cleanSrdSummary(found.desc, 220)
+    } catch {
+      // skip
+    }
+  }
+  return ""
+}
+
+function lookupFeatDesc(featName: string): string {
+  try {
+    const doc = findFeat2024(featName) as SrdFeatDoc
+    const benefitText = (doc.benefits ?? []).map(b => b.desc).filter(Boolean).join(" ")
+    return cleanSrdSummary(benefitText || doc.desc, 260)
+  } catch {
+    return ""
+  }
+}
+
+const SKIP_BOOKKEEPING_TRAITS = new Set(["size", "speed"])
+
+/** Builds rich tabletop Features & Feats cards combining 2024 SRD class/subclass features, feats, species traits, and custom notes. */
+function buildFeatureEntries(character: Character, abilityModifiers: Record<Ability, number>): FeatureDetail[] {
+  const entries: FeatureDetail[] = []
+  const seen = new Set<string>()
+  const level = character.level ?? 1
+
+  const pushUnique = (name: string, tag: string, desc: string) => {
+    const key = name.trim().toLowerCase().replace(/\s*\([^)]*\)$/, "")
+    if (seen.has(key)) return
+    seen.add(key)
+    entries.push({ name, tag, desc })
+  }
+
+  // 1. Class & Subclass features gained up to current level
+  const clsDoc = safeFindClass(character.characterClass)
+  const subDoc = safeFindSubclass(character.subclass)
+  const classFeatures = [
+    ...(clsDoc?.features ?? []).map(f => ({ feature: f, sourceLabel: `${character.characterClass ?? "Class"}` })),
+    ...(subDoc?.features ?? []).map(f => ({ feature: f, sourceLabel: `${character.subclass ?? "Subclass"}` })),
+  ]
+  for (const { feature, sourceLabel } of classFeatures) {
+    const gainedLevels = (feature.gained_at ?? []).map(g => g.level).filter(n => Number.isFinite(n))
+    const firstLevel = gainedLevels.length ? Math.min(...gainedLevels) : 99
+    if (firstLevel > level) continue
+    const lower = feature.name.trim().toLowerCase()
+    if (lower.startsWith("core ") || lower === "ability score improvement") continue
+    // Weapon Mastery has its own dedicated card when masteries are set
+    if (lower === "weapon mastery" && (character.weaponMasteries?.length ?? 0) > 0) continue
+
+    let displayName = feature.name
+    let desc = cleanSrdSummary(feature.desc, 240)
+    if (lower === "sneak attack") {
+      const dice = `${Math.ceil(level / 2)}d6`
+      displayName = `Sneak Attack (${dice})`
+      desc = `Once per turn, deal an extra ${dice} damage with a Finesse or Ranged weapon when you have Advantage or an ally is within 5 ft of the target.`
+    } else if (lower === "spellcasting") {
+      const castAb = CASTING_ABILITY_BY_CLASS[(character.characterClass ?? "").trim().toLowerCase()]
+      if (castAb) {
+        const atk = abilityModifiers[castAb] + character.proficiencyBonus
+        const dc = 8 + atk
+        displayName = `Spellcasting (${castAb.toUpperCase()})`
+        const slotSummary = (character.resources ?? [])
+          .filter(r => /spell slot/i.test(r.name))
+          .map(r => `${r.max} ${r.name.replace(/spell slots\s*/i, "").replace(/[()]/g, "").trim()} slots`)
+          .join(", ")
+        desc = `Spell Attack ${fmtSigned(atk)} · Save DC ${dc}${slotSummary ? ` · ${slotSummary} (Long Rest)` : ""}.`
+      }
+    }
+    pushUnique(displayName, `${sourceLabel} ${firstLevel}`, desc)
+  }
+
+  // 2. Origin Feat & Feats (with 2024 SRD benefit descriptions)
+  const freeSpells = (character.spells ?? []).filter(sp => sp.free).map(sp => sp.name)
+  const addFeat = (featName: string, tag: string) => {
+    let desc = lookupFeatDesc(featName)
+    if (/^magic initiate/i.test(featName) && freeSpells.length) {
+      desc = `Free 1/Long Rest cast of ${freeSpells.join(", ")} without spending a spell slot.` + (desc ? ` ${desc}` : "")
+      desc = cleanSrdSummary(desc, 250)
+    }
+    pushUnique(featName, tag, desc || "Character feat.")
+  }
+
+  if (character.backgroundFeat) {
+    addFeat(character.backgroundFeat, character.background ? `${character.background} Feat` : "Origin Feat")
+  }
+  for (const feat of character.feats ?? []) {
+    addFeat(feat, "Feat")
+  }
+  const describeTraitBonuses = (trait: NonNullable<Character["traits"]>[number]): string => {
+    const parts: string[] = []
+    if (trait.acBonus) parts.push(`${fmtSigned(trait.acBonus)} AC`)
+    if (trait.attackBonus) parts.push(`${fmtSigned(trait.attackBonus)} attack`)
+    if (trait.damageBonus) parts.push(`${fmtSigned(trait.damageBonus)} damage`)
+    if (trait.savingThrowBonus) parts.push(`${fmtSigned(trait.savingThrowBonus)} saves`)
+    if (trait.abilityCheckBonus) parts.push(`${fmtSigned(trait.abilityCheckBonus)} checks`)
+    if (trait.resistances?.length) parts.push(`Resistance: ${trait.resistances.join(", ")}`)
+    return parts.join(" · ")
+  }
+
+  for (const trait of character.traits ?? []) {
+    if (trait.source === "feat") {
+      const tag = character.race ? `${character.race} Feat` : "Feat"
+      const desc = lookupFeatDesc(trait.name) || describeTraitBonuses(trait)
+      pushUnique(trait.name, tag, desc || "Character feat.")
+    }
+  }
+
+  // 3. Species Traits (skipping Size/Speed bookkeeping) & other traits
+  const speciesDoc = safeFindSpecies(character.race)
+  for (const trait of character.traits ?? []) {
+    if (trait.source === "feat") continue
+    if (trait.source === "species" && SKIP_BOOKKEEPING_TRAITS.has(trait.name.trim().toLowerCase())) continue
+    const desc =
+      (trait.source === "species" ? lookupSpeciesTraitDesc(speciesDoc, trait.name) : "") ||
+      lookupFeatDesc(trait.name) ||
+      describeTraitBonuses(trait)
+    const tag =
+      trait.source === "species"
+        ? character.race || "Species"
+        : trait.source
+          ? trait.source.charAt(0).toUpperCase() + trait.source.slice(1)
+          : "Trait"
+    pushUnique(trait.name, tag, desc)
+  }
+
+  return entries
+}
+
 function buildACNote(character: Character, dexMod: number): string {
   const armor = (character.inventory ?? []).find(
     it => it.equipped && (it.slot === "armor" || /\b(armor|mail|shirt|plate|breastplate|hide|leather|padded)\b/i.test(it.name)),
@@ -642,6 +878,7 @@ function buildPartyCharacter(
     equipmentSlots: deriveEquipmentSlots(character),
     weaponMasteryDetails: buildWeaponMasteryDetails(character),
     spellGroups: buildSpellGroups(character),
+    features: buildFeatureEntries(character, abilityModifiers),
     xpCurrentLevelFloor,
     xpNextLevel,
     xpProgressPct,

@@ -98,6 +98,12 @@ describe("partySheet service", () => {
     assert.deepEqual(member.spellGroups?.cantrips, ["Fire Bolt (1d10)"])
     assert.deepEqual(member.spellGroups?.prepared, ["Detect Magic (Ritual, Conc.)"])
     assert.deepEqual(member.spellGroups?.freeCast, ["Sleep (Conc., 1/Long Rest)"])
+    const spellcastingFeat = member.features.find(f => f.name.startsWith("Spellcasting"))
+    assert.ok(spellcastingFeat, "expected Wizard Spellcasting class feature")
+    assert.match(spellcastingFeat.desc, /Spell Attack \+6 · Save DC 14/)
+    assert.ok(member.features.some(f => f.name === "Arcane Recovery" && f.desc.length > 20))
+    assert.ok(member.features.some(f => f.name === "Ritual Adept" && f.desc.length > 20))
+    assert.ok(member.features.some(f => f.name === "Alert" && /Initiative/i.test(f.desc)))
     assert.equal(member.xpNextLevel, 300)
     assert.equal(member.xpProgressPct, 25)
 
