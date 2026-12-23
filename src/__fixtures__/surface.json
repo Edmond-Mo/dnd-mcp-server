@@ -56,6 +56,7 @@
     "get_campaign",
     "get_character",
     "get_encounter",
+    "get_party_sheet",
     "heal",
     "homebrew_add",
     "level_up_character",
@@ -92,6 +93,8 @@
     "ui_fog",
     "ui_generate_map",
     "ui_get_battle_map",
+    "ui_get_character_portrait",
+    "ui_get_party_sheet",
     "ui_move_token",
     "ui_toggle_condition",
     "upsert_location",
@@ -112,7 +115,8 @@
     "dnd://characters",
     "dnd://encounter/current",
     "dnd://party",
-    "ui://dnd/encounter"
+    "ui://dnd/encounter",
+    "ui://dnd/party"
   ],
   "resourceTemplates": [
     "dnd://campaign/current/log/{count}",

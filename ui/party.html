@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Party Sheet & Harptos Clock</title>
+<!--
+  Live Party Grimoire & Forgotten Realms Harptos World Clock, served as an MCP App (ui://dnd/party).
+  Self-contained (no external scripts, fonts, or bundler; CSP-safe under default-src 'none').
+  Speaks SEP-1865 MCP Apps JSON-RPC over postMessage: ui/initialize handshake, refreshes on
+  ui/notifications/tool-result and via lightweight stat-hash polling (ui_get_party_sheet),
+  and lazy-loads versioned portraits on demand via ui_get_character_portrait.
+-->
+<style>
+  :root {
+    --ink: var(--color-text-primary, #1E2530);
+    --ink-soft: var(--color-text-secondary, #525B68);
+    --bg: var(--color-background-secondary, #EAE7DC);
+    --surface: var(--color-background-primary, #FBF9F4);
+    --surface-2: var(--color-background-tertiary, #F0EDE3);
+    --border: var(--color-border-primary, #CFCAB9);
+    --accent: #9E5A28;
+    --accent-soft: rgba(158, 90, 40, 0.14);
+    --gold: #A77A28;
+    --gold-soft: rgba(167, 122, 40, 0.16);
+    --good: #3F7A57;
+    --good-soft: rgba(63, 122, 87, 0.15);
+    --warn: #A8761E;
+    --warn-soft: rgba(168, 118, 30, 0.16);
+    --danger: #9B3232;
+    --danger-soft: rgba(155, 50, 50, 0.15);
+    --arcane: #5E4E82;
+    --arcane-soft: rgba(94, 78, 130, 0.15);
+    --font-display: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+    --font-body: var(--font-sans, -apple-system, "Segoe UI", system-ui, sans-serif);
+    --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    --ink: var(--color-text-primary, #EBE7DC);
+    --ink-soft: var(--color-text-secondary, #A7ADB8);
+    --bg: var(--color-background-secondary, #141820);
+    --surface: var(--color-background-primary, #1B202A);
+    --surface-2: var(--color-background-tertiary, #232936);
+    --border: var(--color-border-primary, #343C4A);
+    --accent: #D49252;
+    --accent-soft: rgba(212, 146, 82, 0.16);
+    --gold: #DFB55B;
+    --gold-soft: rgba(223, 181, 91, 0.16);
+    --good: #72B28A;
+    --good-soft: rgba(114, 178, 138, 0.16);
+    --warn: #DDB450;
+    --warn-soft: rgba(221, 180, 80, 0.16);
+    --danger: #E07D7D;
+    --danger-soft: rgba(224, 125, 125, 0.16);
+    --arcane: #B39AD9;
+    --arcane-soft: rgba(179, 154, 217, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 var(--font-body); }
+  .shell { max-width: 960px; margin: 0 auto; padding: 12px 12px 24px; display: flex; flex-direction: column; gap: 11px; }
+
+  /* Header & Harptos World Clock */
+  .top-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); }
+  h1.camp-title { font: 700 20px/1.15 var(--font-display); margin: 2px 0 0; letter-spacing: -.01em; }
+  .header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .pill.accent { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+  .pill.gold { border-color: var(--gold); background: var(--gold-soft); color: var(--gold); font-weight: 600; }
+  .pill.good { border-color: var(--good); background: var(--good-soft); color: var(--good); font-weight: 600; }
+  .pill.danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+  .pill.arcane { border-color: var(--arcane); background: var(--arcane-soft); color: var(--arcane); font-weight: 600; }
+  .btn-pill {
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    font: 600 11px var(--font-body); padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .btn-pill:hover { border-color: var(--accent); background: var(--surface-2); }
+  .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); display: inline-block; }
+  .sync-dot.paused { background: var(--ink-soft); opacity: .55; }
+  .sync-dot.pulse { box-shadow: 0 0 0 4px var(--good-soft); }
+
+  /* Harptos Clock Card */
+  .clock-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--gold);
+    border-radius: 10px;
+    padding: 9px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .clock-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+  .clock-glyph { font-size: 14px; line-height: 1; }
+  .clock-date { font: 700 14px/1.2 var(--font-display); color: var(--ink); }
+  .clock-time { font: 700 12px/1 var(--font-mono); color: var(--accent); }
+  .clock-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+
+  /* Divider */
+  .dnd-rule { display: flex; align-items: center; gap: 8px; color: var(--gold); font-size: 10px; opacity: .75; }
+  .dnd-rule::before, .dnd-rule::after { content: ""; flex: 1; height: 1px; background: linear-gradient(to right, transparent, var(--border), transparent); }
+
+  /* Party Tabs */
+  .party-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .party-tab {
+    position: relative; overflow: hidden; text-align: left; cursor: pointer;
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+    background: var(--surface); color: var(--ink);
+    transition: transform 140ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    min-height: 68px; display: flex; flex-direction: column; justify-content: space-between; gap: 5px;
+  }
+  .party-tab:hover { transform: translateY(-1px); border-color: var(--accent); }
+  .party-tab.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 8px 20px -14px rgba(0, 0, 0, 0.55); }
+  .tab-bg {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 50% 18%;
+    opacity: 0.28; filter: saturate(0.85); pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+  .party-tab.active .tab-bg { opacity: 0.44; filter: saturate(1.05); }
+  .tab-scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(100deg, var(--surface) 0%, color-mix(in srgb, var(--surface) 84%, transparent) 54%, color-mix(in srgb, var(--surface) 35%, transparent) 100%);
+  }
+  .tab-content { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; }
+  .tab-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .tab-name { font: 700 14px/1.15 var(--font-display); }
+  .tab-sub { font-size: 11px; color: var(--ink-soft); }
+  .tab-hp-line { display: flex; align-items: center; gap: 6px; font: 600 11px var(--font-mono); }
+
+  /* Progress Bars */
+  .bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; flex: 1; border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  .bar > span { display: block; height: 100%; background: var(--good); transition: width 220ms ease; }
+  .bar.bloodied > span { background: var(--warn); }
+  .bar.down > span { background: var(--danger); }
+  .bar.xp > span { background: var(--gold); }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 12px 13px;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--bg) 45%, transparent);
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 8px; margin-bottom: 9px; border-bottom: 1px solid var(--border);
+  }
+  .panel-title { font: 700 15px/1.15 var(--font-display); margin: 0; }
+  .inset { background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 8px; padding: 7px 9px; }
+
+  /* Hero Card */
+  .hero-grid { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 13px; align-items: start; }
+  @media (max-width: 440px) { .hero-grid { grid-template-columns: 88px minmax(0, 1fr); gap: 10px; } }
+  .portrait-box {
+    position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
+    border: 1.5px solid var(--gold); background: var(--surface-2); cursor: pointer;
+    box-shadow: 0 8px 20px -12px rgba(0,0,0,0.55);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .portrait-box img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; display: block; }
+  .portrait-monogram { font: 700 28px var(--font-display); color: var(--gold); opacity: .7; }
+  .portrait-ver {
+    position: absolute; right: 5px; bottom: 5px;
+    font: 700 10px var(--font-mono); padding: 1px 5px; border-radius: 4px;
+    background: rgba(16, 19, 25, 0.78); color: #F5F2E8; border: 1px solid rgba(255,255,255,0.18);
+  }
+  .hero-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .hero-name { font: 700 21px/1.15 var(--font-display); margin: 0; }
+  .hero-sub { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .vitals-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; margin-top: 9px; }
+  .vital-tile { text-align: center; padding: 6px 5px; }
+  .vital-label { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); }
+  .vital-val { font: 700 15px/1.2 var(--font-mono); margin-top: 2px; }
+  .hp-block { margin-top: 9px; display: flex; flex-direction: column; gap: 5px; }
+  .hp-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .hp-numbers { font: 700 14px var(--font-mono); }
+  .xp-line { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 11px; color: var(--ink-soft); }
+
+  /* Abilities Grid */
+  .abilities-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 520px) { .abilities-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .ability-card { text-align: center; padding: 7px 4px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+  .ab-label { font-size: 10px; font-weight: 700; letter-spacing: .1em; color: var(--ink-soft); }
+  .ab-mod { font: 700 17px/1.15 var(--font-display); margin: 2px 0; color: var(--ink); }
+  .ab-score { font: 600 11px var(--font-mono); color: var(--ink-soft); }
+  .ab-save { margin-top: 4px; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); font: 600 10.5px var(--font-mono); color: var(--ink-soft); }
+  .ab-save.prof { color: var(--accent); font-weight: 700; }
+
+  /* Two-column lower layout (collapses cleanly in narrow side pane) */
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; align-items: start; }
+  @media (max-width: 640px) { .two-col { grid-template-columns: 1fr; } }
+
+  /* Resources & Spells */
+  .res-list { display: flex; flex-direction: column; gap: 6px; }
+  .res-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pips { display: inline-flex; gap: 3px; align-items: center; }
+  .pip { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--arcane); }
+  .pip.filled { background: var(--arcane); }
+  .spell-grid { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .spell-chip { font-size: 11.5px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2); display: inline-flex; align-items: center; gap: 4px; }
+  .spell-chip .meta { font-size: 10px; color: var(--ink-soft); }
+
+  /* Equipment + Full-Body Alcove */
+  .gear-layout { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 11px; align-items: start; }
+  .gear-layout.no-full { grid-template-columns: 1fr; }
+  @media (max-width: 440px) { .gear-layout { grid-template-columns: 1fr; } }
+  .fullbody-box {
+    position: relative; width: 100%; max-width: 150px; margin: 0 auto;
+    aspect-ratio: 9 / 16; border-radius: 70px 70px 10px 10px / 34px 34px 10px 10px;
+    overflow: hidden; border: 1.5px solid var(--gold); background: #13161D; cursor: pointer;
+    box-shadow: inset 0 0 24px rgba(0,0,0,0.45), 0 8px 20px -14px rgba(0,0,0,0.6);
+  }
+  .fullbody-box img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; display: block; }
+  .item-list { display: flex; flex-direction: column; gap: 5px; }
+  .item-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; padding: 5px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+  .item-row.equipped { border-left: 3px solid var(--accent); }
+  .item-tag { font-size: 10px; color: var(--ink-soft); white-space: nowrap; }
+
+  /* Skills */
+  .skill-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 2px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); font-size: 12px; }
+  .skill-row:last-child { border-bottom: 0; }
+  .skill-left { display: flex; align-items: center; gap: 6px; }
+  .skill-dot { width: 12px; text-align: center; font-size: 10px; color: var(--ink-soft); }
+  .skill-dot.prof { color: var(--accent); }
+  .skill-dot.exp { color: var(--gold); }
+  .skill-mod { font: 700 12px var(--font-mono); }
+
+  /* Traits & Persona */
+  .trait-list { display: flex; flex-wrap: wrap; gap: 5px; }
+  .trait-chip { font-size: 11.5px; padding: 3px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); }
+  .trait-chip .src { font-size: 10px; color: var(--ink-soft); margin-left: 4px; }
+  .persona-kv { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .persona-kv b { color: var(--ink-soft); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-right: 4px; }
+
+  /* Chips & Banners */
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .banner { padding: 8px 11px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border); background: var(--surface); }
+  .banner.warn { border-color: var(--gold); background: var(--gold-soft); }
+  .banner.err { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+  .empty { text-align: center; padding: 32px 14px; color: var(--ink-soft); }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 100; background: rgba(10, 12, 16, 0.88);
+    display: flex; align-items: center; justify-content: center; padding: 14px;
+  }
+  .lightbox-inner { max-width: 440px; width: 100%; display: flex; flex-direction: column; gap: 8px; }
+  .lightbox-inner img { width: 100%; max-height: 78vh; object-fit: contain; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: #0c0e13; }
+  .lightbox-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #F2EFE6; font-size: 12px; }
+  .lightbox-gear { color: #C9C5B8; font-size: 11px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="root"><div class="empty">Connecting to Party Sheet…</div></div>
+<script>
+  "use strict"
+  const PROTOCOL_VERSION = "2026-01-26"
+  const POLL_MS = 2500
+  const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"]
+  const ABILITY_LABELS = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" }
+
+  let nextId = 1
+  const pending = new Map()
+  let payload = null
+  let lastHash = null
+  let lastError = null
+  let inFlight = false
+  let autoSync = true
+  let pollTimer = null
+  let selectedCharName = null
+  let showAllSkills = false
+  let lightboxState = null
+  let justSynced = false
+
+  // Portrait data-URI cache keyed by `${campaign}|${char}|${variant}|${portraitHash}`
+  const portraitCache = new Map()
+  const portraitLoading = new Set()
+
+  const send = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve, reject })
+      send({ id, method, params })
+    })
+  const callTool = (name, args = {}) => request("tools/call", { name, arguments: args })
+
+  window.addEventListener("message", event => {
+    const message = event.data
+    if (!message || message.jsonrpc !== "2.0") return
+    if (message.id !== undefined && pending.has(message.id) && !message.method) {
+      const { resolve, reject } = pending.get(message.id)
+      pending.delete(message.id)
+      message.error ? reject(new Error(message.error.message)) : resolve(message.result)
+      return
+    }
+    if (message.method === "ui/notifications/tool-result") refresh(true)
+    else if (message.method === "ui/notifications/host-context-changed") applyHostContext(message.params)
+    else if (message.id !== undefined) send({ id: message.id, result: {} })
+  })
+
+  window.addEventListener("keydown", e => {
+    if (e.key === "Escape" && lightboxState) {
+      lightboxState = null
+      render()
+    }
+  })
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && autoSync) refresh(false)
+  })
+
+  function applyHostContext(context) {
+    if (!context) return
+    if (context.theme) document.documentElement.dataset.theme = context.theme
+    if (context.styles && context.styles.variables) {
+      const style = document.documentElement.style
+      for (const [k, v] of Object.entries(context.styles.variables)) {
+        if (typeof v === "string") style.setProperty(k, v)
+      }
+    }
+  }
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]))
+  }
+
+  function fmtMod(n) {
+    return (n >= 0 ? "+" : "") + n
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, "0")
+  }
+
+  function phaseGlyph(phase) {
+    switch (phase) {
+      case "Dawn": return "🌅"
+      case "Morning": return "☀️"
+      case "Highsun": return "🌞"
+      case "Afternoon": return "🌤️"
+      case "Dusk": return "🌆"
+      case "Evening": return "🕯️"
+      case "Night": return "🌙"
+      case "Midnight": return "🌑"
+      case "Late Night": return "✨"
+      default: return "⏳"
+    }
+  }
+
+  function ordinalTenday(n) {
+    return n === 1 ? "1st Tenday" : n === 2 ? "2nd Tenday" : "3rd Tenday"
+  }
+
+  function portraitKey(campaignName, charName, variant, pHash) {
+    return `${campaignName}|${charName}|${variant}|${pHash || "0"}`
+  }
+
+  async function ensurePortrait(campaignName, charName, variant, pHash) {
+    const key = portraitKey(campaignName, charName, variant, pHash)
+    if (portraitCache.has(key) || portraitLoading.has(key)) return
+    portraitLoading.add(key)
+    try {
+      const res = await callTool("ui_get_character_portrait", { characterName: charName, variant })
+      const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+      if (!res.isError && text) {
+        portraitCache.set(key, JSON.parse(text))
+        render()
+      }
+    } catch {
+      // Portrait optional; keep monogram fallback silently.
+    } finally {
+      portraitLoading.delete(key)
+    }
+  }
+
+  function preloadVisiblePortraits() {
+    if (!payload || !payload.hasCampaign || !payload.campaign || !payload.party) return
+    const campName = payload.campaign.name
+    for (const member of payload.party) {
+      if (member.portrait && member.portrait.hasUpper) {
+        ensurePortrait(campName, member.sheet.name, "upper", member.portrait.portraitHash)
+      }
+    }
+    const active = getActiveMember()
+    if (active && active.portrait && active.portrait.hasFullbody) {
+      ensurePortrait(campName, active.sheet.name, "fullbody", active.portrait.portraitHash)
+    }
+  }
+
+  function getActiveMember() {
+    if (!payload || !payload.party || !payload.party.length) return null
+    const found = selectedCharName ? payload.party.find(m => m.sheet.name === selectedCharName) : null
+    if (found) return found
+    const pc = payload.party.find(m => m.sheet.isPlayerCharacter)
+    const chosen = pc || payload.party[0]
+    selectedCharName = chosen.sheet.name
+    return chosen
+  }
+
+  async function refresh(force = false) {
+    if (inFlight) return
+    inFlight = true
+    try {
+      const args = !force && lastHash ? { sinceHash: lastHash } : {}
+      const res = await callTool("ui_get_party_sheet", args)
+      const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+      if (res.isError) throw new Error(text || "Failed to load party sheet")
+      const data = JSON.parse(text)
+      lastError = null
+      if (data.unchanged) return
+      lastHash = data.hash
+      payload = data
+      justSynced = true
+      render()
+      preloadVisiblePortraits()
+      setTimeout(() => {
+        justSynced = false
+        const dot = document.querySelector(".sync-dot")
+        if (dot) dot.classList.remove("pulse")
+      }, 650)
+    } catch (err) {
+      lastError = err && err.message ? err.message : String(err)
+      render()
+    } finally {
+      inFlight = false
+    }
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = setInterval(() => {
+      if (autoSync && document.visibilityState === "visible") refresh(false)
+    }, POLL_MS)
+  }
+
+  function renderClockCard(camp) {
+    const wc = camp.worldClock
+    if (!wc) {
+      return `
+        <div class="clock-card">
+          <div class="clock-main">
+            <span class="clock-glyph">⏳</span>
+            <span class="clock-date">Calendar of Harptos · Date Unset</span>
+          </div>
+          <div class="clock-badges">
+            <span class="pill">Ask DM to anchor date via set_time</span>
+          </div>
+        </div>
+      `
+    }
+    const dateLabel = wc.festival
+      ? `${wc.festival}, ${wc.year} ${wc.era}`
+      : `${wc.day} ${wc.month} (${wc.monthAlias}), ${wc.year} ${wc.era}`
+    const timeLabel = `${pad2(wc.hour)}:${pad2(wc.minute)} · ${wc.timeOfDay}`
+    const badges = []
+    badges.push(`<span class="pill">${esc(wc.season)}</span>`)
+    if (wc.tenday) badges.push(`<span class="pill">${esc(ordinalTenday(wc.tenday))}</span>`)
+    if (wc.specialDay) badges.push(`<span class="pill gold">${esc(wc.specialDay)}</span>`)
+    if (wc.weather) badges.push(`<span class="pill">${esc(wc.weather)}</span>`)
+    return `
+      <div class="clock-card">
+        <div class="clock-main">
+          <span class="clock-glyph" aria-hidden="true">${phaseGlyph(wc.timeOfDay)}</span>
+          <span class="clock-date">${esc(dateLabel)}</span>
+          <span class="clock-time">${esc(timeLabel)}</span>
+        </div>
+        <div class="clock-badges">${badges.join("")}</div>
+      </div>
+    `
+  }
+
+  function hpBarClass(hp, maxHp) {
+    if (hp <= 0) return "bar down"
+    if (maxHp > 0 && hp <= maxHp / 2) return "bar bloodied"
+    return "bar"
+  }
+
+  function renderTabs(camp, party) {
+    if (!party.length) return ""
+    return `
+      <nav class="party-tabs" aria-label="Select Party Member">
+        ${party.map(m => {
+          const s = m.sheet
+          const isActive = s.name === selectedCharName
+          const pct = s.maxHP > 0 ? Math.max(0, Math.min(100, Math.round((s.hp / s.maxHP) * 100))) : 0
+          const pData = portraitCache.get(portraitKey(camp.name, s.name, "upper", m.portrait && m.portrait.portraitHash))
+          const role = s.isPlayerCharacter ? "PC" : "Companion"
+          const cls = [s.characterClass, s.level ? `Lv ${s.level}` : ""].filter(Boolean).join(" ")
+          const condCount = (s.conditions || []).length
+          return `
+            <button type="button" class="party-tab ${isActive ? "active" : ""}" data-select-char="${esc(s.name)}">
+              ${pData ? `<img class="tab-bg" src="${pData.dataUri}" alt="" />` : ""}
+              <div class="tab-scrim"></div>
+              <div class="tab-content">
+                <div class="tab-row">
+                  <span class="tab-name">${esc(s.name)}</span>
+                  <span class="pill" style="padding:1px 6px;font-size:10px;">${esc(role)}</span>
+                </div>
+                <div class="tab-sub">${esc(cls || "Adventurer")} · AC ${s.effectiveAC}${condCount ? ` · ${condCount} cond` : ""}</div>
+                <div class="tab-hp-line">
+                  <div class="${hpBarClass(s.hp, s.maxHP)}"><span style="width:${pct}%"></span></div>
+                  <span>${s.hp}/${s.maxHP}${s.tempHP > 0 ? `+${s.tempHP}` : ""}</span>
+                </div>
+              </div>
+            </button>
+          `
+        }).join("")}
+      </nav>
+    `
+  }
+
+  function renderCharacter(camp, m) {
+    const s = m.sheet
+    const hpPct = s.maxHP > 0 ? Math.max(0, Math.min(100, Math.round((s.hp / s.maxHP) * 100))) : 0
+    const pHash = m.portrait && m.portrait.portraitHash
+    const upperData = portraitCache.get(portraitKey(camp.name, s.name, "upper", pHash))
+    const fullData = portraitCache.get(portraitKey(camp.name, s.name, "fullbody", pHash))
+
+    const subtitle = [
+      s.race,
+      s.level ? `Level ${s.level}` : null,
+      s.characterClass ? (s.subclass ? `${s.characterClass} (${s.subclass})` : s.characterClass) : null,
+      s.background,
+    ].filter(Boolean).join(" · ")
+
+    const initials = s.name.split(/\s+/).map(w => w[0] || "").join("").slice(0, 2).toUpperCase()
+    const statusPills = []
+    if (s.hasInspiration) statusPills.push(`<span class="pill gold">★ Heroic Inspiration</span>`)
+    if (m.readyToLevel) statusPills.push(`<span class="pill good">▲ Ready to Level Up</span>`)
+    if (s.concentratingOn) statusPills.push(`<span class="pill arcane">◎ Concentrating: ${esc(s.concentratingOn)}</span>`)
+    if (s.isDead) statusPills.push(`<span class="pill danger">☠ Dead</span>`)
+    else if (s.isUnconscious) statusPills.push(`<span class="pill danger">Unconscious</span>`)
+    for (const c of (s.conditions || [])) {
+      const label = c.level ? `${c.name} ${c.level}` : c.roundsRemaining ? `${c.name} (${c.roundsRemaining}r)` : c.name
+      statusPills.push(`<span class="pill danger">${esc(label)}</span>`)
+    }
+
+    const deathSavesHtml = s.hp === 0 && !s.isDead ? `
+      <div class="inset" style="margin-top:7px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
+        <span><b>Death Saves:</b></span>
+        <span>Successes ${"●".repeat(s.deathSaveSuccesses)}${"○".repeat(Math.max(0, 3 - s.deathSaveSuccesses))} &nbsp;|&nbsp; Failures ${"●".repeat(s.deathSaveFailures)}${"○".repeat(Math.max(0, 3 - s.deathSaveFailures))}</span>
+      </div>
+    ` : ""
+
+    const xpText = m.xpNextLevel !== null ? `${s.xp} / ${m.xpNextLevel} XP` : `${s.xp} XP (Max Level)`
+
+    const abilitiesHtml = ABILITIES.map(ab => {
+      const save = m.savingThrows[ab]
+      return `
+        <div class="ability-card">
+          <div class="ab-label">${ABILITY_LABELS[ab]}</div>
+          <div class="ab-mod">${fmtMod(m.abilityModifiers[ab])}</div>
+          <div class="ab-score">${m.effectiveScores[ab]}</div>
+          <div class="ab-save ${save.proficient ? "prof" : ""}">${save.proficient ? "●" : "○"} ${fmtMod(save.modifier)}</div>
+        </div>
+      `
+    }).join("")
+
+    const resources = s.resources || []
+    const spells = s.spells || []
+    const hasMagicOrRes = resources.length > 0 || spells.length > 0
+    const magicPanel = hasMagicOrRes ? `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">Arcana &amp; Pools</div>
+            <h3 class="panel-title">Resources &amp; Spellbook</h3>
+          </div>
+          ${spells.length ? `<span class="pill arcane">${spells.length} spells</span>` : ""}
+        </div>
+        ${resources.length ? `
+          <div class="res-list">
+            ${resources.map(r => {
+              const pips = r.max <= 10
+                ? `<span class="pips">${Array.from({ length: r.max }, (_, i) => `<span class="pip ${i < r.current ? "filled" : ""}"></span>`).join("")}</span>`
+                : ""
+              const recharge = r.recharge === "shortRest" ? "SR" : r.recharge === "longRest" ? "LR" : "SR/LR"
+              return `
+                <div class="inset res-row">
+                  <div>
+                    <span style="font-weight:600;">${esc(r.name)}</span>
+                    <span class="item-tag" style="margin-left:5px;">${recharge}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:7px;">
+                    ${pips}
+                    <span style="font:700 12px var(--font-mono);">${r.current}/${r.max}</span>
+                  </div>
+                </div>
+              `
+            }).join("")}
+          </div>
+        ` : ""}
+        ${spells.length ? `
+          <div class="spell-grid">
+            ${spells.map(sp => {
+              const tags = [sp.free ? "free" : null, sp.source && sp.source !== "class" ? sp.source : null].filter(Boolean).join("·")
+              return `<span class="spell-chip"><span>${esc(sp.name)}</span>${tags ? `<span class="meta">${esc(tags)}</span>` : ""}</span>`
+            }).join("")}
+          </div>
+        ` : ""}
+      </section>
+    ` : ""
+
+    const inventory = s.inventory || []
+    const sortedInv = [...inventory].sort((a, b) => Number(Boolean(b.equipped)) - Number(Boolean(a.equipped)))
+    const showFullCol = Boolean(m.portrait && m.portrait.hasFullbody && fullData)
+
+    const gearPanel = `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">Arms &amp; Carried Goods</div>
+            <h3 class="panel-title">Equipment &amp; Pack</h3>
+          </div>
+          <span class="pill gold">${s.gold ?? 0} GP</span>
+        </div>
+        <div class="gear-layout ${showFullCol ? "" : "no-full"}">
+          ${showFullCol ? `
+            <div class="fullbody-box" data-lightbox-char="${esc(s.name)}" data-lightbox-variant="fullbody" title="Click to enlarge full-body portrait">
+              <img src="${fullData.dataUri}" alt="${esc(s.name)} full-body portrait" />
+              ${m.portrait.activeVersion ? `<span class="portrait-ver">v${m.portrait.activeVersion}</span>` : ""}
+            </div>
+          ` : ""}
+          <div class="item-list">
+            ${sortedInv.length ? sortedInv.map(it => {
+              const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+              const tags = [it.equipped ? "Equipped" : null, it.slot || null].filter(Boolean).join(" · ")
+              return `
+                <div class="item-row ${it.equipped ? "equipped" : ""}">
+                  <span style="font-weight:${it.equipped ? "600" : "500"};">${esc(it.name)}${esc(qty)}</span>
+                  ${tags ? `<span class="item-tag">${esc(tags)}</span>` : ""}
+                </div>
+              `
+            }).join("") : `<div class="inset" style="color:var(--ink-soft);font-size:12px;">Empty pack.</div>`}
+            ${(s.weaponMasteries && s.weaponMasteries.length) ? `
+              <div style="margin-top:4px;font-size:11px;color:var(--ink-soft);">
+                <b>Weapon Masteries:</b> ${esc(s.weaponMasteries.join(", "))}
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      </section>
+    `
+
+    const visibleSkills = showAllSkills ? m.skills : m.skills.filter(sk => sk.proficient || sk.expertise)
+    const skillsToRender = visibleSkills.length ? visibleSkills : m.skills
+    const toolProfs = (s.proficiencies || []).filter(p => !m.skills.some(sk => sk.name.toLowerCase() === p.trim().toLowerCase()))
+
+    const skillsPanel = `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">Proficiencies</div>
+            <h3 class="panel-title">Skills &amp; Training</h3>
+          </div>
+          <button type="button" class="btn-pill" data-toggle-skills="1">
+            ${showAllSkills ? "Proficient only" : "Show all 18"}
+          </button>
+        </div>
+        <div>
+          ${skillsToRender.map(sk => {
+            const sym = sk.expertise ? "◆" : sk.proficient ? "●" : "○"
+            const cls = sk.expertise ? "exp" : sk.proficient ? "prof" : ""
+            return `
+              <div class="skill-row">
+                <div class="skill-left">
+                  <span class="skill-dot ${cls}">${sym}</span>
+                  <span>${esc(sk.name)}</span>
+                  <span class="item-tag">${ABILITY_LABELS[sk.ability]}</span>
+                </div>
+                <span class="skill-mod">${fmtMod(sk.modifier)}</span>
+              </div>
+            `
+          }).join("")}
+        </div>
+        ${toolProfs.length ? `
+          <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--border);font-size:11px;color:var(--ink-soft);line-height:1.45;">
+            <b>Other Proficiencies:</b> ${esc(toolProfs.join(" · "))}
+          </div>
+        ` : ""}
+      </section>
+    `
+
+    const traits = s.traits || []
+    const feats = [s.backgroundFeat, ...(s.feats || [])].filter(Boolean)
+    const persona = s.persona
+    const featuresPanel = `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">Identity &amp; Features</div>
+            <h3 class="panel-title">Traits, Feats &amp; Notes</h3>
+          </div>
+        </div>
+        ${feats.length ? `
+          <div class="trait-list" style="margin-bottom:8px;">
+            ${feats.map(f => `<span class="pill gold">${esc(f)}</span>`).join("")}
+          </div>
+        ` : ""}
+        ${traits.length ? `
+          <div class="trait-list" style="margin-bottom:${persona ? "10px" : "0"};">
+            ${traits.map(t => `<span class="trait-chip">${esc(t.name)}${t.source ? `<span class="src">${esc(t.source)}</span>` : ""}</span>`).join("")}
+          </div>
+        ` : ""}
+        ${persona ? `
+          <div class="inset persona-kv">
+            ${persona.voice ? `<div><b>Voice:</b> ${esc(persona.voice)}</div>` : ""}
+            ${persona.motivation ? `<div><b>Motivation:</b> ${esc(persona.motivation)}</div>` : ""}
+            ${persona.bondToPlayer ? `<div><b>Bond:</b> ${esc(persona.bondToPlayer)}</div>` : ""}
+            ${persona.quirks ? `<div><b>Notes:</b> ${esc(persona.quirks)}</div>` : ""}
+          </div>
+        ` : (!traits.length && !feats.length ? `<div class="inset" style="color:var(--ink-soft);font-size:12px;">No recorded traits yet.</div>` : "")}
+      </section>
+    `
+
+    return `
+      <section class="panel">
+        <div class="hero-grid">
+          <div class="portrait-box" ${upperData ? `data-lightbox-char="${esc(s.name)}" data-lightbox-variant="upper" title="Click to enlarge portrait"` : ""}>
+            ${upperData
+              ? `<img src="${upperData.dataUri}" alt="${esc(s.name)} portrait" />`
+              : `<span class="portrait-monogram">${esc(initials || "?")}</span>`}
+            ${m.portrait && m.portrait.activeVersion ? `<span class="portrait-ver">v${m.portrait.activeVersion}</span>` : ""}
+          </div>
+          <div>
+            <div class="hero-name-row">
+              <h2 class="hero-name">${esc(s.name)}</h2>
+              <span class="pill">${s.isPlayerCharacter ? "Player Character" : "Companion"}</span>
+            </div>
+            <div class="hero-sub">${esc(subtitle || "Adventurer")}</div>
+
+            <div class="hp-block">
+              <div class="hp-header">
+                <span class="eyebrow">Hit Points</span>
+                <span class="hp-numbers">${s.hp} / ${s.maxHP}${s.tempHP > 0 ? ` <span style="color:var(--accent);">+${s.tempHP} temp</span>` : ""}</span>
+              </div>
+              <div class="${hpBarClass(s.hp, s.maxHP)}" style="height:8px;"><span style="width:${hpPct}%"></span></div>
+            </div>
+            ${deathSavesHtml}
+
+            <div class="vitals-grid">
+              <div class="inset vital-tile"><div class="vital-label">AC</div><div class="vital-val">${s.effectiveAC}</div></div>
+              <div class="inset vital-tile"><div class="vital-label">Speed</div><div class="vital-val">${s.effectiveSpeed ?? 30}ft</div></div>
+              <div class="inset vital-tile"><div class="vital-label">Prof</div><div class="vital-val">+${s.proficiencyBonus}</div></div>
+              <div class="inset vital-tile"><div class="vital-label">Pass. Per</div><div class="vital-val">${m.passivePerception}</div></div>
+              <div class="inset vital-tile"><div class="vital-label">Hit Dice</div><div class="vital-val">${s.hitDiceRemaining ?? 0}/${s.level ?? 1}</div></div>
+              <div class="inset vital-tile"><div class="vital-label">Gold</div><div class="vital-val" style="color:var(--gold);">${s.gold ?? 0}</div></div>
+            </div>
+
+            <div class="xp-line">
+              <span style="white-space:nowrap;">${esc(xpText)}</span>
+              <div class="bar xp" style="height:5px;"><span style="width:${m.xpProgressPct}%"></span></div>
+            </div>
+          </div>
+        </div>
+
+        ${statusPills.length ? `<div class="chips" style="margin-top:10px;">${statusPills.join("")}</div>` : ""}
+
+        <div style="margin-top:11px;">
+          <div class="abilities-grid">${abilitiesHtml}</div>
+        </div>
+      </section>
+
+      ${magicPanel}
+      ${gearPanel}
+      <div class="two-col">
+        ${skillsPanel}
+        ${featuresPanel}
+      </div>
+    `
+  }
+
+  function renderLightbox() {
+    if (!lightboxState) return ""
+    const { title, dataUri, version, equipmentSnapshot } = lightboxState
+    return `
+      <div class="lightbox" data-close-lightbox="1">
+        <div class="lightbox-inner" data-stop-prop="1">
+          <img src="${dataUri}" alt="${esc(title)}" />
+          <div class="lightbox-bar">
+            <span style="font:700 14px var(--font-display);">${esc(title)}${version ? ` · v${version}` : ""}</span>
+            <button type="button" class="btn-pill" data-close-lightbox="1">Close</button>
+          </div>
+          ${equipmentSnapshot && equipmentSnapshot.length ? `
+            <div class="lightbox-gear"><b>Visible Gear:</b> ${esc(equipmentSnapshot.join(" · "))}</div>
+          ` : ""}
+        </div>
+      </div>
+    `
+  }
+
+  function render() {
+    const root = document.getElementById("root")
+    if (!root) return
+
+    if (!payload) {
+      root.innerHTML = `<div class="shell">${lastError ? `<div class="banner err">${esc(lastError)}</div>` : `<div class="empty">Loading party sheet…</div>`}</div>`
+      return
+    }
+
+    if (!payload.hasCampaign) {
+      root.innerHTML = `
+        <div class="shell">
+          <div class="panel empty">
+            <div style="font:700 16px var(--font-display);margin-bottom:6px;">No Active Campaign</div>
+            <div>${esc(payload.message || "Start or switch to a campaign to view the live Party Sheet.")}</div>
+            <div style="margin-top:12px;">
+              <button type="button" class="btn-pill" data-refresh="1">↻ Check Again</button>
+            </div>
+          </div>
+        </div>
+      `
+      return
+    }
+
+    const camp = payload.campaign
+    const party = payload.party || []
+    const active = getActiveMember()
+
+    root.innerHTML = `
+      <div class="shell">
+        <header class="top-header">
+          <div>
+            <div class="eyebrow">${esc(camp.setting || "Campaign Party Grimoire")}</div>
+            <h1 class="camp-title">${esc(camp.name)}</h1>
+          </div>
+          <div class="header-controls">
+            <button type="button" class="btn-pill" data-toggle-sync="1" title="Toggle automatic background sync">
+              <span class="sync-dot ${autoSync ? (justSynced ? "pulse" : "") : "paused"}"></span>
+              <span>${autoSync ? "Live" : "Paused"}</span>
+            </button>
+            <button type="button" class="btn-pill" data-refresh="1" title="Refresh now">↻ Refresh</button>
+          </div>
+        </header>
+
+        ${renderClockCard(camp)}
+        ${lastError ? `<div class="banner err">${esc(lastError)}</div>` : ""}
+
+        <div class="dnd-rule" aria-hidden="true"><span>◆</span></div>
+
+        ${renderTabs(camp, party)}
+
+        ${active
+          ? renderCharacter(camp, active)
+          : `<div class="panel empty">No party members yet. Add characters with <code>party_member</code>.</div>`}
+      </div>
+      ${renderLightbox()}
+    `
+  }
+
+  document.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target : null
+    if (!target) return
+
+    const closeBtn = target.closest("[data-close-lightbox]")
+    if (closeBtn && !target.closest("[data-stop-prop]") || (closeBtn && closeBtn.tagName === "BUTTON")) {
+      lightboxState = null
+      render()
+      return
+    }
+
+    const selectBtn = target.closest("[data-select-char]")
+    if (selectBtn) {
+      selectedCharName = selectBtn.getAttribute("data-select-char")
+      render()
+      preloadVisiblePortraits()
+      return
+    }
+
+    if (target.closest("[data-toggle-skills]")) {
+      showAllSkills = !showAllSkills
+      render()
+      return
+    }
+
+    if (target.closest("[data-toggle-sync]")) {
+      autoSync = !autoSync
+      render()
+      if (autoSync) refresh(false)
+      return
+    }
+
+    if (target.closest("[data-refresh]")) {
+      refresh(true)
+      return
+    }
+
+    const lb = target.closest("[data-lightbox-char]")
+    if (lb && payload && payload.campaign) {
+      const charName = lb.getAttribute("data-lightbox-char")
+      const variant = lb.getAttribute("data-lightbox-variant")
+      const member = (payload.party || []).find(m => m.sheet.name === charName)
+      const pData = portraitCache.get(portraitKey(payload.campaign.name, charName, variant, member && member.portrait && member.portrait.portraitHash))
+      if (pData) {
+        lightboxState = {
+          title: `${charName} (${variant === "fullbody" ? "Full Body" : "Portrait"})`,
+          dataUri: pData.dataUri,
+          version: pData.version,
+          equipmentSnapshot: pData.equipmentSnapshot,
+        }
+        render()
+      }
+    }
+  })
+
+  ;(async () => {
+    try {
+      const init = await request("ui/initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        appInfo: { name: "dnd-party-sheet", version: "0.1.0" },
+        appCapabilities: {},
+      })
+      applyHostContext(init && init.hostContext)
+      send({ method: "ui/notifications/initialized" })
+      await refresh(true)
+      startPolling()
+    } catch (err) {
+      lastError = err && err.message ? err.message : String(err)
+      render()
+    }
+  })()
+</script>
+</body>
+</html>

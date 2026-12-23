@@ -1,0 +1,147 @@
+import "./testDataDir.js"
+import { describe, test, beforeEach, afterEach } from "node:test"
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { Campaign } from "./campaign.js"
+import { save as saveCampaign, deleteNamed as deleteCampaignNamed, existsNamed as campaignExistsNamed } from "./campaignStore.js"
+import { Character } from "./character.js"
+import { save as saveCharacter, deleteCharacter, exists as characterExists } from "./characterStore.js"
+import { buildPartySheetPayload, loadCharacterPortrait, toKebabSlug } from "./partySheet.js"
+
+const TEST_CAMPAIGN = "The Fen's Test"
+const TEST_CHAR = "Lassie Test"
+let tmpCampaignsDir = ""
+const prevCampaignsEnv = process.env.DND_MCP_CAMPAIGNS_DIR
+
+beforeEach(() => {
+  tmpCampaignsDir = fs.mkdtempSync(path.join(os.tmpdir(), "dnd-mcp-party-sheet-"))
+  process.env.DND_MCP_CAMPAIGNS_DIR = tmpCampaignsDir
+})
+
+afterEach(() => {
+  if (campaignExistsNamed(TEST_CAMPAIGN)) deleteCampaignNamed(TEST_CAMPAIGN)
+  if (characterExists(TEST_CHAR)) deleteCharacter(TEST_CHAR)
+  if (prevCampaignsEnv === undefined) delete process.env.DND_MCP_CAMPAIGNS_DIR
+  else process.env.DND_MCP_CAMPAIGNS_DIR = prevCampaignsEnv
+  if (tmpCampaignsDir) fs.rmSync(tmpCampaignsDir, { recursive: true, force: true })
+})
+
+describe("partySheet service", () => {
+  test("toKebabSlug handles apostrophes, punctuation, and spaces like workspace folders", () => {
+    assert.equal(toKebabSlug("The Fen's Bargain"), "the-fens-bargain")
+    assert.equal(toKebabSlug("Milo Corvus"), "milo-corvus")
+    assert.equal(toKebabSlug("Lassie Vale"), "lassie-vale")
+  })
+
+  test("builds secret-free payload with Harptos clock, computed skills/saves, and fast unchanged hash check", () => {
+    const hero = new Character({
+      name: TEST_CHAR,
+      abilityScores: { str: 10, dex: 14, con: 12, int: 18, wis: 12, cha: 10 },
+      maxHP: 8,
+      hp: 6,
+      ac: 12,
+      level: 1,
+      xp: 75,
+      race: "Human",
+      characterClass: "Wizard",
+      proficiencies: ["Arcana", "Perception"],
+      expertise: ["Arcana"],
+      savingThrowProficiencies: ["int", "wis"],
+      gold: 25,
+      isPlayerCharacter: true,
+    })
+    saveCharacter(hero)
+
+    const camp = new Campaign({
+      name: TEST_CAMPAIGN,
+      setting: "Forgotten Realms — Sword Coast",
+      partyMembers: [TEST_CHAR],
+      secrets: [{ text: "Secret villain identity", revealed: false }],
+    })
+    camp.setWorldClock({ year: 1492, month: "Marpenoth", day: 14, hour: 21, minute: 30, weather: "Fen fog" })
+    saveCampaign(camp)
+
+    const first = buildPartySheetPayload()
+    assert.equal(first.hasCampaign, true)
+    assert.equal(first.unchanged, undefined)
+    assert.equal(first.campaign?.setting, "Forgotten Realms — Sword Coast")
+    assert.equal(first.campaign?.worldClock?.month, "Marpenoth")
+    assert.equal(first.campaign?.worldClock?.weather, "Fen fog")
+    // Must never leak DM secrets
+    assert.equal(JSON.stringify(first).includes("Secret villain identity"), false)
+
+    const member = first.party![0]
+    assert.equal(member.sheet.name, TEST_CHAR)
+    assert.equal(member.savingThrows.int.proficient, true)
+    assert.equal(member.savingThrows.int.modifier, 6) // +4 INT + 2 prof
+    assert.equal(member.skills.find(s => s.name === "Arcana")?.modifier, 8) // +4 INT + 4 expertise
+    assert.equal(member.passivePerception, 13) // 10 + 1 WIS + 2 prof
+    assert.equal(member.xpNextLevel, 300)
+    assert.equal(member.xpProgressPct, 25)
+
+    // Fast unchanged poll with identical hash
+    const same = buildPartySheetPayload({ sinceHash: first.hash })
+    assert.equal(same.unchanged, true)
+    assert.equal(same.hash, first.hash)
+
+    // Advance time -> hash changes and fresh clock is returned
+    camp.advanceWorldClock({ hours: 2 })
+    saveCampaign(camp)
+    const updated = buildPartySheetPayload({ sinceHash: first.hash })
+    assert.equal(updated.unchanged, undefined)
+    assert.notEqual(updated.hash, first.hash)
+    assert.equal(updated.campaign?.worldClock?.hour, 23)
+  })
+
+  test("loads active portrait version from manifest and blocks path traversal", () => {
+    const hero = new Character({
+      name: TEST_CHAR,
+      abilityScores: { str: 10, dex: 12, con: 10, int: 10, wis: 10, cha: 10 },
+      maxHP: 10,
+      ac: 12,
+    })
+    saveCharacter(hero)
+    const camp = new Campaign({ name: TEST_CAMPAIGN, partyMembers: [TEST_CHAR] })
+    saveCampaign(camp)
+
+    const portraitsRoot = path.join(tmpCampaignsDir, "the-fens-test", "portraits")
+    const v2Dir = path.join(portraitsRoot, "lassie-test", "v2")
+    fs.mkdirSync(v2Dir, { recursive: true })
+    const fakeJpg = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+    fs.writeFileSync(path.join(v2Dir, "upper.jpg"), fakeJpg)
+    fs.writeFileSync(
+      path.join(portraitsRoot, "manifest.json"),
+      JSON.stringify({
+        characters: {
+          "lassie-test": {
+            name: TEST_CHAR,
+            activeVersion: 2,
+            versions: [
+              {
+                version: 2,
+                upper: "lassie-test/v2/upper.jpg",
+                fullbody: "../../outside-secret.jpg",
+                equipmentSnapshot: ["Charcoal Cloak", "Quarterstaff"],
+              },
+            ],
+          },
+        },
+      }),
+    )
+
+    const payload = buildPartySheetPayload()
+    assert.equal(payload.party![0].portrait.hasUpper, true)
+    assert.equal(payload.party![0].portrait.hasFullbody, false) // traversal blocked!
+    assert.equal(payload.party![0].portrait.activeVersion, 2)
+
+    const upper = loadCharacterPortrait(TEST_CHAR, "upper")
+    assert.equal(upper.version, 2)
+    assert.equal(upper.mimeType, "image/jpeg")
+    assert.ok(upper.dataUri.startsWith("data:image/jpeg;base64,"))
+    assert.deepEqual(upper.equipmentSnapshot, ["Charcoal Cloak", "Quarterstaff"])
+
+    assert.throws(() => loadCharacterPortrait(TEST_CHAR, "fullbody"), /No fullbody portrait found/)
+  })
+})

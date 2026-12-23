@@ -32,6 +32,9 @@ describe("toolAnnotations", () => {
     assert.deepEqual(toolAnnotations("set_campaign"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(toolAnnotations("set_time"), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(toolAnnotations("advance_time"), { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("get_party_sheet"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("ui_get_party_sheet"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(toolAnnotations("ui_get_character_portrait"), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   });
 
   test("the always-load set names per-turn tools", () => {

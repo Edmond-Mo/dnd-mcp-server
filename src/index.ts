@@ -9,6 +9,7 @@ import { CompanionDispatchSession } from "./companionDispatch.js"
 import { conversationOptionsSchema, sceneBlockSchema } from "./conversation.js"
 import { type Campaign, DEFAULT_MCGUFFIN_CHANCE, campaignConstraints, wanderersFor } from "./campaign.js"
 import { ADVANCE_UNTIL_TARGETS, HARPTOS_FESTIVALS, HARPTOS_MONTHS, worldClockView } from "./calendar.js"
+import { buildPartySheetPayload, loadCharacterPortrait } from "./partySheet.js"
 import { contentTopics } from "./topics.js"
 
 /** The content topic ids, for the session-zero tool descriptions. */
@@ -214,7 +215,13 @@ const server = new McpServer(
 // (even one that threw part-way, so a partial change isn't lost on restart).
 const registerToolRaw = server.registerTool.bind(server)
 /** Tools that hold an elicitation form open for minutes and never touch the encounter: queuing them would block every other call meanwhile. */
-const NO_ENCOUNTER_QUEUE = new Set(["set_campaign", "lore_seed_choices"])
+const NO_ENCOUNTER_QUEUE = new Set([
+  "set_campaign",
+  "lore_seed_choices",
+  "get_party_sheet",
+  "ui_get_party_sheet",
+  "ui_get_character_portrait",
+])
 server.registerTool = ((name: string, config: Record<string, unknown>, handler: (...args: unknown[]) => unknown) =>
   registerToolRaw(
     name,
@@ -260,6 +267,31 @@ server.registerResource(
   },
   async uri => ({
     contents: [{ uri: uri.href, mimeType: MCP_APP_MIME, text: fs.readFileSync(path.join(repoRoot, "ui/encounter.html"), "utf8") }],
+  }),
+)
+
+/* -- Party Sheet view (MCP Apps): live auto-refreshing party grimoire & Harptos clock -- */
+
+const PARTY_VIEW_URI = "ui://dnd/party"
+/** Opens in Antigravity's side pane ("+" menu -> Party Sheet) and refreshes automatically as saves change. */
+const PARTY_VIEW_PANE = {
+  ui: { resourceUri: PARTY_VIEW_URI },
+  "com.google.antigravity/ui": {
+    entrypoints: [{ type: "aux_pane", title: "Party Sheet" }],
+  },
+}
+const PARTY_VIEW_ONLY = { ui: { resourceUri: PARTY_VIEW_URI, visibility: ["app"] } }
+
+server.registerResource(
+  "party-view",
+  PARTY_VIEW_URI,
+  {
+    title: "Party sheet & Harptos clock",
+    description: "Live auto-refreshing D&D party character sheets, portraits, and Forgotten Realms Calendar of Harptos clock.",
+    mimeType: MCP_APP_MIME,
+  },
+  async uri => ({
+    contents: [{ uri: uri.href, mimeType: MCP_APP_MIME, text: fs.readFileSync(path.join(repoRoot, "ui/party.html"), "utf8") }],
   }),
 )
 
@@ -2907,6 +2939,57 @@ server.registerTool(
   },
   async ({ detail, limit, fullLog, quest }) =>
     json(quest !== undefined ? loadCampaign().findQuest(quest) : campaignView(loadCampaign(), { detail, limit, fullLog })),
+)
+
+server.registerTool(
+  "get_party_sheet",
+  {
+    _meta: PARTY_VIEW_PANE,
+    title: "Open live Party Sheet & Harptos clock",
+    description:
+      "Open or refresh the live, auto-syncing Party Sheet side panel (ui://dnd/party) showing the active campaign's Forgotten Realms Harptos clock, weather, party HP/AC/gold/XP/spells/inventory, and versioned portraits. Never includes unrevealed DM secrets.",
+    inputSchema: z.object({}).strict(),
+  },
+  async () => {
+    const payload = buildPartySheetPayload()
+    if (!payload.hasCampaign || !payload.campaign) {
+      return reply(payload.message ?? "No active campaign.", payload)
+    }
+    const clockLine = payload.campaign.worldClock?.formatted ?? "Harptos date unset"
+    const rosterLine = (payload.party ?? [])
+      .map(m => `${m.sheet.name} (${m.sheet.hp}/${m.sheet.maxHP} HP, AC ${m.sheet.effectiveAC})`)
+      .join(" | ")
+    return reply(`${payload.campaign.name} — ${clockLine}${rosterLine ? ` — ${rosterLine}` : ""}`, payload)
+  },
+)
+
+server.registerTool(
+  "ui_get_party_sheet",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "Fetch live Party Sheet payload (party view)",
+    description:
+      "App-only polling endpoint for ui://dnd/party. Pass sinceHash for a fast stat-based check that returns { unchanged: true } when nothing on disk changed.",
+    inputSchema: z.object({
+      sinceHash: z.string().optional().describe("Previous fingerprint hash; returns unchanged: true when identical"),
+    }).strict(),
+  },
+  async ({ sinceHash }) => json(buildPartySheetPayload({ sinceHash })),
+)
+
+server.registerTool(
+  "ui_get_character_portrait",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "Fetch character portrait image (party view)",
+    description:
+      "App-only portrait loader for ui://dnd/party. Reads the active version's upper or fullbody portrait from campaigns/<campaign-slug>/portraits/ as a base64 data URI.",
+    inputSchema: z.object({
+      characterName: z.string().describe("Party member name"),
+      variant: z.enum(["upper", "fullbody"]).describe("Portrait framing variant"),
+    }).strict(),
+  },
+  async ({ characterName, variant }) => json(loadCharacterPortrait(characterName, variant)),
 )
 
 server.registerTool(
