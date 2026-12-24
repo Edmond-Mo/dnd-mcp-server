@@ -332,8 +332,9 @@ function safeWeaponInfo(
   itemName: string,
   baseWeapon?: string,
 ): { detail: string; isRanged: boolean; icon: EquipmentSlotIcon; tooltip: TooltipInfo } | null {
+  const focusParen = itemName.trim().match(/^(?:arcane|druidic)\s+focus\s*\(([^)]+)\)$/i)?.[1]?.trim()
   const stripped = itemName.replace(/^\d+\s+/, "").replace(/s$/i, "")
-  for (const candidate of [baseWeapon, itemName, stripped].filter((x): x is string => Boolean(x))) {
+  for (const candidate of [baseWeapon, focusParen, itemName, stripped].filter((x): x is string => Boolean(x))) {
     try {
       const wp = weaponProfile(candidate)
       if (!wp) continue
@@ -404,15 +405,92 @@ function safeArmorTooltip(it: InventoryItem): TooltipInfo | null {
   return null
 }
 
+const GEAR_TOOLTIP_NOTES: ReadonlyArray<{ test: RegExp; subtitle: string; body: string }> = [
+  {
+    test: /^arcane focus\s*\([^)]+\)$/i,
+    subtitle: "Arcane Spellcasting Focus & Weapon",
+    body: "Doubles as both a weapon and an Arcane Focus: replaces non-costly Material (M) spell components while held, and the same hand can perform Somatic (S) gestures.",
+  },
+  {
+    test: /\barcane focus\b|\bwand\b|\borb\b|\bcrystal\b/i,
+    subtitle: "Arcane Spellcasting Focus",
+    body: "Replaces non-costly Material (M) spell components for arcane spells while held. The same hand can also perform Somatic (S) gestures for spells with M components.",
+  },
+  {
+    test: /\bholy symbol\b/i,
+    subtitle: "Divine Spellcasting Focus",
+    body: "Cleric & Paladin spellcasting focus: replaces non-costly Material (M) spell components while held, worn visibly (e.g. amulet), or emblazoned on a Shield.",
+  },
+  {
+    test: /\bdruidic focus\b/i,
+    subtitle: "Druidic Spellcasting Focus",
+    body: "Replaces non-costly Material (M) spell components for Druid & Ranger spells while held.",
+  },
+  {
+    test: /\bcomponent pouch\b/i,
+    subtitle: "Spellcasting Pouch",
+    body: "Belt pouch containing all standard non-costly Material (M) spell components; requires a free hand to access while casting.",
+  },
+  {
+    test: /\bspellbook\b/i,
+    subtitle: "Wizard's Grimoire",
+    body: "Records your known Wizard spells. Needed to swap prepared spells after a Long Rest or cast Ritual spells directly from the book (+10 min, no slot spent).",
+  },
+  {
+    test: /\bthieves'? tools\b/i,
+    subtitle: "Utility Toolkit",
+    body: "Used to pick locks and disarm traps (Dexterity check; adds Proficiency Bonus if proficient, or ×2 with Expertise).",
+  },
+  {
+    test: /\bhealer'?s kit\b/i,
+    subtitle: "Medical Kit (10 Uses)",
+    body: "As a Utilize action, expend one use to stabilize a creature at 0 HP without needing a Wisdom (Medicine) check.",
+  },
+  {
+    test: /\bcaltrops\b/i,
+    subtitle: "Tactical Hazard",
+    body: "Utilize action to scatter over a 5-ft square. Creatures entering must pass a DC 15 DEX save or stop moving, take 1 piercing damage, and have Speed reduced to 0 until next turn.",
+  },
+  {
+    test: /\bhunting trap\b/i,
+    subtitle: "Tactical Hazard",
+    body: "Utilize action to set in an adjacent 5-ft square. Stepping on it triggers a DC 13 DEX save or 1d4 piercing damage and Restrained until freed (DC 13 STR check).",
+  },
+  {
+    test: /\brobe\b|\bclothes\b|\bvestments\b/i,
+    subtitle: "Mundane Clothing",
+    body: "Ordinary attire with no Armor Class value or mechanical combat effect.",
+  },
+  {
+    test: /\b(burglar'?s|priest'?s|scholar'?s|explorer'?s|dungeoneer'?s|diplomat'?s|entertainer'?s)\s+pack\b/i,
+    subtitle: "Adventuring Pack",
+    body: "Standard travel kit containing backpack, rations, light sources, waterskin, and everyday adventuring gear.",
+  },
+  {
+    test: /\b(arrows?|bolts?|quiver)\b/i,
+    subtitle: "Ammunition",
+    body: "Used with bows or crossbows. After a fight, you can spend 1 minute to recover half of the ammunition you fired.",
+  },
+  {
+    test: /\b(supplies|tools|kit)\b/i,
+    subtitle: "Artisan's Tools / Kit",
+    body: "Used for crafting, inspections, or specialized skill checks (adds Proficiency Bonus if proficient).",
+  },
+]
+
 function buildItemTooltip(it: InventoryItem): TooltipInfo {
   const weapon = safeWeaponInfo(it.name, it.baseWeapon)
+  const gearRule = GEAR_TOOLTIP_NOTES.find(g => g.test.test(it.name))
   if (weapon) {
     const bonusMeta: string[] = []
     if (it.attackBonus) bonusMeta.push(`${fmtSigned(it.attackBonus)} attack`)
     if (it.damageBonus) bonusMeta.push(`${fmtSigned(it.damageBonus)} damage`)
+    const combinedBody = [gearRule?.body, weapon.tooltip.body].filter(Boolean).join("\n")
     return {
       ...weapon.tooltip,
+      subtitle: gearRule ? `${gearRule.subtitle} · ${weapon.tooltip.subtitle}` : weapon.tooltip.subtitle,
       meta: [...(weapon.tooltip.meta ?? []), ...bonusMeta, it.equipped ? "Equipped" : "Carried"],
+      ...(combinedBody ? { body: combinedBody } : {}),
     }
   }
   const armor = safeArmorTooltip(it)
@@ -427,8 +505,9 @@ function buildItemTooltip(it: InventoryItem): TooltipInfo {
   if (it.resistances?.length) meta.push(`Resist: ${it.resistances.join(", ")}`)
   return {
     title: it.name,
-    subtitle: it.slot ? `Gear · ${it.slot}` : "Inventory Item",
+    subtitle: gearRule?.subtitle ?? (it.slot ? `Gear · ${it.slot}` : "Inventory Item"),
     meta,
+    ...(gearRule ? { body: gearRule.body } : {}),
   }
 }
 

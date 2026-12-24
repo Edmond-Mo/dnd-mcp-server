@@ -625,6 +625,9 @@
         const bestHtml = cmp.bestForLine
           ? `<div style="margin-top:6px;font-size:11px;color:var(--primary);font-weight:600;">${esc(cmp.bestForLine)}</div>`
           : ""
+        const noteHtml = cand.notes
+          ? `<div class="tip-body" style="margin-top:6px;padding-top:6px;">${esc(cand.notes)}</div>`
+          : ""
         el.innerHTML = `
           <div class="tip-title">${esc(cand.name)} <span style="font-size:11px;font-weight:500;color:var(--muted-foreground);">· Comparing for ${esc(cmp.characterName)}</span></div>
           <div class="tip-cmp-grid">
@@ -646,6 +649,7 @@
           </div>
           ${deltasHtml}
           ${warnsHtml}
+          ${noteHtml}
           ${bestHtml}
           <div style="margin-top:6px;font-size:10.5px;color:var(--muted-foreground);">Click item to pin comparison &amp; equip / transfer.</div>
         `
@@ -1086,6 +1090,7 @@
           ` : ""}
 
           ${cmp.warnings && cmp.warnings.length ? `<div class="warn-line">${cmp.warnings.map(w => `⚠ ${esc(w)}`).join(" · ")}</div>` : ""}
+          ${armItem.spec.notes ? `<div style="font-size:11.5px;color:var(--muted-foreground);line-height:1.45;">${esc(armItem.spec.notes)}</div>` : ""}
         ` : `
           <div style="font-size:12px;color:var(--muted-foreground);">${esc(armItem.spec.subtitle)} · Non-equippable item (can be transferred between party members).</div>
         `}
@@ -1180,7 +1185,9 @@
             const it = armItem.item
             const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
             const compareFor = (armItem.bestFor ? armItem.bestFor.characterName : null) || armItem.owner
-            const tipAttr = makeItemTipAttr(armItem, compareFor, null)
+            const ownerMember = party.find(m => m.sheet.name === armItem.owner)
+            const fallbackTip = ownerMember && ownerMember.itemTooltips ? ownerMember.itemTooltips[it.name] : null
+            const tipAttr = makeItemTipAttr(armItem, compareFor, fallbackTip)
             const isSel = armItem.id === highlightedItemId
             const best = armItem.bestFor
             const ownerCmp = armItem.comparisons ? armItem.comparisons[armItem.owner] : null

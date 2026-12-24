@@ -99,10 +99,15 @@ function fmtSigned(n: number): string {
   return n >= 0 ? `+${n}` : `${n}`
 }
 
+const FOCUS_PAREN_RE = /^(?:arcane|druidic)\s+focus\s*\(([^)]+)\)$/i
+const SPELL_FOCUS_RE = /\b(arcane focus|holy symbol|druidic focus|component pouch)\b/i
+
 function singularizeWeaponCandidate(name: string): string[] {
   const out: string[] = []
   const trimmed = name.trim()
   if (trimmed) out.push(trimmed)
+  const paren = trimmed.match(FOCUS_PAREN_RE)
+  if (paren && paren[1]?.trim()) out.push(paren[1].trim())
   const strippedMagic = trimmed.replace(/^\s*\+\d+\s*|\s*\(?\+\d+\)?\s*$/g, "").trim()
   if (strippedMagic && !out.includes(strippedMagic)) out.push(strippedMagic)
   const qtyMatch = strippedMagic.match(WEAPON_LEADING_QTY_RE)
@@ -203,6 +208,7 @@ export function inferEquipSlot(item: InventoryItem): EquipSlot | null {
   if (isShieldItem(item, armorDoc)) return "shield"
   if (armorDoc) return "armor"
   if (lookupWeaponInfo(item)) return "weapon"
+  if (SPELL_FOCUS_RE.test(item.name)) return "accessory"
   if (
     item.acBonus ||
     item.attackBonus ||
@@ -236,6 +242,7 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
   const category = classifyItemCategory(item)
   const stats: string[] = []
   let subtitle = "Carried Gear"
+  let notes: string | undefined
 
   if (slot === "shield") {
     const bonus = 2 + (item.acBonus ?? 0)
@@ -252,12 +259,20 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
     if (doc?.grants_stealth_disadvantage) stats.push("Stealth Disadv.")
   } else if (slot === "weapon") {
     const info = lookupWeaponInfo(item)
+    const isArcaneStaffFocus = SPELL_FOCUS_RE.test(item.name)
     if (info) {
       const wp = info.profile
       const dmg = wp.damage.map(d => `${d.dice} ${d.type}${d.vs ? ` vs ${d.vs}` : ""}`).join(" + ")
       const isSimple = info.raw?.is_simple
-      subtitle = `${isSimple === true ? "Simple" : isSimple === false ? "Martial" : ""} ${wp.ranged ? "Ranged" : "Melee"} Weapon`.trim()
+      subtitle = isArcaneStaffFocus
+        ? `Spellcasting Focus & ${wp.name}`
+        : `${isSimple === true ? "Simple" : isSimple === false ? "Martial" : ""} ${wp.ranged ? "Ranged" : "Melee"} Weapon`.trim()
       stats.push(dmg)
+      if (isArcaneStaffFocus) {
+        stats.push("Replaces Material (M)")
+        notes =
+          "Functions as both a Quarterstaff and a Spellcasting Focus: replaces non-costly Material (M) spell components while held, and the same hand can perform Somatic (S) gestures."
+      }
       if (wp.finesse) stats.push("Finesse")
       const propNames = (info.raw?.properties ?? [])
         .filter(p => p.property?.name && p.property?.type !== "Mastery")
@@ -272,7 +287,15 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
       subtitle = "Weapon"
     }
   } else if (slot === "accessory") {
-    subtitle = "Accessory / Wondrous"
+    if (SPELL_FOCUS_RE.test(item.name)) {
+      subtitle = /\bholy symbol\b/i.test(item.name) ? "Divine Spellcasting Focus" : "Spellcasting Focus"
+      stats.push("Replaces Material (M)")
+      notes = /\bholy symbol\b/i.test(item.name)
+        ? "Cleric/Paladin spellcasting focus: replaces non-costly Material (M) spell components while held, worn visibly, or emblazoned on a Shield."
+        : "Replaces non-costly Material (M) spell components while held; the same hand can also perform Somatic (S) gestures for those spells."
+    } else {
+      subtitle = "Accessory / Wondrous"
+    }
   } else if (category === "consumable") {
     subtitle = "Consumable / Ammo"
   } else if (category === "quest") {
@@ -299,6 +322,7 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
     category,
     subtitle,
     stats,
+    ...(notes ? { notes } : {}),
   }
 }
 

@@ -121,6 +121,14 @@ describe("party inventory comparison & suitability engine", () => {
     assert.equal(wizCloak.verdict, "upgrade")
     assert.equal(wizCloak.deltas.find(d => d.label === "AC")?.diff, "+1")
     assert.equal(wizCloak.deltas.find(d => d.label === "All Saves")?.diff, "+1")
+
+    // Arcane Focus (Quarterstaff) is recognized as an equippable Quarterstaff weapon + focus, and Holy Symbol as an equippable accessory focus
+    const staffFocus = evaluateItemForCharacter(wizard, { name: "Arcane Focus (Quarterstaff)", equipped: false })!
+    assert.equal(staffFocus.slot, "weapon")
+    assert.equal(staffFocus.proficient, true)
+    const holySymbol = evaluateItemForCharacter(cleric, { name: "Holy Symbol", equipped: false })!
+    assert.equal(holySymbol.slot, "accessory")
+    assert.equal(holySymbol.proficient, true)
   })
 
   test("buildPartyArmory & proposePartyLoadout assign best gear across members without conflicts", () => {
