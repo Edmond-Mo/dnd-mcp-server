@@ -1726,11 +1726,11 @@
                     const best = armItem.bestFor
                     const isSel = armItem.id === highlightedItemId
                     const tipAttr = makeItemTipAttr(armItem, s.name, itemTooltips[it.name])
-                    let pill = `<span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(it.slot || "Gear")}</span>`
+                    let pill = `<span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(it.slot || armItem.spec.slot || "Gear")}</span>`
                     if (it.equipped) {
                       pill = `<span class="gear-pill eq">Equipped</span>`
-                    } else if (cmp && cmp.verdict === "upgrade" && cmp.shortBadge) {
-                      pill = `<span class="gear-pill up">▲ ${esc(cmp.shortBadge)}</span>`
+                    } else if (best && best.isOwner) {
+                      pill = `<span class="gear-pill up">▲ ${esc(best.shortBadge)}</span>`
                     } else if (best && !best.isOwner) {
                       pill = `<span class="gear-pill best">★ ${esc(best.characterName)}</span>`
                     } else if (cmp && !cmp.proficient) {

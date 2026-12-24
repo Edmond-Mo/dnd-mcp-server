@@ -141,6 +141,28 @@ describe("party inventory comparison & suitability engine", () => {
     assert.equal(byItem.get("Breastplate")?.toCharacter, "InvTestCleric")
     assert.ok(byItem.has("Cloak of Protection"))
     assert.ok(!byItem.has("Chain Mail"), "nobody is proficient in Heavy armor")
+
+    // Redundant/weaker unequipped weapons do NOT get falsely badged as bestFor when a hero has 0 weapons equipped
+    const unequippedRogue = new Character({
+      name: "FreshRogue",
+      characterClass: "Rogue",
+      level: 1,
+      abilityScores: { str: 10, dex: 17, con: 14, int: 10, wis: 12, cha: 12 },
+      maxHP: 10,
+      ac: 14,
+      proficiencies: ["Armor Training: Light armor", "Weapon Proficiencies: Simple weapons and Martial weapons that have the Finesse or Light property"],
+      weaponMasteries: ["Shortbow", "Dagger"],
+      inventory: [
+        { name: "Leather Armor", equipped: true, slot: "armor" },
+        { name: "Shortbow", equipped: false },
+        { name: "2 Daggers", equipped: false },
+        { name: "Spear", equipped: false },
+        { name: "Scimitar", equipped: false },
+      ],
+    })
+    const freshArmory = buildPartyArmory([unequippedRogue], false)
+    const flagged = freshArmory.items.filter(x => x.bestFor !== null).map(x => x.item.name).sort()
+    assert.deepEqual(flagged, ["2 Daggers", "Shortbow"])
   })
 
   test("equipPartyItem, transferPartyItem, and applyPartyLoadoutActions update disk sheets and sync active encounter AC", () => {

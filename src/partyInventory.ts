@@ -70,12 +70,15 @@ export interface PartyArmoryItem {
 
 export interface LoadoutProposal {
   id: string
+  /** Exact PartyArmoryItem.id (`owner::index::name`) of the source inventory item. */
+  itemId: string
   itemName: string
   fromCharacter: string
   toCharacter: string
   slot: EquipSlot
   replacesName: string | null
   reason: string
+  shortBadge: string
   warnings: string[]
   scoreDelta: number
 }
@@ -655,43 +658,42 @@ export function evaluateItemForCharacter(character: Character, candidate: Invent
 
 /**
  * Builds the full Party Armory view (every item carried across the party, per-hero side-by-side
- * comparisons, Best-Fit badges, and conflict-free Optimize Party proposals).
+ * comparisons, conflict-free Best-Fit badges derived from the optimizer, and Optimize Party proposals).
  */
 export function buildPartyArmory(party: Character[], inCombat = false): PartyArmoryPayload {
+  const proposals = proposePartyLoadout(party)
+  const proposalByItemId = new Map(proposals.map(p => [p.itemId, p]))
   const items: PartyArmoryItem[] = []
 
   for (const owner of party) {
     for (let idx = 0; idx < owner.inventory.length; idx++) {
       const item = owner.inventory[idx]
+      const itemId = `${owner.name}::${idx}::${item.name}`
       const spec = buildItemSpec(item)
       const comparisons: Record<string, ItemComparison> = {}
-      let best: PartyArmoryItem["bestFor"] = null
 
       if (spec.slot) {
         for (const member of party) {
           const cmp = evaluateItemForCharacter(member, item)
-          if (!cmp) continue
-          comparisons[member.name] = cmp
-          // Only suggest a Best-Fit upgrade when the item isn't already equipped on this member
-          const alreadyEquippedHere = owner.name === member.name && item.equipped
-          if (!alreadyEquippedHere && cmp.verdict === "upgrade" && cmp.scoreDelta > 0) {
-            // Slight tie-breaker (+0.5) favoring the current holder if gains are equal
-            const effectiveScore = cmp.scoreDelta + (owner.name === member.name ? 0.5 : 0)
-            const bestEffective = best ? best.scoreDelta + (best.isOwner ? 0.5 : 0) : -Infinity
-            if (effectiveScore > bestEffective) {
-              best = {
-                characterName: member.name,
-                shortBadge: cmp.shortBadge || "Upgrade",
-                scoreDelta: cmp.scoreDelta,
-                isOwner: owner.name === member.name,
-              }
-            }
-          }
+          if (cmp) comparisons[member.name] = cmp
         }
       }
 
+      // Only badge an item as Best-Fit / Upgrade if the conflict-free optimizer actually picked it!
+      // That prevents weaker/redundant loot (e.g. a Spear or spare Scimitar) from all glowing as "best"
+      // just because a character hasn't equipped their starting weapon yet.
+      const win = proposalByItemId.get(itemId)
+      const best = win
+        ? {
+            characterName: win.toCharacter,
+            shortBadge: win.shortBadge,
+            scoreDelta: win.scoreDelta,
+            isOwner: win.fromCharacter === win.toCharacter,
+          }
+        : null
+
       items.push({
-        id: `${owner.name}::${idx}::${item.name}`,
+        id: itemId,
         owner: owner.name,
         item,
         spec,
@@ -701,7 +703,6 @@ export function buildPartyArmory(party: Character[], inCombat = false): PartyArm
     }
   }
 
-  const proposals = proposePartyLoadout(party)
   return { items, proposals, inCombat }
 }
 
@@ -713,63 +714,69 @@ export function buildPartyArmory(party: Character[], inCombat = false): PartyArm
 export function proposePartyLoadout(party: Character[]): LoadoutProposal[] {
   const sims = new Map(party.map(c => [c.name, cloneCharacter(c)]))
   const usedItems = new Set<string>()
+  // Track original inventory indices per owner so proposal.itemId maps 1:1 back to PartyArmoryItem.id
+  const originalInventory = new Map(
+    party.map(c => [c.name, c.inventory.map((item, idx) => ({ item, itemId: `${c.name}::${idx}::${item.name}` }))]),
+  )
   const proposals: LoadoutProposal[] = []
 
   // Consider up to 12 greedy highest-gain upgrades across unequipped items held by any party member
   for (let round = 0; round < 12; round++) {
     let bestPick: {
-      key: string
+      itemId: string
       fromName: string
       toName: string
       item: InventoryItem
       cmp: ItemComparison
     } | null = null
 
-    for (const [ownerName, ownerSim] of sims.entries()) {
-      for (let i = 0; i < ownerSim.inventory.length; i++) {
-        const item = ownerSim.inventory[i]
+    for (const [ownerName, entries] of originalInventory.entries()) {
+      for (const { item, itemId } of entries) {
         if (item.equipped) continue
-        const key = `${ownerName}::${i}::${item.name}`
-        if (usedItems.has(key)) continue
+        if (usedItems.has(itemId)) continue
         const slot = inferEquipSlot(item)
         if (!slot) continue
 
         for (const [targetName, targetSim] of sims.entries()) {
           const cmp = evaluateItemForCharacter(targetSim, item)
           if (!cmp || cmp.verdict !== "upgrade" || cmp.scoreDelta <= 0.5) continue
-          // Avoid recommending a 2nd weapon fill if hero already has an equipped weapon and this is just a sidegrade/backup (unless strictly better than existing or ranged/melee complement with high proficiency)
+          // Weapon slot sanity:
+          // - Don't fill a 2nd weapon slot on pure arcane casters (Wizard/Sorcerer) who rely on cantrips
+          // - Don't transfer a mundane weapon just to fill a 2nd slot when the recipient already has a weapon
           if (slot === "weapon" && !cmp.replaces) {
             const equippedWeapons = targetSim.inventory.filter(x => x.equipped && inferEquipSlot(x) === "weapon")
-            // Don't auto-transfer a mundane weapon from another hero just to fill an empty 2nd slot unless it's already in the hero's own pack
-            if (equippedWeapons.length >= 1 && ownerName !== targetName && (item.attackBonus ?? 0) === 0) {
-              continue
-            }
+            const cls = (targetSim.characterClass ?? "").toLowerCase()
+            const isPureCaster = cls === "wizard" || cls === "sorcerer"
+            if (isPureCaster && equippedWeapons.length >= 1) continue
+            if (equippedWeapons.length >= 1 && ownerName !== targetName && (item.attackBonus ?? 0) === 0) continue
           }
           // Prefer keeping item on current owner on ties
           const weighted = cmp.scoreDelta + (ownerName === targetName ? 0.5 : 0)
           const bestWeighted = bestPick ? bestPick.cmp.scoreDelta + (bestPick.fromName === bestPick.toName ? 0.5 : 0) : -Infinity
           if (weighted > bestWeighted) {
-            bestPick = { key, fromName: ownerName, toName: targetName, item, cmp }
+            bestPick = { itemId, fromName: ownerName, toName: targetName, item, cmp }
           }
         }
       }
     }
 
     if (!bestPick) break
-    usedItems.add(bestPick.key)
+    usedItems.add(bestPick.itemId)
 
-    const { fromName, toName, item, cmp } = bestPick
+    const { itemId, fromName, toName, item, cmp } = bestPick
     const reasonParts = cmp.deltas
       .filter(d => d.tone === "up" || d.tone === "down")
       .map(d => `${d.label} ${d.before} → ${d.after} (${d.diff})`)
     proposals.push({
       id: `prop-${proposals.length + 1}-${fromName}-${toName}-${item.name}`,
+      itemId,
       itemName: item.name,
       fromCharacter: fromName,
       toCharacter: toName,
       slot: cmp.slot,
       replacesName: cmp.replaces?.name ?? null,
       reason: reasonParts.length ? reasonParts.join(" · ") : (cmp.shortBadge ?? "Upgrade"),
+      shortBadge: cmp.shortBadge || "Upgrade",
       warnings: cmp.warnings,
       scoreDelta: cmp.scoreDelta,
     })
