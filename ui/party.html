@@ -1115,23 +1115,23 @@
           ` : ""}
           ${!isOwnerTarget ? `
             <button type="button" class="btn-ctrl ${armItem.spec.slot ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
-              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0">
+              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0">
               Give${qtyCount > 1 ? ` All (×${qtyCount})` : ""} to ${esc(targetName)}
             </button>
             ${armItem.spec.slot ? `
               <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
-                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="1">
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1">
                 Give &amp; Equip on ${esc(targetName)}
               </button>
             ` : ""}
           ` : otherMembers.map(m => `
             <button type="button" class="btn-ctrl ${cmp ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
-              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0">
+              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0">
               Give${qtyCount > 1 ? ` (×${qtyCount})` : ""} to ${esc(m.sheet.name)}
             </button>
             ${qtyCount > 1 ? `
               <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
-                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0" data-act-qty="1">
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0" data-act-qty="1">
                 Give 1 to ${esc(m.sheet.name)}
               </button>
             ` : ""}
@@ -2015,16 +2015,6 @@
       return
     }
 
-    const eqBtn = target.closest("[data-act-equip]")
-    if (eqBtn) {
-      runInventoryAction("ui_equip_item", {
-        characterName: eqBtn.getAttribute("data-act-equip"),
-        itemName: eqBtn.getAttribute("data-act-item"),
-        equipped: eqBtn.getAttribute("data-act-state") === "1",
-      })
-      return
-    }
-
     const trBtn = target.closest("[data-act-transfer-from]")
     if (trBtn) {
       const qtyAttr = trBtn.getAttribute("data-act-qty")
@@ -2033,8 +2023,18 @@
         fromCharacter: trBtn.getAttribute("data-act-transfer-from"),
         toCharacter: trBtn.getAttribute("data-act-transfer-to"),
         itemName: trBtn.getAttribute("data-act-item"),
-        equip: trBtn.getAttribute("data-act-equip") === "1",
+        equip: trBtn.getAttribute("data-act-transfer-equip") === "1",
         ...(quantity ? { quantity } : {}),
+      })
+      return
+    }
+
+    const eqBtn = target.closest("[data-act-equip]")
+    if (eqBtn) {
+      runInventoryAction("ui_equip_item", {
+        characterName: eqBtn.getAttribute("data-act-equip"),
+        itemName: eqBtn.getAttribute("data-act-item"),
+        equipped: eqBtn.getAttribute("data-act-state") === "1",
       })
       return
     }
