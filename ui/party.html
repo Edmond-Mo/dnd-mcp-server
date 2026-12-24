@@ -371,8 +371,9 @@
   .tools-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--card-border); font-size: 12px; color: var(--muted-foreground); line-height: 1.5; }
 
   /* Pack & Features */
-  .pack-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
-  @media (max-width: 440px) { .pack-grid { grid-template-columns: 1fr; } }
+  .pack-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
+  @media (max-width: 680px) { .pack-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 420px) { .pack-grid { grid-template-columns: 1fr; } }
   .pack-item {
     display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 10px;
     cursor: pointer; transition: border-color 140ms ease, background 140ms ease; text-align: left;
@@ -1691,7 +1692,51 @@
       <!-- Spellbook & Resources -->
       ${spellPanel}
 
-      <!-- Skills, Pack & Features Ledger -->
+      <!-- Pack & Coinage (full-width row with roomy comparison workbench) -->
+      <section class="dnd-panel">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">Carried Goods · Click to Compare, Equip &amp; Transfer</div>
+            <h3 class="font-dnd sec-title">Pack &amp; Coinage</h3>
+          </div>
+          <span class="font-dnd" style="font-size:16px;font-weight:700;color:var(--primary);">${s.gold ?? 0} GP</span>
+        </div>
+        ${(() => {
+          const armory = armoryData()
+          const heroItems = armory.items.filter(x => x.owner === s.name)
+          const pinnedHeroItem = heroItems.find(x => x.id === highlightedItemId) || null
+          const benchHtml = pinnedHeroItem ? renderCompareWorkbench(pinnedHeroItem, s.name) : ""
+          const gridHtml = heroItems.length
+            ? heroItems.map(armItem => {
+                const it = armItem.item
+                const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+                const cmp = armItem.comparisons ? armItem.comparisons[s.name] : null
+                const best = armItem.bestFor
+                const isSel = armItem.id === highlightedItemId
+                const tipAttr = makeItemTipAttr(armItem, s.name, itemTooltips[it.name])
+                let pill = `<span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(it.slot || armItem.spec.slot || "Gear")}</span>`
+                if (it.equipped) {
+                  pill = `<span class="gear-pill eq">Equipped</span>`
+                } else if (best && best.isOwner) {
+                  pill = `<span class="gear-pill up">▲ ${esc(best.shortBadge)}</span>`
+                } else if (best && !best.isOwner) {
+                  pill = `<span class="gear-pill best">★ ${esc(best.characterName)}</span>`
+                } else if (cmp && !cmp.proficient) {
+                  pill = `<span class="gear-pill warn">⚠ No Prof</span>`
+                }
+                return `
+                  <button type="button" class="dnd-inset pack-item ${isSel ? "is-selected" : ""} ${tipAttr ? "has-tip" : ""}" data-highlight-item="${esc(armItem.id)}" ${tipAttr}>
+                    <span class="pack-item-name">${esc(it.name)}${esc(qty)}</span>
+                    ${pill}
+                  </button>
+                `
+              }).join("")
+            : `<div style="color:var(--muted-foreground);font-size:12px;">Pack is empty.</div>`
+          return `${benchHtml}<div class="pack-grid">${gridHtml}</div>`
+        })()}
+      </section>
+
+      <!-- Skills & Features (2 columns below Pack & Coinage) -->
       <div class="ledger-grid">
         <section class="dnd-panel">
           <div class="sec-head">
@@ -1736,77 +1781,32 @@
           </div>
         </section>
 
-        <div class="ledger-stack">
-          <section class="dnd-panel">
-            <div class="sec-head">
-              <div>
-                <div class="eyebrow">Carried Goods · Click to Compare &amp; Equip</div>
-                <h3 class="font-dnd sec-title">Pack &amp; Coinage</h3>
-              </div>
-              <span class="font-dnd" style="font-size:16px;font-weight:700;color:var(--primary);">${s.gold ?? 0} GP</span>
+        <section class="dnd-panel">
+          <div class="sec-head">
+            <div>
+              <div class="eyebrow">Traits &amp; Training</div>
+              <h3 class="font-dnd sec-title">Features &amp; Feats</h3>
             </div>
-            ${(() => {
-              const armory = armoryData()
-              const heroItems = armory.items.filter(x => x.owner === s.name)
-              const pinnedHeroItem = heroItems.find(x => x.id === highlightedItemId) || null
-              const benchHtml = pinnedHeroItem ? renderCompareWorkbench(pinnedHeroItem, s.name) : ""
-              const gridHtml = heroItems.length
-                ? heroItems.map(armItem => {
-                    const it = armItem.item
-                    const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
-                    const cmp = armItem.comparisons ? armItem.comparisons[s.name] : null
-                    const best = armItem.bestFor
-                    const isSel = armItem.id === highlightedItemId
-                    const tipAttr = makeItemTipAttr(armItem, s.name, itemTooltips[it.name])
-                    let pill = `<span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(it.slot || armItem.spec.slot || "Gear")}</span>`
-                    if (it.equipped) {
-                      pill = `<span class="gear-pill eq">Equipped</span>`
-                    } else if (best && best.isOwner) {
-                      pill = `<span class="gear-pill up">▲ ${esc(best.shortBadge)}</span>`
-                    } else if (best && !best.isOwner) {
-                      pill = `<span class="gear-pill best">★ ${esc(best.characterName)}</span>`
-                    } else if (cmp && !cmp.proficient) {
-                      pill = `<span class="gear-pill warn">⚠ No Prof</span>`
-                    }
-                    return `
-                      <button type="button" class="dnd-inset pack-item ${isSel ? "is-selected" : ""} ${tipAttr ? "has-tip" : ""}" data-highlight-item="${esc(armItem.id)}" ${tipAttr}>
-                        <span class="pack-item-name">${esc(it.name)}${esc(qty)}</span>
-                        ${pill}
-                      </button>
-                    `
-                  }).join("")
-                : `<div style="color:var(--muted-foreground);font-size:12px;">Pack is empty.</div>`
-              return `${benchHtml}<div class="pack-grid">${gridHtml}</div>`
-            })()}
-          </section>
-
-          <section class="dnd-panel">
-            <div class="sec-head">
-              <div>
-                <div class="eyebrow">Traits &amp; Training</div>
-                <h3 class="font-dnd sec-title">Features &amp; Feats</h3>
-              </div>
-            </div>
-            <div class="feat-list">
-              ${featureItems.length ? featureItems.map(f => {
-                const fTip = regTip({
-                  title: f.name,
-                  subtitle: f.tag,
-                  body: f.fullDesc || f.desc,
-                })
-                return `
-                <div class="dnd-inset feat-card has-tip" ${fTip}>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                    <span class="font-dnd" style="font-size:14px;font-weight:700;">${esc(f.name)}</span>
-                    <span style="color:var(--muted-foreground);font-size:11px;">${esc(f.tag)}</span>
-                  </div>
-                  ${f.desc ? `<p>${esc(f.desc)}</p>` : ""}
+          </div>
+          <div class="feat-list">
+            ${featureItems.length ? featureItems.map(f => {
+              const fTip = regTip({
+                title: f.name,
+                subtitle: f.tag,
+                body: f.fullDesc || f.desc,
+              })
+              return `
+              <div class="dnd-inset feat-card has-tip" ${fTip}>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span class="font-dnd" style="font-size:14px;font-weight:700;">${esc(f.name)}</span>
+                  <span style="color:var(--muted-foreground);font-size:11px;">${esc(f.tag)}</span>
                 </div>
-              `
-              }).join("") : `<div style="color:var(--muted-foreground);font-size:12px;">No features recorded.</div>`}
-            </div>
-          </section>
-        </div>
+                ${f.desc ? `<p>${esc(f.desc)}</p>` : ""}
+              </div>
+            `
+            }).join("") : `<div style="color:var(--muted-foreground);font-size:12px;">No features recorded.</div>`}
+          </div>
+        </section>
       </div>
     `
   }
