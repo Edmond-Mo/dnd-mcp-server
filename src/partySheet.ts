@@ -28,7 +28,7 @@ import {
 import { resolveHitDieSize } from "./characterBuilder.js"
 import { encounterSnapshotFile, initiativeModifier } from "./encounterService.js"
 import { resolvePartyCharacters } from "./party.js"
-import { buildPartyArmory, type PartyArmoryPayload } from "./partyInventory.js"
+import { buildPartyArmory, inferEquipSlot, type PartyArmoryPayload } from "./partyInventory.js"
 import {
   findArmor2024,
   findClass2024,
@@ -432,152 +432,205 @@ function buildItemTooltip(it: InventoryItem): TooltipInfo {
   }
 }
 
-/** Derives up to 6 tabletop RPG equipment slot cards from a character's live inventory for the 3-column ragdoll alcove. */
+function singularizePairedWeapon(name: string): { isPaired: boolean; singular: string } {
+  const m = name.trim().match(/^(\d+)\s+(.+)$/)
+  if (!m) return { isPaired: false, singular: name.trim() }
+  const count = Number.parseInt(m[1], 10)
+  if (!Number.isFinite(count) || count < 2) return { isPaired: false, singular: name.trim() }
+  let base = m[2].trim()
+  if (/s$/i.test(base) && base.length > 3) base = base.slice(0, -1)
+  return { isPaired: true, singular: base }
+}
+
+/**
+ * Derives 6 fixed, deterministic CRPG equipment slots (3 left: Armor, Off-Hand, Accessory;
+ * 3 right: Main Hand, Ranged, Focus / Tools / Accessory 2) strictly from what is actually EQUIPPED
+ * (plus class focus/tools in slot 6), so unequipped backpack loot never leaks into worn slots.
+ */
 function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
   const inv: InventoryItem[] = character.inventory ?? []
-  const used = new Set<number>()
-  const slots: EquipmentSlotCard[] = []
+  const equipped = inv.filter(it => it.equipped)
 
-  const take = (
-    pred: (it: InventoryItem) => boolean,
-    slotLabel: string,
-    icon: EquipmentSlotIcon,
-    defaultStatus: string,
-    detailFn?: (it: InventoryItem) => string,
-  ): boolean => {
-    const idx = inv.findIndex((it, i) => !used.has(i) && pred(it))
-    if (idx === -1) return false
-    used.add(idx)
-    const it = inv[idx]
-    const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
-    slots.push({
-      slot: slotLabel,
-      icon,
-      item: `${it.name}${qty}`,
-      detail: detailFn ? detailFn(it) : it.equipped ? "Equipped gear" : "Carried in loadout",
-      status: it.equipped ? "Equipped" : defaultStatus,
-      tooltip: buildItemTooltip(it),
-    })
-    return true
-  }
+  const equippedArmor = equipped.find(it => inferEquipSlot(it) === "armor")
+  const equippedShield = equipped.find(it => inferEquipSlot(it) === "shield")
+  const equippedAccessories = equipped.filter(it => inferEquipSlot(it) === "accessory")
+  const equippedWeapons = equipped
+    .filter(it => inferEquipSlot(it) === "weapon")
+    .map(it => ({ item: it, info: safeWeaponInfo(it.name, it.baseWeapon), paired: singularizePairedWeapon(it.name) }))
 
-  // 1. Body Armor or Garment
-  const tookArmor = take(
-    it => it.slot === "armor" || /\b(armor|mail|shirt|plate|breastplate|hide|leather|padded)\b/i.test(it.name),
-    "Armor",
-    "shield",
-    "Worn",
-    it => (it.acBonus ? `AC bonus +${it.acBonus}` : "Protective armor"),
-  )
-  if (!tookArmor) {
-    take(
-      it => /\b(cloak|robe|tunic|dress|vestments|clothes)\b/i.test(it.name),
-      "Garment",
-      "cloak",
-      "Worn",
-      () => "Unarmored attire",
-    )
-  }
+  const meleeWeapons = equippedWeapons.filter(w => !w.info?.isRanged)
+  const rangedWeapons = equippedWeapons.filter(w => w.info?.isRanged)
 
-  // 2. Shield or Off-Hand Focus / Spellbook
-  const tookShield = take(
-    it => it.slot === "shield" || /\bshield\b/i.test(it.name),
-    "Off-Hand",
-    "shield",
-    "Ready",
-    () => "+2 AC when wielded",
-  )
-  if (!tookShield) {
-    take(
-      it => /\b(spellbook|holy symbol|amulet|reliquary|focus|orb|wand|rod)\b/i.test(it.name),
-      "Focus / Tome",
-      "book",
-      "Ready",
-      it => (/\bholy|amulet|reliquary\b/i.test(it.name) ? "Divine spellcasting focus" : "Arcane focus & preparation"),
-    )
-  }
+  const primaryMelee = meleeWeapons[0] ?? null
+  const secondaryMelee = meleeWeapons[1] ?? null
+  const primaryRanged = rangedWeapons[0] ?? null
 
-  // 3. Primary Weapon
-  for (let i = 0; i < inv.length && slots.length < 4; i++) {
-    if (used.has(i)) continue
-    const it = inv[i]
-    const w = safeWeaponInfo(it.name, it.baseWeapon)
-    if (w && !w.isRanged) {
-      used.add(i)
-      const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
-      slots.push({
-        slot: slots.some(s => s.slot === "Main Hand") ? "Sidearm" : "Main Hand",
-        icon: w.icon,
-        item: `${it.name}${qty}`,
-        detail: w.detail,
-        status: it.equipped ? "Equipped" : "Ready",
-        tooltip: buildItemTooltip(it),
-      })
-      break
+  // Paired Light weapon entry like "2 Daggers" splits cleanly into Main Hand + Off-Hand when no Shield is worn
+  const pairedOffHand = !equippedShield && primaryMelee && primaryMelee.paired.isPaired ? primaryMelee : null
+
+  // Slot 1 (Left 1): Armor
+  const armorSlot: EquipmentSlotCard = equippedArmor
+    ? {
+        slot: "Armor",
+        icon: "shield",
+        item: equippedArmor.name,
+        detail: equippedArmor.acBonus ? `Equipped armor · +${equippedArmor.acBonus} Magic AC` : buildACNote(character, abilityModifier(character.effectiveAbilityScores().dex)),
+        status: "Equipped",
+        tooltip: buildItemTooltip(equippedArmor),
+      }
+    : {
+        slot: "Armor",
+        icon: "cloak",
+        item: "Unarmored",
+        detail: `Base AC ${character.effectiveAC()} (no armor worn)`,
+        status: "Empty",
+      }
+
+  // Slot 2 (Left 2): Off-Hand (Shield or Dual-Wield off-hand weapon)
+  let offHandSlot: EquipmentSlotCard
+  if (equippedShield) {
+    offHandSlot = {
+      slot: "Off-Hand",
+      icon: "shield",
+      item: equippedShield.name,
+      detail: equippedShield.acBonus ? `+${2 + equippedShield.acBonus} AC (+${equippedShield.acBonus} Magic)` : "+2 AC when wielded",
+      status: "Equipped",
+      tooltip: buildItemTooltip(equippedShield),
+    }
+  } else if (pairedOffHand) {
+    offHandSlot = {
+      slot: "Off-Hand",
+      icon: pairedOffHand.info?.icon ?? "dagger",
+      item: pairedOffHand.paired.singular,
+      detail: `${pairedOffHand.info?.detail ?? "Off-hand weapon"} · Paired`,
+      status: "Dual-Wield",
+      tooltip: buildItemTooltip(pairedOffHand.item),
+    }
+  } else if (secondaryMelee) {
+    offHandSlot = {
+      slot: "Off-Hand",
+      icon: secondaryMelee.info?.icon ?? "blade",
+      item: secondaryMelee.paired.isPaired ? secondaryMelee.paired.singular : secondaryMelee.item.name,
+      detail: secondaryMelee.info?.detail ?? "Off-hand weapon",
+      status: "Dual-Wield",
+      tooltip: buildItemTooltip(secondaryMelee.item),
+    }
+  } else {
+    offHandSlot = {
+      slot: "Off-Hand",
+      icon: "shield",
+      item: "Empty",
+      detail: "Shield or off-hand light weapon",
+      status: "Empty",
     }
   }
 
-  // 4. Ranged or Secondary Weapon
-  for (let i = 0; i < inv.length && slots.length < 5; i++) {
-    if (used.has(i)) continue
-    const it = inv[i]
-    const w = safeWeaponInfo(it.name, it.baseWeapon)
-    if (w) {
-      used.add(i)
-      const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
-      slots.push({
-        slot: w.isRanged ? "Ranged" : "Sidearm",
-        icon: w.icon,
-        item: `${it.name}${qty}`,
-        detail: w.detail,
-        status: it.equipped ? "Equipped" : "Ready",
-        tooltip: buildItemTooltip(it),
-      })
-      break
+  // Slot 3 (Left 3): Accessory
+  const acc1 = equippedAccessories[0]
+  const accessorySlot: EquipmentSlotCard = acc1
+    ? {
+        slot: "Accessory",
+        icon: "relic",
+        item: acc1.name,
+        detail: buildItemTooltip(acc1).meta?.filter(m => m !== "Equipped" && !m.startsWith("Slot:")).join(" · ") || "Equipped magic item",
+        status: "Equipped",
+        tooltip: buildItemTooltip(acc1),
+      }
+    : {
+        slot: "Accessory",
+        icon: "relic",
+        item: "None Equipped",
+        detail: "Cloak, ring, amulet, or wondrous item",
+        status: "Empty",
+      }
+
+  // Slot 4 (Right 1): Main Hand
+  let mainHandSlot: EquipmentSlotCard
+  if (primaryMelee) {
+    const label = primaryMelee.paired.isPaired
+      ? (equippedShield ? `${primaryMelee.paired.singular} (1 of 2)` : primaryMelee.paired.singular)
+      : primaryMelee.item.name
+    mainHandSlot = {
+      slot: "Main Hand",
+      icon: primaryMelee.info?.icon ?? "blade",
+      item: label,
+      detail: primaryMelee.info?.detail ?? "Equipped melee weapon",
+      status: "Equipped",
+      tooltip: buildItemTooltip(primaryMelee.item),
+    }
+  } else {
+    mainHandSlot = {
+      slot: "Main Hand",
+      icon: "blade",
+      item: "Unarmed",
+      detail: "Equip a melee weapon from your Pack",
+      status: "Empty",
     }
   }
 
-  // 5. Relic / Holy Symbol / Focus / Spellbook (if not already taken)
-  if (slots.length < 6) {
-    take(
-      it => /\b(spellbook|holy symbol|amulet|reliquary|arcane focus|prayer|tome|book)\b/i.test(it.name),
-      "Relic & Tome",
-      "relic",
-      "Carried",
-      () => "Spellcasting & reference",
-    )
+  // Slot 5 (Right 2): Ranged
+  const rangedSlot: EquipmentSlotCard = primaryRanged
+    ? {
+        slot: "Ranged",
+        icon: primaryRanged.info?.icon ?? "bow",
+        item: primaryRanged.item.name,
+        detail: primaryRanged.info?.detail ?? "Equipped ranged weapon",
+        status: "Equipped",
+        tooltip: buildItemTooltip(primaryRanged.item),
+      }
+    : {
+        slot: "Ranged",
+        icon: "bow",
+        item: "None Equipped",
+        detail: "Equip a bow, crossbow, or thrown weapon",
+        status: "Empty",
+      }
+
+  // Slot 6 (Right 3): Accessory 2, or Spellcasting Focus / Spellbook / Signature Tools
+  const acc2 = equippedAccessories[1]
+  let sixthSlot: EquipmentSlotCard
+  if (acc2) {
+    sixthSlot = {
+      slot: "Accessory 2",
+      icon: "relic",
+      item: acc2.name,
+      detail: buildItemTooltip(acc2).meta?.filter(m => m !== "Equipped" && !m.startsWith("Slot:")).join(" · ") || "Equipped magic item",
+      status: "Equipped",
+      tooltip: buildItemTooltip(acc2),
+    }
+  } else {
+    const focus = inv.find(it => /\b(arcane focus|holy symbol|spellbook|druidic focus|wand|orb|rod|reliquary)\b/i.test(it.name))
+    const tools = !focus ? inv.find(it => /\b(thieves'? tools|herbalism kit|alchemist|artisan|musical instrument)\b/i.test(it.name)) : undefined
+    if (focus) {
+      sixthSlot = {
+        slot: "Focus / Tome",
+        icon: /\bholy|reliquary\b/i.test(focus.name) ? "relic" : "book",
+        item: focus.name,
+        detail: /\bholy|reliquary\b/i.test(focus.name) ? "Divine spellcasting focus" : "Arcane focus & spell preparation",
+        status: "Carried",
+        tooltip: buildItemTooltip(focus),
+      }
+    } else if (tools) {
+      sixthSlot = {
+        slot: "Tools",
+        icon: "pouch",
+        item: tools.name,
+        detail: "Signature class toolkit",
+        status: "Carried",
+        tooltip: buildItemTooltip(tools),
+      }
+    } else {
+      sixthSlot = {
+        slot: "Accessory 2",
+        icon: "pouch",
+        item: "None Equipped",
+        detail: "Second magic item, focus, or tool kit",
+        status: "Empty",
+      }
+    }
   }
 
-  // 6. Tools / Traps / Kits / Packs to fill up to 6 slots cleanly
-  const utilityMatchers: { test: RegExp; slot: string; icon: EquipmentSlotIcon; detail: string }[] = [
-    { test: /\b(thieves|tools|supplies|kit)\b/i, slot: "Tools & Kit", icon: "pouch", detail: "Utility & trade gear" },
-    { test: /\b(trap|caltrops|arrow|bolt|quiver|rope|lantern)\b/i, slot: "Field Gear", icon: "trap", detail: "Tactical & camp gear" },
-    { test: /\b(cloak|robe|boots|ring|amulet)\b/i, slot: "Worn", icon: "cloak", detail: "Worn gear" },
-    { test: /\b(pack|bag|pouch|satchel|sketch|map)\b/i, slot: "Pack", icon: "pouch", detail: "Expedition supplies" },
-  ]
-  for (const m of utilityMatchers) {
-    if (slots.length >= 6) break
-    take(it => m.test.test(it.name), m.slot, m.icon, "Carried", () => m.detail)
-  }
-
-  // Fill any remaining slots with unused notable items so the 3+3 ragdoll framing stays balanced
-  for (let i = 0; i < inv.length && slots.length < 6; i++) {
-    if (used.has(i)) continue
-    used.add(i)
-    const it = inv[i]
-    const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
-    const w = safeWeaponInfo(it.name, it.baseWeapon)
-    slots.push({
-      slot: w ? (w.isRanged ? "Ranged" : "Weapon") : "Gear",
-      icon: w ? w.icon : "pouch",
-      item: `${it.name}${qty}`,
-      detail: w ? w.detail : it.equipped ? "Equipped item" : "Carried item",
-      status: it.equipped ? "Equipped" : "Carried",
-      tooltip: buildItemTooltip(it),
-    })
-  }
-
-  return slots
+  return [armorSlot, offHandSlot, accessorySlot, mainHandSlot, rangedSlot, sixthSlot]
 }
 
 function buildWeaponMasteryDetails(character: Character): WeaponMasteryDetail[] {

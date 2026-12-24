@@ -305,6 +305,12 @@
     border-color: var(--primary); transform: translateY(-1px);
     box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.45);
   }
+  .equip-slot.is-empty {
+    opacity: 0.62;
+    border-style: dashed;
+    border-color: var(--border);
+  }
+  .equip-slot.is-empty .equip-item { color: var(--muted-foreground); font-weight: 500; }
   .equip-slot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .equip-slot-k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
   .equip-slot-k svg { width: 15px; height: 15px; color: var(--primary); flex-shrink: 0; }
@@ -1299,10 +1305,11 @@
   }
 
   function renderSlotCard(sl) {
-    const isActive = sl.status === "Equipped" || sl.status === "Worn"
+    const isEmpty = sl.status === "Empty"
+    const isActive = sl.status === "Equipped" || sl.status === "Dual-Wield"
     const tipAttr = sl.tooltip ? regTip(sl.tooltip) : ""
     return `
-      <div class="equip-slot ${tipAttr ? "has-tip" : ""}" ${tipAttr}>
+      <div class="equip-slot ${isEmpty ? "is-empty" : ""} ${tipAttr ? "has-tip" : ""}" ${tipAttr}>
         <div class="equip-slot-top">
           <span class="equip-slot-k">${slotIconSvg(sl.icon)} ${esc(sl.slot)}</span>
           <span class="equip-status ${isActive ? "active" : ""}">${esc(sl.status)}</span>

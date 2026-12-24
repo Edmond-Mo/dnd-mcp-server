@@ -93,7 +93,7 @@ describe("partySheet service", () => {
     assert.equal(member.initiative, 4) // +2 DEX + 2 Alert
     assert.match(member.initiativeNote, /Alert \+2/)
     assert.equal(member.hitDie, "1d6")
-    assert.equal(member.equipmentSlots.length, 3)
+    assert.equal(member.equipmentSlots.length, 6)
     assert.ok(member.equipmentSlots[0]?.tooltip?.meta?.some(x => /11 \+ Dex/i.test(x)))
     assert.ok(member.itemTooltips["Shortbow"]?.body?.includes("Vex:"))
     assert.equal(member.weaponMasteryDetails[0]?.mastery, "Vex")
@@ -212,5 +212,46 @@ describe("partySheet service", () => {
     assert.equal(p2.unchanged, undefined)
     assert.notEqual(p2.hash, p1.hash)
     assert.equal(p2.party![0].portrait.hasUpper, true)
+  })
+
+  test("equipment loadout uses 6 fixed slots strictly from equipped items, splits paired weapons, and never leaks unequipped loot", () => {
+    const rogue = new Character({
+      name: TEST_CHAR,
+      characterClass: "Rogue",
+      abilityScores: { str: 10, dex: 16, con: 14, int: 10, wis: 12, cha: 12 },
+      maxHP: 10,
+      ac: 14,
+      inventory: [
+        { name: "Leather Armor", equipped: true, slot: "armor" },
+        { name: "2 Daggers", equipped: true, slot: "weapon" },
+        { name: "Shortbow", equipped: true, slot: "weapon" },
+        { name: "Shield", equipped: false, slot: "shield" }, // Looted, NOT equipped!
+        { name: "Robe", equipped: false }, // Unequipped garment!
+        { name: "Thieves' Tools", equipped: false },
+      ],
+    })
+    saveCharacter(rogue)
+    saveCampaign(new Campaign({ name: TEST_CAMPAIGN, partyMembers: [TEST_CHAR] }))
+
+    const slots = buildPartySheetPayload().party![0].equipmentSlots
+    assert.equal(slots.length, 6)
+    assert.equal(slots[0].slot, "Armor")
+    assert.equal(slots[0].item, "Leather Armor")
+    assert.equal(slots[0].status, "Equipped")
+    // Paired "2 Daggers" splits cleanly into Main Hand + Off-Hand (never leaks unequipped Shield!)
+    assert.equal(slots[1].slot, "Off-Hand")
+    assert.equal(slots[1].item, "Dagger")
+    assert.equal(slots[1].status, "Dual-Wield")
+    assert.equal(slots[2].slot, "Accessory")
+    assert.equal(slots[2].status, "Empty")
+    assert.equal(slots[3].slot, "Main Hand")
+    assert.equal(slots[3].item, "Dagger")
+    assert.equal(slots[3].status, "Equipped")
+    assert.equal(slots[4].slot, "Ranged")
+    assert.equal(slots[4].item, "Shortbow")
+    assert.equal(slots[4].status, "Equipped")
+    assert.equal(slots[5].slot, "Tools")
+    assert.equal(slots[5].item, "Thieves' Tools")
+    assert.ok(!slots.some(s => s.item === "Shield" || s.item === "Robe"))
   })
 })
