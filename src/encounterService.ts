@@ -27,7 +27,7 @@ import {
 import { addItemFromCatalog } from "./characterBuilder.js"
 import { exists, loadOrThrow, save, slugify } from "./characterStore.js"
 import { DEFAULT_CHAOS, makeImmune, parseDamageNotation, rollCheck, rollD20, rollDamage, rollNotation, type CheckResult, type DamageRollResult } from "./dice.js"
-import { Encounter, suggestEncounterDifficulty, type Combatant, type EncounterDifficulty, type EncounterSnapshot, type TurnState } from "./encounter.js"
+import { Encounter, suggestEncounterDifficulty, type CombatEvent, type Combatant, type EncounterDifficulty, type EncounterSnapshot, type MovementTrail, type TurnState } from "./encounter.js"
 import { fuzzyMatch } from "./fuzzyMatch.js"
 import { dataDir } from "./paths.js"
 import { generateHoard, inventoryName, lootCreature, lootTables, type CreatureLoot, type Hoard, type HoardSize, type LootItem } from "./loot.js"
@@ -123,6 +123,7 @@ export function resolveCombatant(c: CombatantInput): Combatant {
       team: c.team,
       conditions: char.conditions,
       sizeCategory: resolvePersistedCharacterSizeCategory(char.race),
+      speed: char.effectiveSpeed(),
       isDead: char.isDead(),
       ...(char.tempHP ? { tempHp: char.tempHP } : {}),
       ...(char.tempHP && char.tempHPSource ? { tempHpSource: char.tempHPSource } : {}),
@@ -137,7 +138,10 @@ export function resolveCombatant(c: CombatantInput): Combatant {
       xp: number
       dexterity: number
       size: string
+      speed?: Record<string, string | number>
     }
+    const rawWalk = monster.speed?.walk ?? monster.speed?.fly ?? monster.speed?.swim
+    const parsedSpeed = typeof rawWalk === "number" ? rawWalk : typeof rawWalk === "string" ? Number.parseInt(rawWalk, 10) : NaN
     return {
       name: c.name,
       hp: monster.hit_points,
@@ -149,6 +153,7 @@ export function resolveCombatant(c: CombatantInput): Combatant {
       monsterName: monster.name,
       team: c.team,
       sizeCategory: monster.size,
+      speed: Number.isFinite(parsedSpeed) && parsedSpeed > 0 ? parsedSpeed : 30,
     }
   }
   if (c.hp === undefined || c.maxHp === undefined || c.ac === undefined) {
@@ -327,6 +332,7 @@ export function syncEncounterCombatant(encounter: Encounter | null, character: C
   if (!encounter || !combatant) return
   combatant.maxHp = character.maxHP
   combatant.ac = character.effectiveAC()
+  combatant.speed = character.effectiveSpeed()
   combatant.isDead = character.isDead()
   combatant.tempHp = character.tempHP || undefined
   combatant.tempHpSource = character.tempHP ? character.tempHPSource : undefined
@@ -819,6 +825,16 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
   }
 
   const updated: Combatant & { concentrationCheck?: string } = damageTotal > 0 ? applyEncounterDamage(encounter, target.name, damageTotal, { critical: attack?.damage?.critical }) : target
+  if (!input.spellAction) {
+    const summary = attack
+      ? attack.hit
+        ? `hit ${target.name} for ${damageTotal} (${updated.hp}/${updated.maxHp})`
+        : `missed ${target.name}`
+      : save
+        ? `${target.name} ${save.success ? "saved" : "failed"} vs ${input.action ?? "attack"}${damageTotal > 0 ? ` (${damageTotal} dmg → ${updated.hp}/${updated.maxHp})` : ""}`
+        : `attacked ${target.name}`
+    encounter.recordEvent({ actor: attacker.name, target: target.name, kind: "attack", summary })
+  }
   const conditional = [...conditionalDefenses]
   return {
     line: `${line} → ${hpText(updated.name, updated.hp, updated.maxHp)}` + concentrationText(updated) + conditional.map(c => ` (not applied, DM's call: ${target.name} has "${c}")`).join(""),
@@ -1071,6 +1087,14 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   }
   if (targets.length === 0 && (spell.action.damage.length || spell.healing)) {
     lines.push(`(no targets: ${spell.healing ? `heals ${spell.healing}` : spell.action.damage.join(" + ")}${spell.action.dc ? `, DC ${spell.saveDC} ${spell.action.dc.ability} save` : ""}${spell.action.toHit !== undefined ? `, +${spell.attackBonus} to hit` : ""})`)
+  }
+  if (inFight && encounter) {
+    encounter.recordEvent({
+      actor: caster.name,
+      ...(targets.length === 1 ? { target: targets[0] } : {}),
+      kind: "spell",
+      summary: `cast ${spell.name}${targets.length ? ` on ${targets.join(", ")}` : ""}`,
+    })
   }
   const slotsLeft = spell.level > 0 && !free ? loadOrThrow(caster.name).getResource(slotResourceName(spell.slotLevel))?.current : undefined
   if (slotsLeft !== undefined) lines.push(`${slotsLeft} level ${spell.slotLevel} slot${slotsLeft === 1 ? "" : "s"} left`)
@@ -1390,6 +1414,13 @@ export function changeCondition(
           note: resolved.note,
         })
       : encounter.removeCondition(name, resolved.name, { levels: change.levels })
+    encounter.recordEvent({
+      actor: combatant.name,
+      kind: "condition",
+      summary: change.add
+        ? `+${resolved.kind === "buff" ? "▲" : "▼"} ${resolved.name}${change.roundsRemaining ? ` (${change.roundsRemaining}r)` : ""}`
+        : `-${resolved.name}`,
+    })
     return { line: conditionsText(combatant.name, combatant.conditions), data: { name: combatant.name, conditions: combatant.conditions } }
   }
   const character = loadOrThrow(name)
@@ -1405,6 +1436,15 @@ export function changeCondition(
   }
   save(character)
   syncEncounterCombatant(encounter, character)
+  if (inFight(encounter, name)) {
+    encounter.recordEvent({
+      actor: character.name,
+      kind: "condition",
+      summary: change.add
+        ? `+${resolved.kind === "buff" ? "▲" : "▼"} ${resolved.name}${change.roundsRemaining ? ` (${change.roundsRemaining}r)` : ""}`
+        : `-${resolved.name}`,
+    })
+  }
   return { line: conditionsText(character.name, character.conditions), data: { name: character.name, conditions: character.conditions } }
 }
 
@@ -1597,9 +1637,26 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
   const combatant = encounter.setTokenPosition(name, x, y)
   const gridScale = map.config.gridScale
   const movedFt = before ? moveDistanceFeet(before, combatant.position!, gridScale) : undefined
+  let movementUsedFt: number | undefined
+  if (before && movedFt && movedFt > 0) {
+    encounter.recordMovement(combatant.name, before, combatant.position!, movedFt)
+    if (encounter.getCurrentTurn().name === combatant.name) {
+      movementUsedFt = (combatant.turnState?.movementUsedFt ?? 0) + movedFt
+      combatant.turnState = { ...combatant.turnState, movementUsedFt }
+    }
+    encounter.recordEvent({
+      actor: combatant.name,
+      kind: "move",
+      summary: `moved ${movedFt} ft → (${combatant.position!.x},${combatant.position!.y})`,
+    })
+  }
   syncZonesFromBattleMap(encounter)
 
   const warnings: string[] = []
+  const speed = combatant.speed
+  if (movementUsedFt !== undefined && speed !== undefined && movementUsedFt > speed) {
+    warnings.push(`exceeded speed (${movementUsedFt}/${speed} ft — Dash?)`)
+  }
   const grid = generateBattleMap(map.config).grid
   const span = tokenOccupiedSpan(normalizeTokenSize(combatant.sizeCategory))
   let onWall = false
@@ -1642,6 +1699,8 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
     line,
     combatant,
     movedFt: movedFt ?? null,
+    ...(movementUsedFt !== undefined ? { movementUsedFt } : {}),
+    ...(speed !== undefined ? { speed } : {}),
     distancesFt,
     insideAoes,
     ...(warnings.length ? { warnings } : {}),
@@ -1788,7 +1847,7 @@ export function updateEncounterFog(encounter: Encounter, input: FogUpdateInput) 
   return { line, fog: map.fog, version: encounter.version }
 }
 
-/** Build the full UI payload for the MCP App (includes deterministically rendered SVG and AoE hit lists without bloating model tools). */
+/** Build the full UI payload for the MCP App (includes deterministically rendered SVG, AoE hit lists, and fog-filtered movement trails & recent combat events). */
 export function buildBattleMapAppPayload(encounter: Encounter) {
   const map = encounter.battleMap
   const mapSvg = map ? renderBattleMapSvg(map.config) : null
@@ -1798,8 +1857,58 @@ export function buildBattleMapAppPayload(encounter: Encounter) {
       aoeHits[aoe.id] = combatantsInAoe(encounter.combatants, aoe, map.config.gridScale).map(c => c.name)
     }
   }
+  const isParty = partyCombatantFilter(encounter)
+  const fogActive = Boolean(map?.fog.enabled)
+  const isCellRevealed = (x: number, y: number): boolean => {
+    if (!fogActive || !map) return true
+    return map.fog.revealed.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+  }
+  const isVisible = (c: Combatant | undefined): boolean => {
+    if (!c) return false
+    if (!fogActive || isParty(c) || !c.position) return true
+    const span = tokenOccupiedSpan(normalizeTokenSize(c.sizeCategory))
+    for (let dy = 0; dy < span; dy++) {
+      for (let dx = 0; dx < span; dx++) {
+        if (isCellRevealed(c.position.x + dx, c.position.y + dy)) return true
+      }
+    }
+    return false
+  }
+  const visibleByName = new Map(encounter.combatants.map(c => [c.name, isVisible(c)]))
+
+  // Fog-safe movement trails: omit hidden foes and trim unrevealed leading cells
+  const lastMoves: Record<string, MovementTrail> = {}
+  for (const [name, trail] of Object.entries(encounter.lastMoves ?? {})) {
+    if (!visibleByName.get(name)) continue
+    const c = encounter.combatants.find(x => x.name === name)
+    if (!c) continue
+    const pts = fogActive && !isParty(c)
+      ? trail.points.filter(pt => isCellRevealed(pt.x, pt.y))
+      : trail.points
+    if (pts.length >= 2) {
+      lastMoves[name] = { ...trail, points: pts }
+    }
+  }
+
+  // Fog-safe recent events: hide hidden-enemy moves, mask unseen attackers targeting visible/party heroes
+  const recentEvents: CombatEvent[] = []
+  for (const ev of encounter.recentEvents ?? []) {
+    const actorVis = visibleByName.get(ev.actor) ?? true
+    const targetVis = ev.target ? (visibleByName.get(ev.target) ?? true) : false
+    if (ev.kind === "move") {
+      if (actorVis) recentEvents.push(ev)
+      continue
+    }
+    if (actorVis) {
+      recentEvents.push(ev)
+    } else if (targetVis) {
+      recentEvents.push({ ...ev, actor: "Unseen foe" })
+    }
+  }
+
+  const baseView = encounterView(encounter)
   return {
-    encounter: encounterView(encounter),
+    encounter: { ...baseView, lastMoves, recentEvents },
     mapSvg,
     aoeHits,
   }

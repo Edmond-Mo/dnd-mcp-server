@@ -66,6 +66,8 @@ export interface Combatant {
   recharging?: string[]
   /** Per-day actions ("1/day", "recharge after rest") used this fight, by name; each allows its number of uses per fight. */
   uses?: Record<string, number>
+  /** Optional walking speed in feet (synced from Character.effectiveSpeed() or SRD monster walk speed; defaults to 30). */
+  speed?: number
   /** Optional 2D battle-map grid position (top-left cell occupied by this combatant's footprint). */
   position?: GridPosition
 }
@@ -81,6 +83,24 @@ export interface TurnState {
   actionName?: string
   /** A spell slot was spent on this turn: 2024 allows one per turn (reactions off-turn aside). */
   slotUsed?: boolean
+  /** Accumulated movement spent in feet during this combatant's current turn (resets on nextTurn). */
+  movementUsedFt?: number
+}
+
+/** Most recent movement path for a combatant, rendered as a subtle ghost trail on the 2D Battle Map. */
+export interface MovementTrail {
+  round: number
+  points: GridPosition[]
+  totalFt: number
+}
+
+/** Compact combat activity entry displayed in the Battle Map's Recent Actions ticker. */
+export interface CombatEvent {
+  round: number
+  actor: string
+  kind: "move" | "attack" | "spell" | "damage" | "heal" | "condition"
+  summary: string
+  target?: string
 }
 
 /** One entry in `Encounter.upcomingTurns()`'s lookahead queue. */
@@ -98,6 +118,8 @@ export interface EncounterSnapshot {
   round: number
   version: number
   battleMap?: BattleMapState
+  lastMoves?: Record<string, MovementTrail>
+  recentEvents?: CombatEvent[]
 }
 
 export class Encounter {
@@ -108,6 +130,10 @@ export class Encounter {
   version: number
   /** Optional 2D battle map state (procedural map config, AoE templates, map objects, fog of war). */
   battleMap?: BattleMapState
+  /** Most recent per-combatant movement trail (for ghost arrows on the Battle Map). */
+  lastMoves?: Record<string, MovementTrail>
+  /** Compact ring buffer (up to 12) of recent combat moves/attacks/spells/effects. */
+  recentEvents?: CombatEvent[]
 
   constructor(combatants: Combatant[]) {
     if (combatants.length === 0) {
@@ -349,6 +375,8 @@ export class Encounter {
       round: this.round,
       version: this.version,
       ...(this.battleMap ? { battleMap: this.battleMap } : {}),
+      ...(this.lastMoves && Object.keys(this.lastMoves).length > 0 ? { lastMoves: this.lastMoves } : {}),
+      ...(this.recentEvents && this.recentEvents.length > 0 ? { recentEvents: this.recentEvents } : {}),
     }
   }
 
@@ -359,7 +387,32 @@ export class Encounter {
     encounter.round = snapshot.round
     encounter.version = snapshot.version
     if (snapshot.battleMap) encounter.battleMap = snapshot.battleMap
+    if (snapshot.lastMoves) encounter.lastMoves = snapshot.lastMoves
+    if (snapshot.recentEvents) encounter.recentEvents = snapshot.recentEvents
     return encounter
+  }
+
+  /** Records a token move onto the combatant's current-round ghost trail (does not bump version separately). */
+  recordMovement(name: string, from: GridPosition, to: GridPosition, ft: number): void {
+    if (ft <= 0) return
+    if (!this.lastMoves) this.lastMoves = {}
+    const existing = this.lastMoves[name]
+    const lastPt = existing?.points[existing.points.length - 1]
+    if (existing && existing.round === this.round && lastPt && lastPt.x === from.x && lastPt.y === from.y) {
+      existing.points = [...existing.points.slice(-9), { ...to }]
+      existing.totalFt += ft
+    } else {
+      this.lastMoves[name] = { round: this.round, points: [{ ...from }, { ...to }], totalFt: ft }
+    }
+  }
+
+  /** Appends a compact combat event to the Battle Map activity ring buffer (capped at 12; does not bump version separately). */
+  recordEvent(event: Omit<CombatEvent, "round">): void {
+    if (!this.recentEvents) this.recentEvents = []
+    this.recentEvents.push({ round: this.round, ...event })
+    if (this.recentEvents.length > 12) {
+      this.recentEvents = this.recentEvents.slice(-12)
+    }
   }
 
   /** Attach, replace, or clear the encounter's 2D battle map state. */

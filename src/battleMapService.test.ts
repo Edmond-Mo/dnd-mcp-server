@@ -221,4 +221,46 @@ describe("encounter battle-map service integration", () => {
       if (characterExists(heroName)) deleteCharacter(heroName)
     }
   })
+
+  test("accumulates split movement, records ghost trails and recent events, and fog-filters hidden foes", () => {
+    const enc = new Encounter([
+      { name: "Hero", hp: 20, maxHp: 20, ac: 15, initiative: 20, isPersistedCharacter: false, xp: 0, team: "party", speed: 30 },
+      { name: "Sneaky Goblin", hp: 7, maxHp: 7, ac: 13, initiative: 10, isPersistedCharacter: false, xp: 50, team: "enemies", monsterName: "Goblin", speed: 30 },
+    ])
+    generateEncounterMap(enc, { kind: "dungeon", size: "small", seed: "trails-test", fogEnabled: true, autoPlace: false })
+    // Place Hero in revealed area (2,2) and Sneaky Goblin in shrouded fog (18,13)
+    moveTokenInEncounter(enc, "Hero", 2, 2)
+    updateEncounterFog(enc, { enabled: true, reveal: { id: "start", x: 0, y: 0, w: 8, h: 8 } })
+    moveTokenInEncounter(enc, "Sneaky Goblin", 18, 13)
+
+    // Split movement on Hero's turn: 15 ft then 20 ft -> 35/30 ft triggers speed warning and chains ghost trail
+    const m1 = moveTokenInEncounter(enc, "Hero", 5, 2)
+    assert.equal(m1.movedFt, 15)
+    assert.equal(m1.movementUsedFt, 15)
+    assert.ok(!(m1.warnings ?? []).some(w => w.includes("exceeded speed")))
+
+    const m2 = moveTokenInEncounter(enc, "Hero", 5, 6)
+    assert.equal(m2.movedFt, 20)
+    assert.equal(m2.movementUsedFt, 35)
+    assert.ok((m2.warnings ?? []).some(w => w.includes("exceeded speed (35/30 ft")))
+
+    // Hidden goblin moves inside unrevealed fog -> must NOT leak into player payload trails or events
+    moveTokenInEncounter(enc, "Sneaky Goblin", 16, 12)
+    const payload = buildBattleMapAppPayload(enc)
+    assert.equal(payload.encounter.lastMoves.Hero.points.length, 3)
+    assert.equal(payload.encounter.lastMoves.Hero.totalFt, 35)
+    assert.equal(payload.encounter.lastMoves["Sneaky Goblin"], undefined)
+    assert.ok(payload.encounter.recentEvents.some(e => e.actor === "Hero" && e.kind === "move"))
+    assert.ok(!payload.encounter.recentEvents.some(e => e.actor === "Sneaky Goblin"))
+
+    // Round-trip snapshot preserves lastMoves and recentEvents
+    const restored = Encounter.fromJSON(JSON.parse(JSON.stringify(enc.toJSON())))
+    assert.equal(restored.lastMoves?.Hero?.totalFt, 35)
+    assert.ok((restored.recentEvents?.length ?? 0) >= 2)
+
+    // Advancing turn resets Hero's turnState.movementUsedFt when their next turn comes back around
+    endTurn(enc) // -> Sneaky Goblin
+    endTurn(enc) // -> Hero (fresh turn)
+    assert.equal(enc.combatantNamed("Hero").turnState?.movementUsedFt, undefined)
+  })
 })

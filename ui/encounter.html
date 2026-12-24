@@ -165,6 +165,42 @@
   .leg { display: inline-flex; align-items: center; gap: 4px; }
   .leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 
+  /* Action Economy bar & Reaction badge */
+  .economy-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; margin-bottom: 8px; font-size: 11.5px;
+  }
+  .econ-actor { font-weight: 700; color: var(--ink); margin-right: 4px; }
+  .econ-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 999px; font-family: var(--font-mono); font-size: 11px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
+  }
+  .econ-pill.avail { background: var(--buff-bg); color: var(--buff-fg); border-color: var(--buff-bd); }
+  .econ-pill.partial { background: var(--temp-bg); color: var(--temp-fg); border-color: var(--temp-bd); }
+  .econ-pill.over { background: var(--debuff-bg); color: var(--debuff-fg); border-color: var(--debuff-bd); }
+  .econ-pill.spent { opacity: 0.56; text-decoration: line-through; }
+  .econ-pill.conc { background: var(--conc-bg); color: var(--conc-fg); border-color: var(--conc-bd); }
+  .rx-spent { font-family: var(--font-mono); font-size: 10px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); color: var(--ink-soft); margin-left: 5px; opacity: 0.78; }
+
+  /* Compact Recent Turn Activity Log */
+  .activity-box {
+    margin-top: 8px; padding: 7px 9px; background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 6px; font-size: 11.5px;
+  }
+  .activity-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em;
+    color: var(--ink-soft); font-weight: 600; margin-bottom: 4px;
+  }
+  .activity-list { display: flex; flex-direction: column; gap: 3px; }
+  .activity-row { display: flex; align-items: baseline; gap: 6px; line-height: 1.35; }
+  .act-rd { font-family: var(--font-mono); font-size: 10px; color: var(--ink-soft); flex-shrink: 0; }
+  .act-icon { flex-shrink: 0; font-size: 11px; }
+  .act-text { color: var(--ink); }
+  .act-text strong { font-weight: 600; }
+
   .aoe-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .aoe-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
   .swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
@@ -382,6 +418,8 @@
     mode: "move", // move | ruler | aoe (client-side preview)
     selectedName: null,
     showZones: false,
+    showTrails: true,
+    showActivity: true,
     aoeShape: "circle",
     aoeSizeFt: 20,
     previewAoe: null, // client-side AoE template measurement
@@ -741,6 +779,12 @@
     const toolbar = el("div", { className: "toolbar" },
       modeSeg,
       el("button", {
+        className: `btn${ui.showTrails ? " active" : ""}`,
+        textContent: "Trails",
+        title: "Show recent movement ghost trails",
+        onclick: () => { ui.showTrails = !ui.showTrails; render(null) },
+      }),
+      el("button", {
         className: `btn${ui.showZones ? " active" : ""}`,
         textContent: "Zones",
         onclick: () => { ui.showZones = !ui.showZones; render(null) },
@@ -908,8 +952,72 @@
       }))
     }
 
-    // Tokens layer with on-token Buff, Debuff, Concentration & Temp HP badges
+    // Subtle Movement Ghost Trails layer (shows recent moves from current & prior round)
     const currentName = state.currentTurn && state.currentTurn.name
+    if (ui.showTrails && state.lastMoves) {
+      const trailsG = svgEl("g", { class: "trails-layer" })
+      for (const [name, trail] of Object.entries(state.lastMoves)) {
+        if (!trail || !Array.isArray(trail.points) || trail.points.length < 2) continue
+        if (typeof trail.round === "number" && trail.round < (state.round || 1) - 1) continue
+        const c = state.combatants.find(x => x.name === name)
+        if (!c || !isCombatantVisible(c, bm)) continue
+        const isParty = isPartyCombatant(c)
+        const span = tokenSpan(c.sizeCategory)
+        const halfBox = (span * CELL_PX) / 2
+        const pts = trail.points.map(pt => ({ x: pt.x * CELL_PX + halfBox, y: pt.y * CELL_PX + halfBox }))
+        const isFocus = name === currentName || name === ui.selectedName
+        const color = isParty ? "#7ecfa0" : "#e37e7e"
+        const opacity = isFocus ? 0.85 : 0.45
+        const pathDesc = trail.points.map(pt => `(${pt.x},${pt.y})`).join(" → ")
+        const tipId = regTip({
+          title: `${name} — Movement Trail`,
+          subtitle: `Round ${trail.round} · ${trail.totalFt} ft total`,
+          body: `Path: ${pathDesc}`,
+        })
+        const g = svgEl("g", { opacity, ...(tipId ? { "data-tip-id": tipId } : {}) })
+        const polyPts = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")
+        g.append(svgEl("polyline", {
+          points: polyPts, fill: "none", stroke: color, "stroke-width": isFocus ? 2.4 : 1.8,
+          "stroke-dasharray": "5 4", "stroke-linecap": "round", "stroke-linejoin": "round",
+        }))
+        // Wide invisible hit-stroke for easy hovering
+        g.append(svgEl("polyline", { points: polyPts, fill: "none", stroke: "transparent", "stroke-width": 12 }))
+        // Ghost origin ring
+        const origin = pts[0]
+        g.append(svgEl("circle", {
+          cx: origin.x, cy: origin.y, r: Math.max(5, halfBox * 0.38),
+          fill: color, "fill-opacity": 0.12, stroke: color, "stroke-width": 1.5, "stroke-dasharray": "3 2",
+        }))
+        // Directional chevron near destination
+        const prev = pts[pts.length - 2], dest = pts[pts.length - 1]
+        const dx = dest.x - prev.x, dy = dest.y - prev.y
+        const len = Math.hypot(dx, dy)
+        if (len > 10) {
+          const ux = dx / len, uy = dy / len
+          const tipX = dest.x - ux * Math.min(halfBox * 0.85, len * 0.35)
+          const tipY = dest.y - uy * Math.min(halfBox * 0.85, len * 0.35)
+          const px = -uy, py = ux
+          const ax1 = tipX - ux * 7 + px * 4.5, ay1 = tipY - uy * 7 + py * 4.5
+          const ax2 = tipX - ux * 7 - px * 4.5, ay2 = tipY - uy * 7 - py * 4.5
+          g.append(svgEl("polygon", {
+            points: `${tipX.toFixed(1)},${tipY.toFixed(1)} ${ax1.toFixed(1)},${ay1.toFixed(1)} ${ax2.toFixed(1)},${ay2.toFixed(1)}`,
+            fill: color, "pointer-events": "none",
+          }))
+          const midX = (origin.x + dest.x) / 2, midY = (origin.y + dest.y) / 2
+          const lbl = svgEl("text", {
+            x: midX, y: midY - 5, "text-anchor": "middle", fill: "#fff",
+            stroke: "#111", "stroke-width": 2.6, "paint-order": "stroke",
+            "font-size": 9.5, "font-weight": 700, "font-family": "ui-monospace, Consolas, monospace", "pointer-events": "none",
+          })
+          lbl.textContent = `${trail.totalFt}ft`
+          g.append(lbl)
+        }
+        trailsG.append(g)
+      }
+      worldG.append(trailsG)
+    }
+
+    // Tokens layer with on-token Buff, Debuff, Concentration & Temp HP badges
     const tokensG = svgEl("g", { class: "tokens-layer" })
 
     for (const c of state.combatants) {
@@ -1298,6 +1406,38 @@
 
     if (ui.showZones) section.append(buildZonesView())
 
+    // Compact Recent Turn Activity Log (fog-filtered by server)
+    const events = (state.recentEvents || []).slice(-6).reverse()
+    if (events.length > 0) {
+      const EVENT_ICONS = { move: "🦶", attack: "⚔️", spell: "✨", heal: "💚", damage: "💥", condition: "◈" }
+      const box = el("div", { className: "activity-box" },
+        el("div", { className: "activity-head" },
+          el("span", { textContent: `Recent Actions (${events.length})` }),
+          el("button", {
+            className: "btn",
+            style: "padding:1px 6px;font-size:10.5px;",
+            textContent: ui.showActivity ? "Hide" : "Show",
+            onclick: () => { ui.showActivity = !ui.showActivity; render(null) },
+          }),
+        ),
+      )
+      if (ui.showActivity) {
+        const list = el("div", { className: "activity-list" })
+        for (const ev of events) {
+          list.append(el("div", { className: "activity-row" },
+            el("span", { className: "act-rd", textContent: `R${ev.round}` }),
+            el("span", { className: "act-icon", textContent: EVENT_ICONS[ev.kind] || "•" }),
+            el("span", { className: "act-text" },
+              el("strong", { textContent: ev.actor }),
+              ` ${ev.summary}`,
+            ),
+          ))
+        }
+        box.append(list)
+      }
+      section.append(box)
+    }
+
     return section
   }
 
@@ -1375,6 +1515,54 @@
     ))
     if (lastError) root.append(el("div", { className: "banner error-banner", textContent: lastError }))
     if (state.combatOver) root.append(el("div", { className: "banner", textContent: "Combat is over." }))
+
+    // Live Action Economy bar for the active turn
+    const activeTurn = state.currentTurn
+    if (activeTurn && isCombatantVisible(activeTurn, state.battleMap)) {
+      const ts = activeTurn.turnState || {}
+      const speed = typeof activeTurn.speed === "number" ? activeTurn.speed : 30
+      const moved = ts.movementUsedFt || 0
+      const makeEconPill = (cls, text, tip) => {
+        const node = el("span", { className: `econ-pill ${cls}`, textContent: text })
+        const id = regTip(tip)
+        if (id) node.setAttribute("data-tip-id", id)
+        return node
+      }
+      const actionPill = ts.attacksLeft > 0
+        ? makeEconPill("partial", `● Action (${ts.attacksLeft} atk left)`, {
+            title: "Attack Action In Progress",
+            subtitle: `${ts.attacksLeft} attack${ts.attacksLeft === 1 ? "" : "s"} remaining`,
+            body: "Extra Attack / Multiattack still has remaining attacks available this turn.",
+          })
+        : ts.actionUsed
+          ? makeEconPill("spent", "✓ Action", { title: "Action Spent", body: ts.actionName ? `Used this turn: ${ts.actionName}.` : "Main Action has been used this turn." })
+          : makeEconPill("avail", "● Action", { title: "Action Available", body: "Attack, Cast a Spell, Dash, Disengage, Dodge, Help, Hide, Ready, or Use an Object." })
+
+      const bonusPill = ts.bonusUsed
+        ? makeEconPill("spent", "✓ Bonus", { title: "Bonus Action Spent", body: "Bonus Action has been used this turn." })
+        : makeEconPill("avail", "● Bonus", { title: "Bonus Action Available", body: "Available for Cunning Action, off-hand Light attacks, Bonus Action spells, or class features." })
+
+      const reactPill = ts.reactionUsed
+        ? makeEconPill("spent", "✓ Reaction", { title: "Reaction Spent", body: "Reaction already spent; refreshes at the start of their next turn." })
+        : makeEconPill("avail", "● Reaction", { title: "Reaction Available", body: "Available for Opportunity Attacks, Shield, Counterspell, or Readied actions." })
+
+      const moveCls = moved > speed ? "over" : (speed > 0 && moved === speed) ? "partial" : "avail"
+      const movePill = makeEconPill(moveCls, `Move ${moved}/${speed} ft`, {
+        title: `Turn Movement (${moved} / ${speed} ft)`,
+        subtitle: moved > speed ? "Exceeded base speed (Dash)" : `${Math.max(0, speed - moved)} ft remaining`,
+        body: "Movement can be split before and after actions/attacks. Resets automatically on next turn.",
+      })
+
+      const econBar = el("div", { className: "economy-bar" },
+        el("span", { className: "econ-actor", textContent: `${activeTurn.name}:` }),
+        actionPill,
+        bonusPill,
+        reactPill,
+        movePill,
+        ts.slotUsed ? makeEconPill("conc", "✦ Slot spent", { title: "Spell Slot Spent", subtitle: "2024 Rules", body: "One spell slot may be expended per turn (cantrips and off-turn reactions still allowed)." }) : null,
+      )
+      root.append(econBar)
+    }
 
     // Left column: Initiative ledger with Buff / Debuff / Concentration / Temp HP pills
     const ledger = el("ol")
@@ -1459,12 +1647,21 @@
         el("div", { className: "tag", textContent: `AC ${c.ac}` }),
       )
 
+      const rxSpentBadge = c.name !== current && c.turnState && c.turnState.reactionUsed
+        ? (() => {
+            const b = el("span", { className: "rx-spent", textContent: "✕R" })
+            const tipId = regTip({ title: `${c.name} — Reaction Spent`, body: "Already used their Reaction; cannot make an Opportunity Attack until their next turn." })
+            if (tipId) b.setAttribute("data-tip-id", tipId)
+            return b
+          })()
+        : null
+
       const row = el("li", {
         className: `row${c.name === current ? " current" : ""}${c.name === ui.selectedName ? " selected" : ""}${out ? " out" : ""}`,
         onclick: () => { ui.selectedName = ui.selectedName === c.name ? null : c.name; render(null) },
       },
         el("div", { className: "init", textContent: c.initiative }),
-        el("div", {}, el("span", { className: "name", textContent: c.name }), el("span", { className: "tag", textContent: tags }), bar, chips),
+        el("div", {}, el("span", { className: "name", textContent: c.name }), rxSpentBadge, el("span", { className: "tag", textContent: tags }), bar, chips),
         hp,
       )
       ledger.append(row)
