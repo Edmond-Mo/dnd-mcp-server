@@ -93,6 +93,7 @@ import {
   buildBattleMapAppPayload,
   generateEncounterMap,
   moveTokenInEncounter,
+  revealCombatantIntel,
   updateEncounterAoe,
   updateEncounterFog,
   updateEncounterMapObject,
@@ -195,10 +196,13 @@ const server = new McpServer(
       "",
       "DICE: every random or mechanical outcome comes from a tool, never from you. Tools that roll return a one-line result first " +
         "(\"d20 14 + 5 = 19 vs AC 15 → hit, 7 damage\"): narrate the story FIRST, then show that compact line in a subtle blockquote footer " +
-        "at the bottom of the turn below `---` (> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Omit the footer when " +
-        "no roll or secret occurred, and never print Harptos date/time stamps in chat turns (the side panel already displays the live clock).",
+        "at the bottom of the turn below `---` (> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Keep enemy hidden " +
+        "stats DM-only in chat too: for enemy targets omit unlearned exact AC and replace exact enemy HP fractions with qualitative wound states " +
+        "(Healthy / Wounded / Bloodied / Critical / Down), e.g. `> 🎲 *d20 14 + 5 = 19 → hit, 7 slashing → Goblin (Down)*`, while showing exact " +
+        "AC and HP for party members. Omit the footer when no roll or secret occurred, and never print Harptos date/time stamps in chat turns " +
+        "(the side panel already displays the live clock).",
       "",
-      "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight), then immediately infer kind/size/theme from the scene and call encounter_generate_map yourself so the player's Battle Map opens ready to play (never ask the player to pick a map; use encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog as the fight unfolds), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), add_condition / remove_condition for SRD conditions AND active combat buffs/debuffs (Bless, Shield of Faith, Dodging, Bane, Hex, Vexed, Sapped, etc., with roundsRemaining), next_turn to " +
+      "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight; pass visibleGear for notable observable enemy armor/weapons on ad-hoc foes), then immediately infer kind/size/theme from the scene and call encounter_generate_map yourself so the player's Battle Map opens ready to play (never ask the player to pick a map; use encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog as the fight unfolds, and encounter_reveal_intel when a player succeeds on a Study check or feature like Know Your Enemy to unlock enemy AC, speed, defenses, traits, or notes on the Battle Map), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), add_condition / remove_condition for SRD conditions AND active combat buffs/debuffs (Bless, Shield of Faith, Dodging, Bane, Hex, Vexed, Sapped, etc., with roundsRemaining), next_turn to " +
         "advance, get_encounter for state; a downed hero's turn is character_death_save; loot_creature target: \"all\" searches the bodies; end_encounter awards XP (its chaosDelta and logText replace set_campaign chaos and add_log_entry calls). award_xp pays XP for wins that " +
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
         "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
@@ -1967,6 +1971,13 @@ server.registerTool(
               .describe(
                 "Free-text allegiance label, e.g. \"party\"/\"enemies\" -- drives combat-over detection (get_encounter/next_turn's combatOver).",
               ),
+            visibleGear: z
+              .array(z.string().trim().min(1).max(60))
+              .max(12)
+              .optional()
+              .describe(
+                "Optional observable armor, weapons, or appearance cues visible at a glance on the Battle Map tooltip (auto-extracted for SRD monsters; helpful for ad-hoc foes or custom gear).",
+              ),
           }),
         )
         .default([])
@@ -2405,6 +2416,30 @@ server.registerTool(
   async input => {
     assertEncounterActive(currentEncounter)
     const { line, ...result } = updateEncounterFog(currentEncounter, input)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "encounter_reveal_intel",
+  {
+    title: "Reveal studied or observed enemy intel on the Battle Map",
+    description:
+      "Unlock hidden enemy details onto the player's immersive Battle Map inspect tooltip after a successful Study action (Arcana/Nature/Religion/History/Medicine check), class feature (e.g. Know Your Enemy), or clear in-play discovery. Exact AC, speed, damage defenses, special traits, full action list, extra visible gear, or a custom Study note can each be revealed individually.",
+    inputSchema: z.object({
+      name: z.string().trim().min(1).describe("Combatant name in the active encounter"),
+      exactAc: z.boolean().optional().describe("Reveal the combatant's exact Armor Class"),
+      exactSpeed: z.boolean().optional().describe("Reveal the combatant's full movement speed(s)"),
+      defenses: z.boolean().optional().describe("Reveal stat-block damage resistances, immunities, and vulnerabilities (or confirm none)"),
+      traits: z.boolean().optional().describe("Reveal stat-block special abilities and reactions"),
+      actions: z.boolean().optional().describe("Reveal all stat-block action names"),
+      visibleGear: z.array(z.string().trim().min(1).max(60)).max(12).optional().describe("Append observable gear/weapon items to the tooltip"),
+      note: z.string().trim().min(1).max(240).optional().describe("Append a short lore or tactical note unlocked by Study"),
+    }).strict(),
+  },
+  async input => {
+    assertEncounterActive(currentEncounter)
+    const { line, ...result } = revealCombatantIntel(currentEncounter, input)
     return reply(line, result)
   },
 )

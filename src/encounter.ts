@@ -70,6 +70,38 @@ export interface Combatant {
   speed?: number
   /** Optional 2D battle-map grid position (top-left cell occupied by this combatant's footprint). */
   position?: GridPosition
+  /** Tabletop-faithful intel observed or studied by the party during this fight (AC bounds, witnessed actions, observed defenses, Study notes). */
+  intel?: CombatantIntel
+}
+
+/** Player-discovered combat knowledge for an enemy (persisted in the encounter snapshot). */
+export interface CombatantIntel {
+  /** Custom observable gear/appearance tags supplied at encounter start or Study. */
+  visibleGear?: string[]
+  /** Highest missed attack total + 1 (non-nat-1, cover-adjusted) -> AC is at least this value. */
+  knownAcMin?: number
+  /** Lowest hitting attack total (non-nat-20, cover-adjusted) -> AC is at most this value. */
+  knownAcMax?: number
+  /** True once a Study check or class feature explicitly revealed exact AC. */
+  exactAcKnown?: boolean
+  /** True once a Study check or class feature explicitly revealed exact movement speed(s). */
+  exactSpeedKnown?: boolean
+  /** Highest distance (ft) this combatant has been observed moving in a single turn. */
+  observedMaxMoveFt?: number
+  /** Attack, spell, or special action names witnessed in play (or revealed via Study). */
+  observedActions?: string[]
+  /** Damage types observed (from attacks) or revealed (via Study) as resisted. */
+  observedResistances?: string[]
+  /** Damage types observed (from attacks) or revealed (via Study) as immune. */
+  observedImmunities?: string[]
+  /** Damage types observed (from attacks) or revealed (via Study) as vulnerable. */
+  observedVulnerabilities?: string[]
+  /** Special abilities or reactions revealed via Study (e.g. "Pack Tactics", "Parry"). */
+  revealedTraits?: string[]
+  /** True once all stat-block damage defenses were revealed via Study (even if none). */
+  defensesStudied?: boolean
+  /** Free-form lore or tactical notes uncovered by Study checks. */
+  notes?: string[]
 }
 
 /** One turn's action economy (see encounterService's spendTurnCost). */

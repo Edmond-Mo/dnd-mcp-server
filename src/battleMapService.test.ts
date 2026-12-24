@@ -5,14 +5,18 @@ import { Character } from "./character.js"
 import { deleteCharacter, exists as characterExists, save as saveCharacter } from "./characterStore.js"
 import { Encounter } from "./encounter.js"
 import {
+  applyEncounterDamage,
   buildBattleMapAppPayload,
   castSpell,
   changeCondition,
+  combatantWoundState,
   encounterAttack,
   endTurn,
+  formatKnownAc,
   generateEncounterMap,
   loadEncounterSnapshot,
   moveTokenInEncounter,
+  revealCombatantIntel,
   saveEncounterSnapshot,
   startEncounter,
   syncEncounterCombatant,
@@ -309,6 +313,144 @@ describe("encounter battle-map service integration", () => {
     } finally {
       if (characterExists(casterName)) deleteCharacter(casterName)
       if (characterExists(allyName)) deleteCharacter(allyName)
+    }
+  })
+
+  test("immersive tabletop mode masks enemy exact HP/AC, surfaces observable gear, tracks combat discovery, and supports Study reveals", () => {
+    const heroName = "ImmersiveScoutHero"
+    const hero = new Character({
+      name: heroName,
+      characterClass: "Fighter",
+      level: 1,
+      abilityScores: { str: 16, dex: 14, con: 14, int: 12, wis: 10, cha: 10 },
+      maxHP: 12,
+      ac: 16,
+      inventory: [
+        { name: "Chain Mail", equipped: true, slot: "armor" },
+        { name: "Longsword", equipped: true, slot: "weapon" },
+      ],
+    })
+    saveCharacter(hero)
+    try {
+      const enc = startEncounter(null, [
+        { name: heroName, modifier: 5, team: "party" },
+        { name: "Braided Sellsword", modifier: 1, monster: "Guard", team: "enemies", visibleGear: ["Frayed green cloak"] },
+        { name: "Bone Archer", modifier: 1, monster: "Skeleton", team: "enemies" },
+        { name: "Fen Hound", modifier: 1, monster: "Wolf", team: "enemies" },
+        { name: "Hooded Arcanist", modifier: 1, monster: "Mage", team: "enemies" },
+      ])
+      generateEncounterMap(enc, { kind: "wilderness", size: "small", seed: "intel-test", fogEnabled: false })
+
+      const initial = buildBattleMapAppPayload(enc)
+      const pHero = initial.encounter.combatants.find(c => c.name === heroName) as any
+      const pGuard = initial.encounter.combatants.find(c => c.name === "Braided Sellsword") as any
+      const pSkel = initial.encounter.combatants.find(c => c.name === "Bone Archer") as any
+      const pWolf = initial.encounter.combatants.find(c => c.name === "Fen Hound") as any
+      const pMage = initial.encounter.combatants.find(c => c.name === "Hooded Arcanist") as any
+
+      // Party keeps exact HP/AC/speed + equipped gear
+      assert.equal(pHero.isParty, true)
+      assert.equal(pHero.hp, 12)
+      assert.equal(pHero.maxHp, 12)
+      assert.equal(pHero.ac, 16)
+      assert.deepEqual(pHero.playerIntel.visibleArmor, ["Chain Mail"])
+      assert.deepEqual(pHero.playerIntel.visibleWeapons, ["Longsword"])
+
+      // Enemies mask exact HP, maxHp, ac, xp, monsterName, speed
+      assert.equal(pGuard.isParty, false)
+      assert.equal(pGuard.hp, undefined)
+      assert.equal(pGuard.maxHp, undefined)
+      assert.equal(pGuard.ac, undefined)
+      assert.equal(pGuard.xp, undefined)
+      assert.equal(pGuard.monsterName, undefined)
+      assert.equal(pGuard.speed, undefined)
+      assert.equal(pGuard.woundState, "Healthy")
+      assert.equal(pGuard.acDisplay, "?")
+      assert.equal(pGuard.exactAcKnown, false)
+
+      // Observable sight-line info: size, creatureType, armor, manufactured weapons (no natural attacks or Mage Armor spoiled)
+      assert.equal(pGuard.playerIntel.creatureType, "Humanoid")
+      assert.deepEqual(pGuard.playerIntel.visibleArmor, ["Chain Shirt", "Shield"])
+      assert.deepEqual(pGuard.playerIntel.visibleWeapons, ["Spear"])
+      assert.deepEqual(pGuard.playerIntel.visibleGear, ["Frayed green cloak"])
+
+      assert.equal(pWolf.playerIntel.creatureType, "Beast")
+      assert.deepEqual(pWolf.playerIntel.visibleArmor, ["Natural armor"])
+      assert.deepEqual(pWolf.playerIntel.visibleWeapons, []) // Bite is natural, not carried gear
+
+      assert.deepEqual(pMage.playerIntel.visibleArmor, ["Unarmored"]) // Does NOT spoil Mage Armor
+      assert.deepEqual(pMage.playerIntel.visibleWeapons, ["Dagger"])
+
+      assert.equal(pSkel.playerIntel.creatureType, "Undead")
+      assert.deepEqual(pSkel.playerIntel.visibleWeapons, ["Shortsword", "Shortbow"])
+
+      // Qualitative wound tiers + observed damage vulnerability/immunity
+      applyEncounterDamage(enc, "Bone Archer", 2, { damageType: "bludgeoning" }) // Skeleton (13 HP) vulnerable -> 4 dmg (9/13 = Wounded)
+      applyEncounterDamage(enc, "Bone Archer", 5, { damageType: "poison" }) // Immune -> 0 dmg
+      const afterDmg = buildBattleMapAppPayload(enc)
+      const pSkel2 = afterDmg.encounter.combatants.find(c => c.name === "Bone Archer") as any
+      assert.equal(pSkel2.woundState, "Wounded")
+      assert.deepEqual(pSkel2.playerIntel.observedVulnerabilities, ["bludgeoning"])
+      assert.deepEqual(pSkel2.playerIntel.observedImmunities, ["poison"])
+
+      // Wound state thresholds helper
+      assert.equal(combatantWoundState({ hp: 10, maxHp: 10 }), "Healthy")
+      assert.equal(combatantWoundState({ hp: 8, maxHp: 10 }), "Wounded")
+      assert.equal(combatantWoundState({ hp: 5, maxHp: 10 }), "Bloodied")
+      assert.equal(combatantWoundState({ hp: 2, maxHp: 10 }), "Critical")
+      assert.equal(combatantWoundState({ hp: 0, maxHp: 10 }), "Down")
+
+      // Enemy action witnessed in combat + AC deduction brackets
+      encounterAttack(enc, { attacker: "Braided Sellsword", target: heroName, action: "Spear" })
+      const guard = enc.combatantNamed("Braided Sellsword")
+      assert.deepEqual(guard.intel?.observedActions, ["Spear"])
+      guard.intel = { ...guard.intel, knownAcMin: 14, knownAcMax: 16 }
+      assert.deepEqual(formatKnownAc(guard), { acDisplay: "14–16", exactAcKnown: false })
+      guard.intel = { ...guard.intel, knownAcMin: 16, knownAcMax: 16 }
+      assert.deepEqual(formatKnownAc(guard), { acDisplay: "16", exactAcKnown: true })
+
+      // Recent events mask enemy exact HP "(X/Y)" -> "(Wounded)" while keeping party exact HP
+      enc.recordEvent({ actor: heroName, target: "Braided Sellsword", kind: "attack", summary: "hit Braided Sellsword for 5 (6/11)" })
+      enc.recordEvent({ actor: "Braided Sellsword", target: heroName, kind: "attack", summary: `hit ${heroName} for 4 (8/12)` })
+      const evPayload = buildBattleMapAppPayload(enc)
+      const enemyEv = evPayload.encounter.recentEvents.find(e => e.target === "Braided Sellsword" && e.summary.includes("for 5"))!
+      const heroEv = evPayload.encounter.recentEvents.find(e => e.target === heroName && e.summary.includes("for 4"))!
+      assert.equal(enemyEv.summary, "hit Braided Sellsword for 5 (Wounded)")
+      assert.equal(heroEv.summary, `hit ${heroName} for 4 (8/12)`)
+
+      // Study action reveal via revealCombatantIntel unlocks exact AC, speed, defenses, traits, and notes
+      const vBefore = enc.version
+      const study = revealCombatantIntel(enc, {
+        name: "Fen Hound",
+        exactAc: true,
+        exactSpeed: true,
+        defenses: true,
+        traits: true,
+        note: "Hunts in packs; watch for tripping bite.",
+      })
+      assert.equal(enc.version, vBefore + 1)
+      assert.match(study.line, /AC 13/)
+      const studiedPayload = buildBattleMapAppPayload(enc)
+      const pWolf2 = studiedPayload.encounter.combatants.find(c => c.name === "Fen Hound") as any
+      assert.equal(pWolf2.ac, 13)
+      assert.equal(pWolf2.acDisplay, "13")
+      assert.equal(pWolf2.exactAcKnown, true)
+      assert.equal(pWolf2.speed, 40)
+      assert.equal(pWolf2.playerIntel.defensesStudied, true)
+      assert.ok(pWolf2.playerIntel.revealedTraits.includes("Pack Tactics"))
+      assert.ok(pWolf2.playerIntel.notes.includes("Hunts in packs; watch for tripping bite."))
+
+      // Fog hides observable gear & creatureType of unseen foes
+      updateEncounterFog(enc, { enabled: true, clear: true, reveal: { id: "hero-only", x: 0, y: 0, w: 3, h: 3 } })
+      moveTokenInEncounter(enc, heroName, 1, 1)
+      moveTokenInEncounter(enc, "Hooded Arcanist", 18, 13)
+      const fogPayload = buildBattleMapAppPayload(enc)
+      const pMageHidden = fogPayload.encounter.combatants.find(c => c.name === "Hooded Arcanist") as any
+      assert.equal(pMageHidden.playerIntel.creatureType, undefined)
+      assert.deepEqual(pMageHidden.playerIntel.visibleArmor, [])
+      assert.deepEqual(pMageHidden.playerIntel.visibleWeapons, [])
+    } finally {
+      if (characterExists(heroName)) deleteCharacter(heroName)
     }
   })
 })

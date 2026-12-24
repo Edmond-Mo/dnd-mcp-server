@@ -98,15 +98,27 @@
   li.selected { outline: 2px solid var(--good); }
   li.out { opacity: .52; }
   .init { font-family: var(--font-mono); color: var(--ink-soft); text-align: right; font-size: 12px; padding-top: 1px; }
-  .name { font-weight: 600; }
+  .name { font-weight: 600; border-bottom: 1px dotted transparent; }
+  .name[data-tip-id]:hover { border-bottom-color: var(--accent); }
   .tag { font-size: 11px; color: var(--ink-soft); margin-left: 5px; }
   .bar { height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 4px; display: flex; }
   .bar > span.hp-fill { display: block; height: 100%; background: var(--good); }
+  .bar.wounded > span.hp-fill { background: #9ab96a; }
   .bar.bloodied > span.hp-fill { background: var(--warn); }
+  .bar.critical > span.hp-fill { background: var(--danger); }
   .bar.down > span.hp-fill { background: var(--danger); }
   .hp { font-family: var(--font-mono); white-space: nowrap; text-align: right; font-size: 12px; }
   .hp button { font: inherit; width: 20px; height: 20px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); border-radius: 4px; cursor: pointer; padding: 0; }
   .hp button:hover { border-color: var(--accent); }
+  .wound-pill {
+    display: inline-block; font-family: var(--font-body); font-size: 11px; font-weight: 700;
+    padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); letter-spacing: .01em;
+  }
+  .wound-pill.healthy { background: var(--buff-bg); color: var(--buff-fg); border-color: var(--buff-bd); }
+  .wound-pill.wounded { background: rgba(154,185,106,0.16); color: #9ec46a; border-color: rgba(154,185,106,0.42); }
+  .wound-pill.bloodied { background: var(--temp-bg); color: var(--temp-fg); border-color: var(--temp-bd); }
+  .wound-pill.critical, .wound-pill.down { background: var(--debuff-bg); color: var(--debuff-fg); border-color: var(--debuff-bd); }
+  .ac-unk { color: var(--ink-soft); opacity: 0.85; }
 
   /* Color-coded Buff / Debuff / Concentration / Temp HP chips */
   .chips { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
@@ -553,7 +565,40 @@
   }
 
   function isPartyCombatant(c) {
-    return Boolean(c && (c.isPersistedCharacter || (c.team || "").toLowerCase() === "party"))
+    if (!c) return false
+    if (typeof c.isParty === "boolean") return c.isParty
+    return Boolean(c.isPersistedCharacter || (c.team || "").toLowerCase() === "party")
+  }
+
+  function isCombatantDown(c) {
+    if (!c) return false
+    if (c.isDead || c.isDown) return true
+    return typeof c.hp === "number" && c.hp <= 0
+  }
+
+  function woundVisual(c) {
+    if (isPartyCombatant(c) && typeof c.hp === "number" && typeof c.maxHp === "number") {
+      const down = c.hp <= 0
+      const ratio = c.maxHp > 0 ? Math.max(0, Math.min(1, c.hp / c.maxHp)) : 0
+      const label = c.isDead ? "Dead" : down ? "Dying" : ratio <= 0.25 ? "Critical" : ratio <= 0.5 ? "Bloodied" : ratio < 1 ? "Wounded" : "Healthy"
+      const cls = down ? "down" : ratio <= 0.25 ? "critical" : ratio <= 0.5 ? "bloodied" : ratio < 1 ? "wounded" : "healthy"
+      const color = down || ratio <= 0.25 ? "#d9534f" : ratio <= 0.5 ? "#e0a83b" : "#66bb88"
+      return { label, cls, pct: ratio * 100, color }
+    }
+    const ws = String(c.woundState || (isCombatantDown(c) ? "Down" : "Healthy"))
+    switch (ws) {
+      case "Dead":
+      case "Down":
+        return { label: ws, cls: "down", pct: 0, color: "#d9534f" }
+      case "Critical":
+        return { label: "Critical", cls: "critical", pct: 20, color: "#d9534f" }
+      case "Bloodied":
+        return { label: "Bloodied", cls: "bloodied", pct: 45, color: "#e0a83b" }
+      case "Wounded":
+        return { label: "Wounded", cls: "wounded", pct: 72, color: "#9ab96a" }
+      default:
+        return { label: "Healthy", cls: "healthy", pct: 100, color: "#66bb88" }
+    }
   }
 
   function isTokenRevealed(c, fog) {
@@ -707,24 +752,73 @@
   }
 
   function buildTokenTooltip(c, bm) {
+    const party = isPartyCombatant(c)
+    const vis = isCombatantVisible(c, bm)
+    const down = isCombatantDown(c)
+    const wv = woundVisual(c)
+    const intel = c.playerIntel || {}
     const { buffs, debuffs } = combatantEffects(c)
+
+    const acLabel = party
+      ? `AC ${c.ac}`
+      : `AC ${c.acDisplay || intel.acDisplay || "?"}`
     const meta = [
-      { text: `HP ${c.hp}/${c.maxHp}` },
-      { text: `AC ${c.ac}` },
+      party && typeof c.hp === "number"
+        ? { text: `HP ${c.hp}/${c.maxHp}` }
+        : { text: wv.label, cls: wv.cls === "healthy" ? "buff" : (wv.cls === "critical" || wv.cls === "down" ? "debuff" : "") },
+      { text: acLabel },
+      ...(intel.knownSpeed ? [{ text: `Speed ${intel.knownSpeed}` }] : (intel.observedMaxMoveFt ? [{ text: `Seen ${intel.observedMaxMoveFt} ft/turn` }] : [])),
       ...(c.tempHp ? [{ text: `🛡 +${c.tempHp} Temp` }] : []),
-      ...(c.position ? [{ text: `(${c.position.x}, ${c.position.y})` }] : []),
+      ...(vis && c.position ? [{ text: `(${c.position.x}, ${c.position.y})` }] : []),
       ...(c.concentratingOn ? [{ text: `◎ ${c.concentratingOn}`, cls: "conc" }] : []),
       ...buffs.map(b => ({ text: `▲ ${formatCondShort(b)}`, cls: "buff" })),
       ...debuffs.map(d => ({ text: `▼ ${formatCondShort(d)}`, cls: "debuff" })),
     ]
+
     const bodyLines = []
+    if (vis) {
+      const armorList = intel.visibleArmor || []
+      const weaponList = intel.visibleWeapons || []
+      const extraGear = intel.visibleGear || []
+      if (armorList.length) bodyLines.push(`Armor: ${armorList.join(", ")}`)
+      if (weaponList.length) bodyLines.push(`Weapons: ${weaponList.join(", ")}`)
+      if (extraGear.length) bodyLines.push(`Gear: ${extraGear.join(", ")}`)
+    }
+    if (!party) {
+      if (intel.observedActions && intel.observedActions.length) {
+        bodyLines.push(`Witnessed: ${intel.observedActions.join(", ")}`)
+      }
+      const defParts = []
+      if (intel.observedVulnerabilities && intel.observedVulnerabilities.length) defParts.push(`Vulnerable: ${intel.observedVulnerabilities.join(", ")}`)
+      if (intel.observedResistances && intel.observedResistances.length) defParts.push(`Resistant: ${intel.observedResistances.join(", ")}`)
+      if (intel.observedImmunities && intel.observedImmunities.length) defParts.push(`Immune: ${intel.observedImmunities.join(", ")}`)
+      if (defParts.length) bodyLines.push(defParts.join(" · "))
+      else if (intel.defensesStudied) bodyLines.push("Defenses studied: None")
+      if (intel.revealedTraits && intel.revealedTraits.length) {
+        bodyLines.push(`Traits: ${intel.revealedTraits.join(", ")}`)
+      }
+      if (intel.notes && intel.notes.length) {
+        for (const n of intel.notes) bodyLines.push(`Study: ${n}`)
+      }
+    }
     if (c.concentratingOn) bodyLines.push(`Concentration: ${c.concentratingOn}`)
     if (c.tempHp && c.tempHpSource) bodyLines.push(`Temp HP: +${c.tempHp} (${c.tempHpSource})`)
     for (const b of buffs) bodyLines.push(`▲ ${formatCondShort(b)}: ${describeCondition(b)}`)
     for (const d of debuffs) bodyLines.push(`▼ ${formatCondShort(d)}: ${describeCondition(d)}`)
+    if (!party && vis && !intel.defensesStudied && !(intel.revealedTraits && intel.revealedTraits.length) && !(intel.notes && intel.notes.length)) {
+      bodyLines.push("Use Study action (Arcana/Nature/History/etc.) to learn hidden defenses or traits.")
+    }
+
+    const subtitleParts = party
+      ? ["Party", c.sizeCategory || ""].filter(Boolean)
+      : vis
+        ? [c.sizeCategory || "", intel.creatureType || "Foe"].filter(Boolean)
+        : ["Unseen Foe"]
+    if (down) subtitleParts.push(c.isDead ? "Dead" : "Down")
+
     return {
       title: c.name,
-      subtitle: `${isPartyCombatant(c) ? "Party" : "Combatant"}${c.sizeCategory ? ` · ${c.sizeCategory}` : ""}${c.hp <= 0 ? (c.isDead ? " · Dead" : " · Down") : ""}`,
+      subtitle: subtitleParts.join(" · "),
       meta,
       body: bodyLines.length ? bodyLines.join("\n") : undefined,
     }
@@ -835,7 +929,7 @@
     const hudBadge = el("div", {
       className: "map-badge",
       textContent: ui.mode === "move"
-        ? "Drag tokens · Drag map to pan · Scroll to zoom · Hover tokens for buffs/debuffs"
+        ? "Drag tokens · Drag map to pan · Scroll to zoom · Hover tokens/names to inspect gear & effects"
         : ui.mode === "ruler"
           ? "Drag to measure 5e distance"
           : "Click/drag to preview AoE template",
@@ -1033,8 +1127,9 @@
       const r = (box * scale) / 2
       const isCurrent = c.name === currentName
       const isSelected = c.name === ui.selectedName
-      const down = c.hp <= 0
-      const ratio = c.maxHp > 0 ? Math.max(0, Math.min(1, c.hp / c.maxHp)) : 0
+      const down = isCombatantDown(c)
+      const wv = woundVisual(c)
+      const ratio = wv.pct / 100
       const fill = isParty ? "#2d4a3e" : "#5a262a"
       const stroke = isCurrent ? "#f5c451" : isParty ? "#d49b54" : "#d96b6b"
       const { buffs, debuffs } = combatantEffects(c)
@@ -1103,17 +1198,17 @@
         g.append(bt)
       }
 
-      // Compact HP + Temp HP bar beneath token
+      // Compact HP + Temp HP bar beneath token (exact for party, qualitative tier for enemies)
       const bw = Math.max(24, Math.min(box - 4, r * 1.85))
       const bh = 4
       const by = r + 3
-      const barColor = down ? "#d9534f" : ratio <= 0.5 ? "#e0a83b" : "#66bb88"
+      const barColor = wv.color
       g.append(svgEl("rect", { x: -bw / 2, y: by, width: bw, height: bh, rx: 2, fill: "#11151d", "pointer-events": "none" }))
       if (ratio > 0) {
         g.append(svgEl("rect", { x: -bw / 2, y: by, width: bw * ratio, height: bh, rx: 2, fill: barColor, "pointer-events": "none" }))
       }
-      if (c.tempHp > 0 && c.maxHp > 0) {
-        const tempW = Math.min(bw, Math.max(4, bw * (c.tempHp / c.maxHp)))
+      if (c.tempHp > 0) {
+        const tempW = c.maxHp > 0 ? Math.min(bw, Math.max(4, bw * (c.tempHp / c.maxHp))) : Math.max(6, bw * 0.35)
         g.append(svgEl("rect", { x: -bw / 2, y: by + bh + 1, width: tempW, height: 2.5, rx: 1.2, fill: "#e8c068", "pointer-events": "none" }))
       }
 
@@ -1520,7 +1615,8 @@
     const activeTurn = state.currentTurn
     if (activeTurn && isCombatantVisible(activeTurn, state.battleMap)) {
       const ts = activeTurn.turnState || {}
-      const speed = typeof activeTurn.speed === "number" ? activeTurn.speed : 30
+      const activeIsParty = isPartyCombatant(activeTurn)
+      const knownSpeed = typeof activeTurn.speed === "number" ? activeTurn.speed : null
       const moved = ts.movementUsedFt || 0
       const makeEconPill = (cls, text, tip) => {
         const node = el("span", { className: `econ-pill ${cls}`, textContent: text })
@@ -1528,7 +1624,7 @@
         if (id) node.setAttribute("data-tip-id", id)
         return node
       }
-      const actionPill = ts.attacksLeft > 0
+      const actionPill = activeIsParty && ts.attacksLeft > 0
         ? makeEconPill("partial", `● Action (${ts.attacksLeft} atk left)`, {
             title: "Attack Action In Progress",
             subtitle: `${ts.attacksLeft} attack${ts.attacksLeft === 1 ? "" : "s"} remaining`,
@@ -1536,7 +1632,7 @@
           })
         : ts.actionUsed
           ? makeEconPill("spent", "✓ Action", { title: "Action Spent", body: ts.actionName ? `Used this turn: ${ts.actionName}.` : "Main Action has been used this turn." })
-          : makeEconPill("avail", "● Action", { title: "Action Available", body: "Attack, Cast a Spell, Dash, Disengage, Dodge, Help, Hide, Ready, or Use an Object." })
+          : makeEconPill("avail", "● Action", { title: "Action Available", body: "Attack, Cast a Spell, Dash, Disengage, Dodge, Help, Hide, Ready, Study, or Use an Object." })
 
       const bonusPill = ts.bonusUsed
         ? makeEconPill("spent", "✓ Bonus", { title: "Bonus Action Spent", body: "Bonus Action has been used this turn." })
@@ -1546,12 +1642,21 @@
         ? makeEconPill("spent", "✓ Reaction", { title: "Reaction Spent", body: "Reaction already spent; refreshes at the start of their next turn." })
         : makeEconPill("avail", "● Reaction", { title: "Reaction Available", body: "Available for Opportunity Attacks, Shield, Counterspell, or Readied actions." })
 
-      const moveCls = moved > speed ? "over" : (speed > 0 && moved === speed) ? "partial" : "avail"
-      const movePill = makeEconPill(moveCls, `Move ${moved}/${speed} ft`, {
-        title: `Turn Movement (${moved} / ${speed} ft)`,
-        subtitle: moved > speed ? "Exceeded base speed (Dash)" : `${Math.max(0, speed - moved)} ft remaining`,
-        body: "Movement can be split before and after actions/attacks. Resets automatically on next turn.",
-      })
+      const moveCls = knownSpeed !== null
+        ? (moved > knownSpeed ? "over" : (knownSpeed > 0 && moved === knownSpeed) ? "partial" : "avail")
+        : (moved > 0 ? "partial" : "avail")
+      const moveLabel = knownSpeed !== null ? `Move ${moved}/${knownSpeed} ft` : `Moved ${moved} ft`
+      const movePill = makeEconPill(moveCls, moveLabel, knownSpeed !== null
+        ? {
+            title: `Turn Movement (${moved} / ${knownSpeed} ft)`,
+            subtitle: moved > knownSpeed ? "Exceeded base speed (Dash)" : `${Math.max(0, knownSpeed - moved)} ft remaining`,
+            body: "Movement can be split before and after actions/attacks. Resets automatically on next turn.",
+          }
+        : {
+            title: `Observed Movement (${moved} ft)`,
+            subtitle: "Enemy base speed not yet studied",
+            body: "Tracks distance this foe has moved on their current turn without spoiling hidden speed.",
+          })
 
       const econBar = el("div", { className: "economy-bar" },
         el("span", { className: "econ-actor", textContent: `${activeTurn.name}:` }),
@@ -1564,15 +1669,16 @@
       root.append(econBar)
     }
 
-    // Left column: Initiative ledger with Buff / Debuff / Concentration / Temp HP pills
+    // Left column: Initiative ledger with Buff / Debuff / Concentration / Temp HP pills & Immersive Enemy Masking
     const ledger = el("ol")
     for (const c of state.combatants) {
+      const party = isPartyCombatant(c)
       const vis = isCombatantVisible(c, state.battleMap)
-      const down = c.hp <= 0
-      const out = down && (!c.isPersistedCharacter || c.isDead)
-      const ratio = c.maxHp > 0 ? Math.max(0, c.hp) / c.maxHp : 0
-      const bar = el("div", { className: `bar${down ? " down" : ratio <= 0.5 ? " bloodied" : ""}` },
-        el("span", { className: "hp-fill", style: `width:${ratio * 100}%` }),
+      const down = isCombatantDown(c)
+      const out = down && (!party || c.isDead)
+      const wv = woundVisual(c)
+      const bar = el("div", { className: `bar ${wv.cls}` },
+        el("span", { className: "hp-fill", style: `width:${wv.pct}%` }),
       )
 
       const chips = el("div", { className: "chips" })
@@ -1640,12 +1746,29 @@
         dist !== null ? `${dist}ft` : "",
       ].filter(Boolean).join(" · ")
 
-      const hp = el("div", { className: "hp" },
-        el("button", { textContent: "−", title: "1 damage", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: -1 }) } }),
-        ` ${c.hp}/${c.maxHp} `,
-        el("button", { textContent: "+", title: "Heal 1", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: 1 }) } }),
-        el("div", { className: "tag", textContent: `AC ${c.ac}` }),
-      )
+      const hp = party && typeof c.hp === "number"
+        ? el("div", { className: "hp" },
+            el("button", { textContent: "−", title: "1 damage", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: -1 }) } }),
+            ` ${c.hp}/${c.maxHp} `,
+            el("button", { textContent: "+", title: "Heal 1", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: 1 }) } }),
+            el("div", { className: "tag", textContent: `AC ${c.ac}` }),
+          )
+        : (() => {
+            const acStr = c.acDisplay || (c.playerIntel && c.playerIntel.acDisplay) || "?"
+            const acNode = el("div", { className: `tag${c.exactAcKnown ? "" : " ac-unk"}`, textContent: `AC ${acStr}` })
+            const acTip = regTip({
+              title: `${c.name} — Armor Class (${acStr})`,
+              subtitle: c.exactAcKnown ? "Exact AC known" : "Deduced from combat rolls",
+              body: c.exactAcKnown
+                ? "Exact Armor Class learned via combat deduction or a Study check."
+                : "Exact enemy AC is hidden in immersive mode. Attack rolls automatically narrow the range (or use the Study action).",
+            })
+            if (acTip) acNode.setAttribute("data-tip-id", acTip)
+            return el("div", { className: "hp" },
+              el("span", { className: `wound-pill ${wv.cls}`, textContent: wv.label }),
+              acNode,
+            )
+          })()
 
       const rxSpentBadge = c.name !== current && c.turnState && c.turnState.reactionUsed
         ? (() => {
@@ -1656,12 +1779,16 @@
           })()
         : null
 
+      const rowTipId = regTip(buildTokenTooltip(c, state.battleMap))
+      const nameNode = el("span", { className: "name", textContent: c.name })
+      if (rowTipId) nameNode.setAttribute("data-tip-id", rowTipId)
+
       const row = el("li", {
         className: `row${c.name === current ? " current" : ""}${c.name === ui.selectedName ? " selected" : ""}${out ? " out" : ""}`,
         onclick: () => { ui.selectedName = ui.selectedName === c.name ? null : c.name; render(null) },
       },
         el("div", { className: "init", textContent: c.initiative }),
-        el("div", {}, el("span", { className: "name", textContent: c.name }), rxSpentBadge, el("span", { className: "tag", textContent: tags }), bar, chips),
+        el("div", {}, nameNode, rxSpentBadge, el("span", { className: "tag", textContent: tags }), bar, chips),
         hp,
       )
       ledger.append(row)

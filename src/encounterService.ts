@@ -27,7 +27,7 @@ import {
 import { addItemFromCatalog } from "./characterBuilder.js"
 import { exists, loadOrThrow, save, slugify } from "./characterStore.js"
 import { DEFAULT_CHAOS, makeImmune, parseDamageNotation, rollCheck, rollD20, rollDamage, rollNotation, type CheckResult, type DamageRollResult } from "./dice.js"
-import { Encounter, suggestEncounterDifficulty, type CombatEvent, type Combatant, type EncounterDifficulty, type EncounterSnapshot, type MovementTrail, type TurnState } from "./encounter.js"
+import { Encounter, suggestEncounterDifficulty, type CombatEvent, type Combatant, type CombatantIntel, type EncounterDifficulty, type EncounterSnapshot, type MovementTrail, type TurnState } from "./encounter.js"
 import { fuzzyMatch } from "./fuzzyMatch.js"
 import { dataDir } from "./paths.js"
 import { generateHoard, inventoryName, lootCreature, lootTables, type CreatureLoot, type Hoard, type HoardSize, type LootItem } from "./loot.js"
@@ -50,6 +50,8 @@ export interface CombatantInput {
   xp?: number
   monster?: string
   team?: string
+  /** Optional observable gear/appearance cues visible at a glance (e.g. ["Rusty chain shirt", "Hooked spear"]). */
+  visibleGear?: string[]
 }
 
 /**
@@ -142,6 +144,7 @@ export function resolveCombatant(c: CombatantInput): Combatant {
     }
     const rawWalk = monster.speed?.walk ?? monster.speed?.fly ?? monster.speed?.swim
     const parsedSpeed = typeof rawWalk === "number" ? rawWalk : typeof rawWalk === "string" ? Number.parseInt(rawWalk, 10) : NaN
+    const visibleGear = c.visibleGear?.map(g => g.trim()).filter(Boolean)
     return {
       name: c.name,
       hp: monster.hit_points,
@@ -154,12 +157,14 @@ export function resolveCombatant(c: CombatantInput): Combatant {
       team: c.team,
       sizeCategory: monster.size,
       speed: Number.isFinite(parsedSpeed) && parsedSpeed > 0 ? parsedSpeed : 30,
+      ...(visibleGear?.length ? { intel: { visibleGear } } : {}),
     }
   }
   if (c.hp === undefined || c.maxHp === undefined || c.ac === undefined) {
     throw new Error(`Ad-hoc combatant "${c.name}" must have hp, maxHp, and ac defined (or a monster name).`)
   }
   assertAdHocStats(c)
+  const visibleGear = c.visibleGear?.map(g => g.trim()).filter(Boolean)
   return {
     name: c.name,
     hp: c.hp,
@@ -169,6 +174,7 @@ export function resolveCombatant(c: CombatantInput): Combatant {
     isPersistedCharacter: false,
     xp: c.xp ?? 0,
     team: c.team,
+    ...(visibleGear?.length ? { intel: { visibleGear } } : {}),
   }
 }
 
@@ -356,6 +362,7 @@ export function applyEncounterDamage(
   const target = encounter.combatantNamed(name)
   if (!target.isPersistedCharacter) {
     const own = options?.damageType ? defenseAgainst(target, options.damageType) : NO_DEFENSE
+    if (options?.damageType && amount > 0) recordObservedDefense(target, options.damageType, own)
     const scaled = own.immune ? 0 : rollDamage(String(amount), false, own.vulnerable, own.resistant).total
     return encounter.applyDamage(name, scaled)
   }
@@ -694,9 +701,11 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
   const targetCharacter = target.isPersistedCharacter ? loadOrThrow(target.name) : undefined
   const targetResistances = targetCharacter?.resistances() ?? []
   const conditionalDefenses = new Set<string>()
+  const observedDefenseChecks: Array<{ type: string; def: Defense }> = []
   const defense = (type: string): Defense => {
     const own = defenseAgainst(target, type, targetResistances)
     if (own.conditional) conditionalDefenses.add(own.conditional)
+    if (!target.isPersistedCharacter && type.trim()) observedDefenseChecks.push({ type, def: own })
     return own
   }
   const defended = (type: string) => withOverrides(defense(type), input)
@@ -825,6 +834,36 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
   }
 
   const updated: Combatant & { concentrationCheck?: string } = damageTotal > 0 ? applyEncounterDamage(encounter, target.name, damageTotal, { critical: attack?.damage?.critical }) : target
+
+  // Record tabletop-faithful observable combat intel (witnessed actions, deduced AC range, triggered resistances)
+  let intelChanged = false
+  if (!attacker.isPersistedCharacter) {
+    const witnessedAction = input.spellAction?.name ?? input.action
+    if (witnessedAction && recordObservedAction(attacker, witnessedAction)) intelChanged = true
+    const block = statBlockFor(attacker)
+    if (
+      attacker.turnState?.actionUsed &&
+      block?.actions.some(a => a.name.toLowerCase() === "multiattack") &&
+      recordObservedAction(attacker, "Multiattack")
+    ) {
+      intelChanged = true
+    }
+  }
+  if (!target.isPersistedCharacter) {
+    if (attack && !attack.roll.isCriticalMiss && !attack.roll.isCriticalHit) {
+      if (recordObservedAcRoll(target, attack.roll.total - cover, attack.hit)) intelChanged = true
+    }
+    if (damageTotal > 0 || observedDefenseChecks.some(c => c.def.immune)) {
+      for (const check of observedDefenseChecks) {
+        if (recordObservedDefense(target, check.type, check.def)) intelChanged = true
+      }
+    }
+  }
+  if (damageTotal === 0 && intelChanged) {
+    // Ensure ui_get_battle_map polling picks up AC deductions / witnessed actions even on a miss
+    encounter.version++
+  }
+
   if (!input.spellAction) {
     const summary = attack
       ? attack.hit
@@ -1664,6 +1703,9 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
     if (encounter.getCurrentTurn().name === combatant.name) {
       movementUsedFt = (combatant.turnState?.movementUsedFt ?? 0) + movedFt
       combatant.turnState = { ...combatant.turnState, movementUsedFt }
+      if (!combatant.isPersistedCharacter) recordObservedMovement(combatant, movementUsedFt)
+    } else if (!combatant.isPersistedCharacter) {
+      recordObservedMovement(combatant, movedFt)
     }
     encounter.recordEvent({
       actor: combatant.name,
@@ -1868,7 +1910,287 @@ export function updateEncounterFog(encounter: Encounter, input: FogUpdateInput) 
   return { line, fog: map.fog, version: encounter.version }
 }
 
-/** Build the full UI payload for the MCP App (includes deterministically rendered SVG, AoE hit lists, and fog-filtered movement trails & recent combat events). */
+/* -- Tabletop-faithful enemy intel & player-facing Battle Map masking -- */
+
+export type WoundState = "Healthy" | "Wounded" | "Bloodied" | "Critical" | "Down" | "Dead"
+
+export function woundStateFromNumbers(hp: number, maxHp: number, isDead = false): WoundState {
+  if (isDead) return "Dead"
+  if (hp <= 0) return "Down"
+  if (hp >= maxHp) return "Healthy"
+  const ratio = maxHp > 0 ? hp / maxHp : 0
+  if (ratio <= 0.25) return "Critical"
+  if (ratio <= 0.5) return "Bloodied"
+  return "Wounded"
+}
+
+export function combatantWoundState(c: Pick<Combatant, "hp" | "maxHp" | "isDead">): WoundState {
+  return woundStateFromNumbers(c.hp, c.maxHp, Boolean(c.isDead))
+}
+
+function pushUniqueCI(list: string[], value: string): boolean {
+  const clean = value.trim()
+  if (!clean) return false
+  if (list.some(v => v.toLowerCase() === clean.toLowerCase())) return false
+  list.push(clean)
+  return true
+}
+
+function ensureIntel(c: Combatant): CombatantIntel {
+  if (!c.intel) c.intel = {}
+  return c.intel
+}
+
+function recordObservedAction(c: Combatant, actionName: string): boolean {
+  const intel = ensureIntel(c)
+  if (!intel.observedActions) intel.observedActions = []
+  return pushUniqueCI(intel.observedActions, actionName)
+}
+
+function recordObservedDefense(c: Combatant, damageType: string, def: Defense): boolean {
+  const clean = damageType.trim().toLowerCase()
+  if (!clean) return false
+  let changed = false
+  if (def.immune) {
+    const intel = ensureIntel(c)
+    if (!intel.observedImmunities) intel.observedImmunities = []
+    if (pushUniqueCI(intel.observedImmunities, clean)) changed = true
+  } else if (def.resistant) {
+    const intel = ensureIntel(c)
+    if (!intel.observedResistances) intel.observedResistances = []
+    if (pushUniqueCI(intel.observedResistances, clean)) changed = true
+  } else if (def.vulnerable) {
+    const intel = ensureIntel(c)
+    if (!intel.observedVulnerabilities) intel.observedVulnerabilities = []
+    if (pushUniqueCI(intel.observedVulnerabilities, clean)) changed = true
+  }
+  return changed
+}
+
+function recordObservedAcRoll(c: Combatant, effectiveTotal: number, hit: boolean): boolean {
+  const intel = ensureIntel(c)
+  let changed = false
+  if (hit) {
+    // A hit proves AC <= effectiveTotal (clamped to never dip below real AC due to transient cover/buff shifts)
+    const upper = Math.max(c.ac, effectiveTotal)
+    if (intel.knownAcMax === undefined || upper < intel.knownAcMax) {
+      intel.knownAcMax = upper
+      changed = true
+    }
+    if (intel.knownAcMin !== undefined && intel.knownAcMin > intel.knownAcMax) {
+      intel.knownAcMin = undefined
+      changed = true
+    }
+  } else {
+    // A miss proves AC >= effectiveTotal + 1
+    const lower = Math.min(c.ac, effectiveTotal + 1)
+    if (intel.knownAcMin === undefined || lower > intel.knownAcMin) {
+      intel.knownAcMin = lower
+      changed = true
+    }
+    if (intel.knownAcMax !== undefined && intel.knownAcMin > intel.knownAcMax) {
+      intel.knownAcMax = undefined
+      changed = true
+    }
+  }
+  return changed
+}
+
+function recordObservedMovement(c: Combatant, movementUsedFt: number): boolean {
+  if (movementUsedFt <= 0) return false
+  const intel = ensureIntel(c)
+  if (intel.observedMaxMoveFt === undefined || movementUsedFt > intel.observedMaxMoveFt) {
+    intel.observedMaxMoveFt = movementUsedFt
+    return true
+  }
+  return false
+}
+
+export function formatKnownAc(c: Combatant): { acDisplay: string; exactAcKnown: boolean } {
+  const intel = c.intel
+  if (intel?.exactAcKnown) return { acDisplay: String(c.ac), exactAcKnown: true }
+  const min = intel?.knownAcMin
+  const max = intel?.knownAcMax
+  if (min !== undefined && max !== undefined) {
+    if (min >= max) return { acDisplay: String(c.ac), exactAcKnown: true }
+    return { acDisplay: `${min}–${max}`, exactAcKnown: false }
+  }
+  if (min !== undefined) return { acDisplay: `${min}+`, exactAcKnown: false }
+  if (max !== undefined) return { acDisplay: `≤${max}`, exactAcKnown: false }
+  return { acDisplay: "?", exactAcKnown: false }
+}
+
+const MANUFACTURED_WEAPON_RE =
+  /\b(club|greatclub|dagger|handaxe|javelin|hammer|mace|quarterstaff|staff|sickle|spear|crossbow|dart|shortbow|longbow|bow|sling|battleaxe|greataxe|axe|flail|glaive|greatsword|longsword|shortsword|sword|halberd|lance|maul|morningstar|pike|rapier|scimitar|trident|war\s*pick|pick|warhammer|whip|blowgun|net|knife|blade|pitchfork|scythe|harpoon|musket|pistol|rock|boulder|torch|cutlass|saber|sabre|falchion|katana|cudgel|rod)\b/i
+
+function capitalizeWords(text: string): string {
+  return text.trim().replace(/\b[a-z]/g, ch => ch.toUpperCase())
+}
+
+interface ObservableMonsterInfo {
+  creatureType?: string
+  visibleArmor: string[]
+  visibleWeapons: string[]
+  speedText?: string
+}
+
+function extractObservableMonsterInfo(monsterName?: string): ObservableMonsterInfo {
+  if (!monsterName) return { visibleArmor: [], visibleWeapons: [] }
+  try {
+    const raw = findMonsterExact(monsterName) as {
+      type?: string
+      armor_class?: Array<{ type?: string; value?: number; desc?: string; armor?: Array<{ name: string }> }>
+      speed?: Record<string, string | number>
+      actions?: Array<{ name: string; desc?: string }>
+    }
+    const creatureType = raw.type ? capitalizeWords(raw.type) : undefined
+    const visibleArmor: string[] = []
+    const acEntry = raw.armor_class?.[0]
+    if (acEntry) {
+      if (acEntry.type === "armor") {
+        if (Array.isArray(acEntry.armor) && acEntry.armor.length > 0) {
+          for (const a of acEntry.armor) pushUniqueCI(visibleArmor, a.name)
+        } else if (acEntry.desc) {
+          pushUniqueCI(visibleArmor, capitalizeWords(acEntry.desc))
+        }
+      } else if (acEntry.type === "natural") {
+        visibleArmor.push("Natural armor")
+      } else if (acEntry.type === "dex" || acEntry.type === "spell") {
+        // Do not spoil hidden Mage Armor unless it is visibly tracked as an active buff
+        visibleArmor.push("Unarmored")
+      }
+    }
+    const visibleWeapons: string[] = []
+    for (const act of raw.actions ?? []) {
+      if (typeof act.desc === "string" && /\bweapon attack:/i.test(act.desc) && MANUFACTURED_WEAPON_RE.test(act.name)) {
+        pushUniqueCI(visibleWeapons, act.name)
+      }
+    }
+    const speedText = raw.speed
+      ? Object.entries(raw.speed)
+          .map(([mode, val]) => `${mode} ${val}`)
+          .join(", ")
+      : undefined
+    return { creatureType, visibleArmor, visibleWeapons, speedText }
+  } catch {
+    return { visibleArmor: [], visibleWeapons: [] }
+  }
+}
+
+function extractPartyVisibleGear(name: string): { visibleArmor: string[]; visibleWeapons: string[] } {
+  try {
+    const char = loadOrThrow(name)
+    const visibleArmor: string[] = []
+    const visibleWeapons: string[] = []
+    for (const item of char.inventory) {
+      if (!item.equipped) continue
+      if (item.slot === "armor" || item.slot === "shield") pushUniqueCI(visibleArmor, item.name)
+      else if (item.slot === "weapon" || MANUFACTURED_WEAPON_RE.test(item.name)) pushUniqueCI(visibleWeapons, item.name)
+    }
+    return { visibleArmor, visibleWeapons }
+  } catch {
+    return { visibleArmor: [], visibleWeapons: [] }
+  }
+}
+
+export interface RevealIntelInput {
+  name: string
+  exactAc?: boolean
+  exactSpeed?: boolean
+  defenses?: boolean
+  traits?: boolean
+  actions?: boolean
+  visibleGear?: string[]
+  note?: string
+}
+
+/** DM Study-action / lore-reveal helper: unlocks hidden enemy intel onto the player's Battle Map inspect tooltip. */
+export function revealCombatantIntel(encounter: Encounter, input: RevealIntelInput) {
+  const combatant = encounter.combatantNamed(input.name)
+  const intel = ensureIntel(combatant)
+  const block = statBlockFor(combatant)
+  const revealed: string[] = []
+
+  if (input.exactAc) {
+    intel.exactAcKnown = true
+    revealed.push(`AC ${combatant.ac}`)
+  }
+  if (input.exactSpeed) {
+    intel.exactSpeedKnown = true
+    revealed.push(`Speed ${block?.speed ?? `${combatant.speed ?? 30} ft.`}`)
+  }
+  if (input.defenses) {
+    intel.defensesStudied = true
+    if (block) {
+      if (block.resistances.length) {
+        intel.observedResistances ??= []
+        for (const r of block.resistances) pushUniqueCI(intel.observedResistances, r)
+      }
+      if (block.immunities.length) {
+        intel.observedImmunities ??= []
+        for (const i of block.immunities) pushUniqueCI(intel.observedImmunities, i)
+      }
+      if (block.vulnerabilities.length) {
+        intel.observedVulnerabilities ??= []
+        for (const v of block.vulnerabilities) pushUniqueCI(intel.observedVulnerabilities, v)
+      }
+    }
+    const parts = [
+      intel.observedVulnerabilities?.length ? `Vuln: ${intel.observedVulnerabilities.join(", ")}` : "",
+      intel.observedResistances?.length ? `Res: ${intel.observedResistances.join(", ")}` : "",
+      intel.observedImmunities?.length ? `Imm: ${intel.observedImmunities.join(", ")}` : "",
+    ].filter(Boolean)
+    revealed.push(parts.length ? parts.join("; ") : "No damage resistances/immunities")
+  }
+  if (input.traits) {
+    intel.revealedTraits ??= []
+    const allTraits = [...(block?.specialAbilities ?? []), ...(block?.reactions ?? [])]
+    for (const t of allTraits) pushUniqueCI(intel.revealedTraits, t)
+    revealed.push(allTraits.length ? `Traits: ${allTraits.join(", ")}` : "No special traits")
+  }
+  if (input.actions && block) {
+    intel.observedActions ??= []
+    for (const a of block.actions) pushUniqueCI(intel.observedActions, a.name)
+    revealed.push(`Actions: ${block.actions.map(a => a.name).join(", ")}`)
+  }
+  if (input.visibleGear?.length) {
+    intel.visibleGear ??= []
+    for (const g of input.visibleGear) pushUniqueCI(intel.visibleGear, g)
+    revealed.push(`Gear: ${input.visibleGear.join(", ")}`)
+  }
+  if (input.note?.trim()) {
+    intel.notes ??= []
+    pushUniqueCI(intel.notes, input.note.trim())
+    revealed.push(`Note added`)
+  }
+
+  encounter.version++
+  return {
+    line: `Intel revealed for ${combatant.name}: ${revealed.length ? revealed.join(" · ") : "no changes"}`,
+    intel,
+    version: encounter.version,
+  }
+}
+
+export interface PlayerCombatantIntel {
+  creatureType?: string
+  visibleArmor: string[]
+  visibleWeapons: string[]
+  visibleGear: string[]
+  acDisplay: string
+  exactAcKnown: boolean
+  observedMaxMoveFt?: number
+  knownSpeed?: string
+  observedActions: string[]
+  observedResistances: string[]
+  observedImmunities: string[]
+  observedVulnerabilities: string[]
+  revealedTraits: string[]
+  defensesStudied?: boolean
+  notes: string[]
+}
+
+/** Build the full UI payload for the MCP App (immersive tabletop enemy masking, observable gear & discovered intel, deterministic SVG, AoE hit lists, and fog-filtered trails & recent combat events). */
 export function buildBattleMapAppPayload(encounter: Encounter) {
   const map = encounter.battleMap
   const mapSvg = map ? renderBattleMapSvg(map.config) : null
@@ -1896,6 +2218,102 @@ export function buildBattleMapAppPayload(encounter: Encounter) {
     return false
   }
   const visibleByName = new Map(encounter.combatants.map(c => [c.name, isVisible(c)]))
+  const partyByName = new Map(encounter.combatants.map(c => [c.name, isParty(c)]))
+
+  // Build tabletop-faithful player-facing combatant objects:
+  // - Party members retain exact HP, AC, speed, and full turn economy.
+  // - Enemies mask exact HP to qualitative wound states and mask AC until deduced/studied,
+  //   while surfacing observable sight-line info (size, type, worn armor, carried weapons)
+  //   and combat-discovered intel (witnessed attacks, observed resistances, Study notes).
+  const playerCombatants = encounter.combatants.map(c => {
+    const party = partyByName.get(c.name) ?? false
+    const vis = visibleByName.get(c.name) ?? true
+    const woundState = combatantWoundState(c)
+    if (party) {
+      const gear = c.isPersistedCharacter ? extractPartyVisibleGear(c.name) : { visibleArmor: [], visibleWeapons: [] }
+      const playerIntel: PlayerCombatantIntel = {
+        visibleArmor: gear.visibleArmor,
+        visibleWeapons: gear.visibleWeapons,
+        visibleGear: c.intel?.visibleGear ?? [],
+        acDisplay: String(c.ac),
+        exactAcKnown: true,
+        knownSpeed: c.speed !== undefined ? `${c.speed} ft.` : undefined,
+        observedActions: [],
+        observedResistances: [],
+        observedImmunities: [],
+        observedVulnerabilities: [],
+        revealedTraits: [],
+        notes: [],
+      }
+      return {
+        ...c,
+        isParty: true,
+        isDown: c.hp <= 0,
+        woundState,
+        acDisplay: String(c.ac),
+        exactAcKnown: true,
+        playerIntel,
+      }
+    }
+
+    const obs = vis ? extractObservableMonsterInfo(c.monsterName) : { visibleArmor: [], visibleWeapons: [] }
+    const { acDisplay, exactAcKnown } = formatKnownAc(c)
+    const intel = c.intel ?? {}
+    const safeTurnState: TurnState | undefined = c.turnState
+      ? {
+          actionUsed: c.turnState.actionUsed,
+          bonusUsed: c.turnState.bonusUsed,
+          reactionUsed: c.turnState.reactionUsed,
+          slotUsed: c.turnState.slotUsed,
+          movementUsedFt: c.turnState.movementUsedFt,
+          actionName: c.turnState.actionName,
+        }
+      : undefined
+
+    const playerIntel: PlayerCombatantIntel = {
+      ...(vis && obs.creatureType ? { creatureType: obs.creatureType } : {}),
+      visibleArmor: obs.visibleArmor,
+      visibleWeapons: obs.visibleWeapons,
+      visibleGear: vis ? (intel.visibleGear ?? []) : [],
+      acDisplay,
+      exactAcKnown,
+      ...(intel.observedMaxMoveFt !== undefined ? { observedMaxMoveFt: intel.observedMaxMoveFt } : {}),
+      ...(intel.exactSpeedKnown ? { knownSpeed: obs.speedText ?? `${c.speed ?? 30} ft.` } : {}),
+      observedActions: intel.observedActions ?? [],
+      observedResistances: intel.observedResistances ?? [],
+      observedImmunities: intel.observedImmunities ?? [],
+      observedVulnerabilities: intel.observedVulnerabilities ?? [],
+      revealedTraits: intel.revealedTraits ?? [],
+      ...(intel.defensesStudied ? { defensesStudied: true } : {}),
+      notes: intel.notes ?? [],
+    }
+
+    return {
+      name: c.name,
+      initiative: c.initiative,
+      isPersistedCharacter: false,
+      isParty: false,
+      team: c.team,
+      conditions: c.conditions,
+      zone: c.zone,
+      sizeCategory: vis ? c.sizeCategory : undefined,
+      isDead: c.isDead,
+      isDown: c.hp <= 0,
+      woundState,
+      acDisplay,
+      exactAcKnown,
+      ...(exactAcKnown ? { ac: c.ac } : {}),
+      ...(intel.exactSpeedKnown && c.speed !== undefined ? { speed: c.speed } : {}),
+      ...(c.tempHp ? { tempHp: c.tempHp, ...(c.tempHpSource ? { tempHpSource: c.tempHpSource } : {}) } : {}),
+      ...(c.concentratingOn ? { concentratingOn: c.concentratingOn } : {}),
+      ...(c.looted ? { looted: true } : {}),
+      ...(safeTurnState ? { turnState: safeTurnState } : {}),
+      ...(c.position ? { position: c.position } : {}),
+      playerIntel,
+    }
+  })
+
+  const playerByName = new Map(playerCombatants.map(c => [c.name, c]))
 
   // Fog-safe movement trails: omit hidden foes and trim unrevealed leading cells
   const lastMoves: Record<string, MovementTrail> = {}
@@ -1911,7 +2329,14 @@ export function buildBattleMapAppPayload(encounter: Encounter) {
     }
   }
 
-  // Fog-safe recent events: hide hidden-enemy moves, mask unseen attackers targeting visible/party heroes
+  // Mask enemy exact HP fractions like "(6/11)" -> "(Wounded)" in recent event summaries
+  const maskEnemyEventSummary = (ev: CombatEvent): string => {
+    const targetIsEnemy = ev.target ? !(partyByName.get(ev.target) ?? false) : !(partyByName.get(ev.actor) ?? false)
+    if (!targetIsEnemy) return ev.summary
+    return ev.summary.replace(/\((\d+)\/(\d+)\)/g, (_match, cur, max) => `(${woundStateFromNumbers(Number(cur), Number(max))})`)
+  }
+
+  // Fog-safe recent events: hide hidden-enemy moves, mask unseen attackers targeting visible/party heroes, mask enemy exact HP
   const recentEvents: CombatEvent[] = []
   for (const ev of encounter.recentEvents ?? []) {
     const actorVis = visibleByName.get(ev.actor) ?? true
@@ -1921,15 +2346,28 @@ export function buildBattleMapAppPayload(encounter: Encounter) {
       continue
     }
     if (actorVis) {
-      recentEvents.push(ev)
+      recentEvents.push({ ...ev, summary: maskEnemyEventSummary(ev) })
     } else if (targetVis) {
-      recentEvents.push({ ...ev, actor: "Unseen foe" })
+      recentEvents.push({ ...ev, actor: "Unseen foe", summary: maskEnemyEventSummary(ev) })
     }
   }
 
   const baseView = encounterView(encounter)
+  const sanitizedCurrent = playerByName.get(baseView.currentTurn.name) ?? playerCombatants[encounter.turnIndex]
+  const sanitizedUpcoming = baseView.upcoming.map(u => ({
+    ...u,
+    combatant: playerByName.get(u.combatant.name) ?? u.combatant,
+  }))
+
   return {
-    encounter: { ...baseView, lastMoves, recentEvents },
+    encounter: {
+      ...baseView,
+      combatants: playerCombatants,
+      currentTurn: sanitizedCurrent,
+      upcoming: sanitizedUpcoming,
+      lastMoves,
+      recentEvents,
+    },
     mapSvg,
     aoeHits,
   }

@@ -47,6 +47,7 @@
     "encounter_generate_map",
     "encounter_map_object",
     "encounter_move_token",
+    "encounter_reveal_intel",
     "encounter_set_zone",
     "end_encounter",
     "generate_companion",
