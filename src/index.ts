@@ -3135,10 +3135,11 @@ server.registerTool(
       itemName: z.string().trim().min(1).describe("Exact carried item name"),
       equipped: z.boolean().describe("True to equip, false to unequip"),
       itemIndex: z.number().int().min(0).optional().describe("Optional exact inventory index for duplicate-named items"),
+      hand: z.enum(["main", "off", "ranged"]).optional().describe("Optional explicit weapon slot (Main Hand, Off-Hand, or Ranged)"),
     }).strict(),
   },
-  async ({ characterName, itemName, equipped, itemIndex }) => {
-    const { line, ...result } = equipPartyItem(characterName, itemName, equipped, currentEncounter, itemIndex)
+  async ({ characterName, itemName, equipped, itemIndex, hand }) => {
+    const { line, ...result } = equipPartyItem(characterName, itemName, equipped, currentEncounter, { itemIndex, hand })
     return reply(line, result)
   },
 )
@@ -3157,10 +3158,11 @@ server.registerTool(
       equip: z.boolean().optional().describe("If true, equip on the recipient immediately"),
       quantity: z.number().int().min(1).optional().describe("Count to transfer for stacked items"),
       itemIndex: z.number().int().min(0).optional().describe("Optional exact inventory index for duplicate-named items"),
+      hand: z.enum(["main", "off", "ranged"]).optional().describe("Optional explicit weapon slot when equipping on recipient"),
     }).strict(),
   },
-  async ({ fromCharacter, toCharacter, itemName, equip, quantity, itemIndex }) => {
-    const { line, ...result } = transferPartyItem(fromCharacter, toCharacter, itemName, { equip, quantity, itemIndex }, currentEncounter)
+  async ({ fromCharacter, toCharacter, itemName, equip, quantity, itemIndex, hand }) => {
+    const { line, ...result } = transferPartyItem(fromCharacter, toCharacter, itemName, { equip, quantity, itemIndex, hand }, currentEncounter)
     return reply(line, result)
   },
 )

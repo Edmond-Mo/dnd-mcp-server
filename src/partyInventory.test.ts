@@ -215,4 +215,88 @@ describe("party inventory comparison & suitability engine", () => {
       }
     }
   })
+
+  test("explicit main/off/ranged hand equipping supports dual-wielding alongside a ranged weapon, hand moves, and shield/2H eviction", () => {
+    const fighter = new Character({
+      name: "HandSlotFighter",
+      characterClass: "Fighter",
+      level: 1,
+      abilityScores: { str: 16, dex: 14, con: 14, int: 10, wis: 10, cha: 10 },
+      maxHP: 12,
+      ac: 16,
+      proficiencies: [
+        "Armor Training: Light, Medium, and Heavy armor and Shields",
+        "Weapon Proficiencies: Simple and Martial weapons",
+      ],
+      inventory: [
+        { name: "Chain Mail", equipped: true, slot: "armor" },
+        { name: "Shortsword", equipped: false }, // idx 1 (1H Light)
+        { name: "Dagger", equipped: false }, // idx 2 (1H Light)
+        { name: "Dagger", equipped: false }, // idx 3 (1H Light)
+        { name: "Shortbow", equipped: false }, // idx 4 (Ranged)
+        { name: "Shield", equipped: false }, // idx 5 (Shield)
+        { name: "Greatsword", equipped: false }, // idx 6 (2H Melee)
+      ],
+    })
+    saveCharacter(fighter)
+    try {
+      // Equip Shortsword in Main Hand, Dagger #1 (idx 2) in Off-Hand, and Shortbow in Ranged simultaneously
+      const rMain = equipPartyItem(fighter.name, "Shortsword", true, null, { itemIndex: 1, hand: "main" })
+      assert.equal(rMain.hand, "main")
+      const rOff = equipPartyItem(fighter.name, "Dagger", true, null, { itemIndex: 2, hand: "off" })
+      assert.equal(rOff.hand, "off")
+      assert.deepEqual(rOff.unequipped, [])
+      const rRanged = equipPartyItem(fighter.name, "Shortbow", true, null, { itemIndex: 4, hand: "ranged" })
+      assert.equal(rRanged.hand, "ranged")
+      assert.deepEqual(rRanged.unequipped, [])
+
+      let saved = loadOrThrow(fighter.name)
+      assert.equal(saved.inventory[1].equipped, true)
+      assert.equal(saved.inventory[1].hand, "main")
+      assert.equal(saved.inventory[2].equipped, true)
+      assert.equal(saved.inventory[2].hand, "off")
+      assert.equal(saved.inventory[3].equipped, false)
+      assert.equal(saved.inventory[4].equipped, true)
+      assert.equal(saved.inventory[4].hand, "ranged")
+
+      // Move Dagger #1 (idx 2) from Off-Hand to Main Hand -> evicts Shortsword from Main Hand, keeps Shortbow
+      const rMove = equipPartyItem(fighter.name, "Dagger", true, null, { itemIndex: 2, hand: "main" })
+      assert.equal(rMove.hand, "main")
+      assert.deepEqual(rMove.unequipped, ["Shortsword"])
+      saved = loadOrThrow(fighter.name)
+      assert.equal(saved.inventory[1].equipped, false)
+      assert.equal(saved.inventory[1].hand, undefined)
+      assert.equal(saved.inventory[2].equipped, true)
+      assert.equal(saved.inventory[2].hand, "main")
+      assert.equal(saved.inventory[4].equipped, true)
+
+      // Equip Dagger #2 (idx 3) in Off-Hand, then equip Shield -> evicts Dagger #2, keeps Main Hand Dagger #1 & Shortbow
+      equipPartyItem(fighter.name, "Dagger", true, null, { itemIndex: 3, hand: "off" })
+      const rShield = equipPartyItem(fighter.name, "Shield", true, null, { itemIndex: 5 })
+      assert.deepEqual(rShield.unequipped, ["Dagger"])
+      saved = loadOrThrow(fighter.name)
+      assert.equal(saved.inventory[2].equipped, true)
+      assert.equal(saved.inventory[3].equipped, false)
+      assert.equal(saved.inventory[5].equipped, true)
+      assert.equal(saved.effectiveAC(), 18)
+
+      // Equipping an Off-Hand weapon evicts the Shield (and drops AC back to 16)
+      const rOffAgain = equipPartyItem(fighter.name, "Dagger", true, null, { itemIndex: 3, hand: "off" })
+      assert.deepEqual(rOffAgain.unequipped, ["Shield"])
+      assert.equal(rOffAgain.effectiveAC, 16)
+
+      // Equipping a 2H melee weapon (Greatsword) in Main Hand evicts BOTH Main Hand and Off-Hand weapons, keeps Shortbow
+      const r2h = equipPartyItem(fighter.name, "Greatsword", true, null, { itemIndex: 6, hand: "main" })
+      assert.equal(r2h.hand, "main")
+      assert.deepEqual(r2h.unequipped.sort(), ["Dagger", "Dagger"])
+      saved = loadOrThrow(fighter.name)
+      assert.equal(saved.inventory[2].equipped, false)
+      assert.equal(saved.inventory[3].equipped, false)
+      assert.equal(saved.inventory[4].equipped, true)
+      assert.equal(saved.inventory[6].equipped, true)
+      assert.equal(saved.inventory[6].hand, "main")
+    } finally {
+      if (characterExists(fighter.name)) deleteCharacter(fighter.name)
+    }
+  })
 })

@@ -327,12 +327,20 @@ export function refreshArmorClass(character: Character, itemName?: string, baseA
  */
 export function withArmorRefresh<T>(character: Character, itemName: string, change: () => T): T {
   const baseArmor = () => character.inventory.find(i => i.name === itemName)?.baseArmor
+  const armorSig = () =>
+    character.inventory
+      .filter(i => i.equipped && (i.slot === "armor" || i.slot === "shield"))
+      .map(i => `${i.slot}:${i.name}:${i.baseArmor ?? ""}`)
+      .sort()
+      .join("|")
   const baseBefore = baseArmor() // read first: a removed copy's pick is gone afterwards
   const before = character.effectiveAbilityScores()
+  const sigBefore = armorSig()
   const result = change()
   const after = character.effectiveAbilityScores()
   const moved = (["dex", "con", "wis"] as const).some(a => after[a] !== before[a])
-  refreshArmorClass(character, moved ? undefined : itemName, baseBefore ?? baseArmor())
+  const armorEvictedOrChanged = armorSig() !== sigBefore
+  refreshArmorClass(character, moved || armorEvictedOrChanged ? undefined : itemName, baseBefore ?? baseArmor())
   return result
 }
 

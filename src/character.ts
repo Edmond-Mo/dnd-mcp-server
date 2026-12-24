@@ -220,6 +220,8 @@ export interface InventoryItem {
   /** How many are carried (torches, flasks of oil); undefined means one. */
   quantity?: number
   slot?: "armor" | "shield" | "weapon" | "accessory"
+  /** Optional explicit weapon placement: "main" (Main Hand), "off" (Off-Hand), or "ranged" (Ranged slot). */
+  hand?: "main" | "off" | "ranged"
   acBonus?: number
   attackBonus?: number
   damageBonus?: number
@@ -1258,16 +1260,52 @@ export class Character {
    * re-equipping an item bumps it back to "newest" even if it was added to the inventory long
    * ago. Returns the names of anything it unequipped. No-op for an uncapped/undefined slot.
    */
-  private makeRoomInSlot(slot?: InventoryItem["slot"]): string[] {
+  private makeRoomInSlot(
+    slot?: InventoryItem["slot"],
+    options?: { hand?: "main" | "off" | "ranged"; twoHanded?: boolean; exclude?: InventoryItem },
+  ): string[] {
+    if (slot === "shield") {
+      const toUnequip = this.inventory.filter(
+        i => i !== options?.exclude && i.equipped && (i.slot === "shield" || (i.slot === "weapon" && i.hand === "off")),
+      )
+      for (const i of toUnequip) {
+        i.equipped = false
+        i.hand = undefined
+      }
+      return toUnequip.map(i => i.name)
+    }
+    if (slot === "weapon" && options?.hand) {
+      const toUnequip = this.inventory.filter(i => {
+        if (i === options.exclude || !i.equipped) return false
+        if (options.hand === "main") {
+          if (i.slot === "weapon" && i.hand === "main") return true
+          if (options.twoHanded && (i.slot === "shield" || (i.slot === "weapon" && i.hand === "off"))) return true
+          return false
+        }
+        if (options.hand === "off") {
+          return i.slot === "shield" || (i.slot === "weapon" && i.hand === "off")
+        }
+        if (options.hand === "ranged") {
+          return i.slot === "weapon" && i.hand === "ranged"
+        }
+        return false
+      })
+      for (const i of toUnequip) {
+        i.equipped = false
+        i.hand = undefined
+      }
+      return toUnequip.map(i => i.name)
+    }
     const cap = slot ? SLOT_CAPS[slot] : undefined
     if (cap === undefined) return []
     const equippedInSlot = this.inventory
-      .filter(i => i.equipped && i.slot === slot)
+      .filter(i => i !== options?.exclude && i.equipped && i.slot === slot)
       .sort((a, b) => (a.equippedAt ?? 0) - (b.equippedAt ?? 0))
     if (equippedInSlot.length < cap) return []
     const toUnequip = equippedInSlot.slice(0, equippedInSlot.length - cap + 1)
     for (const i of toUnequip) {
       i.equipped = false
+      i.hand = undefined
     }
     return toUnequip.map(i => i.name)
   }
@@ -1305,7 +1343,7 @@ export class Character {
       return { unequipped: [] }
     }
     return this.withConTracking(() => {
-      const unequipped = this.makeRoomInSlot(entry.slot)
+      const unequipped = this.makeRoomInSlot(entry.slot, { hand: entry.hand, exclude: entry })
       this.markEquipped(entry)
       return { unequipped }
     })
@@ -1313,23 +1351,28 @@ export class Character {
 
   /**
    * Equips an inventory entry matching `name` (or the exact entry at `index` when supplied).
-   * When multiple copies share a name (e.g. two separate "Dagger" items), prefers the first unequipped copy.
-   * No-ops if already equipped. Throws if no matching item exists.
-   * Returns the names of anything auto-unequipped to make room in a capped slot.
+   * Optionally assigns a specific weapon `hand` ("main" | "off" | "ranged"), allowing moving an
+   * already-equipped weapon between Main Hand and Off-Hand or keeping a Ranged weapon alongside dual-wielding.
    */
-  equipItem(name: string, index?: number): { unequipped: string[] } {
-    const byIdx = index !== undefined && index >= 0 && index < this.inventory.length && this.inventory[index].name === name
-      ? this.inventory[index]
-      : undefined
+  equipItem(
+    name: string,
+    indexOrOptions?: number | { index?: number; hand?: "main" | "off" | "ranged"; twoHanded?: boolean },
+  ): { unequipped: string[] } {
+    const opts = typeof indexOrOptions === "number" ? { index: indexOrOptions } : (indexOrOptions ?? {})
+    const byIdx =
+      opts.index !== undefined && opts.index >= 0 && opts.index < this.inventory.length && this.inventory[opts.index].name === name
+        ? this.inventory[opts.index]
+        : undefined
     const item = byIdx ?? this.inventory.find(i => i.name === name && !i.equipped) ?? this.inventory.find(i => i.name === name)
     if (!item) {
       throw new Error(`"${name}" is not in ${this.name}'s inventory.`)
     }
-    if (item.equipped) {
+    if (item.equipped && (!opts.hand || item.hand === opts.hand)) {
       return { unequipped: [] }
     }
     return this.withConTracking(() => {
-      const unequipped = this.makeRoomInSlot(item.slot)
+      const unequipped = this.makeRoomInSlot(item.slot, { hand: opts.hand, twoHanded: opts.twoHanded, exclude: item })
+      if (opts.hand) item.hand = opts.hand
       this.markEquipped(item)
       return { unequipped }
     })
@@ -1344,7 +1387,10 @@ export class Character {
     if (!item) {
       throw new Error(`"${name}" is not in ${this.name}'s inventory.`)
     }
-    this.withConTracking(() => (item.equipped = false))
+    this.withConTracking(() => {
+      item.equipped = false
+      item.hand = undefined
+    })
   }
 
   /**

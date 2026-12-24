@@ -29,6 +29,10 @@ export interface ItemSpec {
   equipped: boolean
   slot: EquipSlot | null
   category: ItemCategory
+  /** For weapons: distinguishes 1-handed melee (can equip Main Hand or Off-Hand), 2-handed melee, and ranged weapons. */
+  weaponKind?: "melee-1h" | "melee-2h" | "ranged"
+  /** True for Light melee weapons eligible for Two-Weapon Fighting off-hand attacks. */
+  isLight?: boolean
   subtitle: string
   stats: string[]
   notes?: string
@@ -245,6 +249,8 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
   const stats: string[] = []
   let subtitle = "Carried Gear"
   let notes: string | undefined
+  let weaponKind: ItemSpec["weaponKind"]
+  let isLight: boolean | undefined
 
   if (slot === "shield") {
     const bonus = 2 + (item.acBonus ?? 0)
@@ -279,6 +285,11 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
       const propNames = (info.raw?.properties ?? [])
         .filter(p => p.property?.name && p.property?.type !== "Mastery")
         .map(p => p.property!.name!)
+      const propLower = propNames.map(p => p.toLowerCase())
+      if (wp.ranged) weaponKind = "ranged"
+      else if (propLower.includes("two-handed")) weaponKind = "melee-2h"
+      else weaponKind = "melee-1h"
+      isLight = propLower.includes("light")
       for (const p of propNames) {
         if (p !== "Finesse" && !stats.includes(p)) stats.push(p)
       }
@@ -322,6 +333,8 @@ export function buildItemSpec(item: InventoryItem): ItemSpec {
     equipped: item.equipped,
     slot,
     category,
+    ...(weaponKind ? { weaponKind } : {}),
+    ...(isLight !== undefined ? { isLight } : {}),
     subtitle,
     stats,
     ...(notes ? { notes } : {}),
@@ -845,12 +858,49 @@ export function proposePartyLoadout(party: Character[]): LoadoutProposal[] {
 /* -- Live atomic mutations for Party Sheet UI tools -- */
 
 function ensureSlotTagsOnEquipped(character: Character): void {
+  let hasMain = character.inventory.some(i => i.equipped && i.slot === "weapon" && i.hand === "main")
+  let hasOff = character.inventory.some(i => i.equipped && (i.slot === "shield" || (i.slot === "weapon" && i.hand === "off")))
   for (const it of character.inventory) {
-    if (it.equipped && !it.slot) {
+    if (!it.equipped) continue
+    if (!it.slot) {
       const inf = inferEquipSlot(it)
       if (inf) it.slot = inf
     }
+    if (it.slot === "weapon" && !it.hand) {
+      const info = lookupWeaponInfo(it)
+      if (info?.profile.ranged) {
+        it.hand = "ranged"
+      } else if (!hasMain) {
+        it.hand = "main"
+        hasMain = true
+      } else if (!hasOff) {
+        it.hand = "off"
+        hasOff = true
+      } else {
+        it.hand = "main"
+      }
+    }
   }
+}
+
+function resolveWeaponHandAndTwoHanded(
+  character: Character,
+  entry: InventoryItem,
+  requestedHand?: "main" | "off" | "ranged",
+): { hand?: "main" | "off" | "ranged"; twoHanded: boolean } {
+  const info = lookupWeaponInfo(entry)
+  if (!info) return { hand: requestedHand, twoHanded: false }
+  const props = (info.raw?.properties ?? []).map(p => (p.property?.name ?? "").toLowerCase())
+  const twoHanded = !info.profile.ranged && props.includes("two-handed")
+  if (info.profile.ranged) return { hand: "ranged", twoHanded: false }
+  if (twoHanded) return { hand: "main", twoHanded: true }
+  if (requestedHand === "main" || requestedHand === "off") return { hand: requestedHand, twoHanded: false }
+  // Default for 1H melee when no hand requested: Main Hand unless Main Hand is full and Off-Hand is open
+  const mainOccupied = character.inventory.some(i => i !== entry && i.equipped && i.slot === "weapon" && i.hand === "main")
+  const offOccupied = character.inventory.some(
+    i => i !== entry && i.equipped && (i.slot === "shield" || (i.slot === "weapon" && i.hand === "off")),
+  )
+  return { hand: mainOccupied && !offOccupied ? "off" : "main", twoHanded: false }
 }
 
 export function equipPartyItem(
@@ -858,15 +908,16 @@ export function equipPartyItem(
   itemName: string,
   equipped: boolean,
   encounter: Encounter | null = null,
-  itemIndex?: number,
-): { line: string; character: string; item: string; equipped: boolean; unequipped: string[]; effectiveAC: number } {
+  indexOrOptions?: number | { itemIndex?: number; hand?: "main" | "off" | "ranged" },
+): { line: string; character: string; item: string; equipped: boolean; hand?: string; unequipped: string[]; effectiveAC: number } {
+  const opts = typeof indexOrOptions === "number" ? { itemIndex: indexOrOptions } : (indexOrOptions ?? {})
   const character = loadOrThrow(characterName)
   const resolvedIndex =
-    itemIndex !== undefined &&
-    itemIndex >= 0 &&
-    itemIndex < character.inventory.length &&
-    character.inventory[itemIndex].name.toLowerCase() === itemName.toLowerCase()
-      ? itemIndex
+    opts.itemIndex !== undefined &&
+    opts.itemIndex >= 0 &&
+    opts.itemIndex < character.inventory.length &&
+    character.inventory[opts.itemIndex].name.toLowerCase() === itemName.toLowerCase()
+      ? opts.itemIndex
       : equipped
         ? character.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase() && !i.equipped)
         : character.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase() && i.equipped)
@@ -877,10 +928,18 @@ export function equipPartyItem(
   if (equipped && !entry.slot && inferred) entry.slot = inferred
   ensureSlotTagsOnEquipped(character)
 
+  const weaponOpts = equipped && entry.slot === "weapon"
+    ? resolveWeaponHandAndTwoHanded(character, entry, opts.hand)
+    : { hand: undefined, twoHanded: false }
+
   let unequipped: string[] = []
   withArmorRefresh(character, entry.name, () => {
     if (equipped) {
-      unequipped = character.equipItem(entry.name, fallbackIndex).unequipped
+      unequipped = character.equipItem(entry.name, {
+        index: fallbackIndex,
+        hand: weaponOpts.hand,
+        twoHanded: weaponOpts.twoHanded,
+      }).unequipped
     } else {
       character.unequipItem(entry.name, fallbackIndex)
     }
@@ -888,21 +947,22 @@ export function equipPartyItem(
   save(character)
   syncEncounterCombatant(encounter, character)
 
+  const handLabel = weaponOpts.hand === "main" ? " in Main Hand" : weaponOpts.hand === "off" ? " in Off-Hand" : weaponOpts.hand === "ranged" ? " in Ranged" : ""
   const swapText = unequipped.length ? ` (unequipped ${unequipped.join(", ")})` : ""
-  const line = `${character.name} ${equipped ? "equipped" : "unequipped"} ${entry.name}${swapText} — AC ${character.effectiveAC()}`
-  return { line, character: character.name, item: entry.name, equipped, unequipped, effectiveAC: character.effectiveAC() }
+  const line = `${character.name} ${equipped ? "equipped" : "unequipped"} ${entry.name}${handLabel}${swapText} — AC ${character.effectiveAC()}`
+  return { line, character: character.name, item: entry.name, equipped, ...(weaponOpts.hand ? { hand: weaponOpts.hand } : {}), unequipped, effectiveAC: character.effectiveAC() }
 }
 
 export function transferPartyItem(
   fromName: string,
   toName: string,
   itemName: string,
-  options: { equip?: boolean; quantity?: number; itemIndex?: number } = {},
+  options: { equip?: boolean; quantity?: number; itemIndex?: number; hand?: "main" | "off" | "ranged" } = {},
   encounter: Encounter | null = null,
 ): { line: string; from: string; to: string; item: string; equipped: boolean; unequipped: string[] } {
   if (fromName.trim().toLowerCase() === toName.trim().toLowerCase()) {
     if (options.equip !== undefined) {
-      const res = equipPartyItem(fromName, itemName, options.equip, encounter, options.itemIndex)
+      const res = equipPartyItem(fromName, itemName, options.equip, encounter, { itemIndex: options.itemIndex, hand: options.hand })
       return { line: res.line, from: res.character, to: res.character, item: res.item, equipped: res.equipped, unequipped: res.unequipped }
     }
     throw new Error(`"${fromName}" already holds "${itemName}".`)
@@ -924,20 +984,29 @@ export function transferPartyItem(
   const available = sourceItem.quantity ?? 1
   const moveQty = options.quantity !== undefined ? Math.min(available, Math.max(1, options.quantity)) : (options.equip ? 1 : available)
   const inferredSlot = inferEquipSlot(sourceItem)
-  const { equipped: _oldEq, equippedAt: _oldAt, quantity: _oldQty, ...itemPayload } = sourceItem
+  const { equipped: _oldEq, equippedAt: _oldAt, hand: _oldHand, quantity: _oldQty, ...itemPayload } = sourceItem
+  ensureSlotTagsOnEquipped(from)
+  ensureSlotTagsOnEquipped(to)
+  const weaponOpts = options.equip && inferredSlot === "weapon"
+    ? resolveWeaponHandAndTwoHanded(to, sourceItem, options.hand)
+    : { hand: undefined, twoHanded: false }
   const transferPayload: Omit<InventoryItem, "equipped"> = {
     ...itemPayload,
     ...(inferredSlot ? { slot: inferredSlot } : {}),
+    ...(weaponOpts.hand ? { hand: weaponOpts.hand } : {}),
     ...(moveQty > 1 ? { quantity: moveQty } : {}),
   }
-
-  ensureSlotTagsOnEquipped(from)
-  ensureSlotTagsOnEquipped(to)
 
   let unequipped: string[] = []
   withArmorRefresh(from, sourceItem.name, () => from.removeItem(sourceItem.name, moveQty, idx))
   withArmorRefresh(to, sourceItem.name, () => {
-    unequipped = to.addItem({ ...transferPayload, equipped: Boolean(options.equip) }).unequipped
+    const added = to.addItem({ ...transferPayload, equipped: false })
+    if (options.equip) {
+      const addedIdx = to.inventory.length - 1
+      unequipped = to.equipItem(sourceItem.name, { index: addedIdx, hand: weaponOpts.hand, twoHanded: weaponOpts.twoHanded }).unequipped
+    } else {
+      unequipped = added.unequipped
+    }
   })
 
   save(from)

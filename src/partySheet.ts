@@ -28,7 +28,7 @@ import {
 import { resolveHitDieSize } from "./characterBuilder.js"
 import { encounterSnapshotFile, initiativeModifier } from "./encounterService.js"
 import { resolvePartyCharacters } from "./party.js"
-import { buildPartyArmory, inferEquipSlot, type PartyArmoryPayload } from "./partyInventory.js"
+import { buildItemSpec, buildPartyArmory, inferEquipSlot, type PartyArmoryPayload } from "./partyInventory.js"
 import {
   findArmor2024,
   findClass2024,
@@ -538,14 +538,19 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
     .map(it => ({ item: it, info: safeWeaponInfo(it.name, it.baseWeapon), paired: singularizePairedWeapon(it.name) }))
     .sort((a, b) => (b.item.equippedAt ?? 0) - (a.item.equippedAt ?? 0))
 
-  const meleeWeapons = equippedWeapons.filter(w => !w.info?.isRanged)
-  const rangedWeapons = equippedWeapons.filter(w => w.info?.isRanged)
+  // Honor explicit `item.hand` ("main" | "off" | "ranged") first; fall back to range & recency for untagged items
+  const explicitMain = equippedWeapons.find(w => w.item.hand === "main") ?? null
+  const explicitOff = equippedWeapons.find(w => w.item.hand === "off") ?? null
+  const explicitRanged = equippedWeapons.find(w => w.item.hand === "ranged") ?? null
 
-  const primaryMelee = meleeWeapons[0] ?? null
-  const secondaryMelee = meleeWeapons[1] ?? null
-  const primaryRanged = rangedWeapons[0] ?? null
+  const untaggedMelee = equippedWeapons.filter(w => !w.item.hand && !w.info?.isRanged)
+  const untaggedRanged = equippedWeapons.filter(w => !w.item.hand && w.info?.isRanged)
 
-  // Paired Light weapon entry like "2 Daggers" splits cleanly into Main Hand + Off-Hand
+  const primaryMelee = explicitMain ?? untaggedMelee[0] ?? null
+  const secondaryMelee = explicitOff ?? untaggedMelee.find(w => w !== primaryMelee) ?? null
+  const primaryRanged = explicitRanged ?? untaggedRanged[0] ?? null
+
+  // Paired Light weapon entry like legacy "2 Daggers" splits cleanly into Main Hand + Off-Hand
   // only when no Shield and no second melee weapon are equipped.
   const pairedOffHand = !equippedShield && !secondaryMelee && primaryMelee && primaryMelee.paired.isPaired ? primaryMelee : null
 
@@ -588,12 +593,13 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
       tooltip: buildItemTooltip(pairedOffHand.item),
     }
   } else if (secondaryMelee) {
+    const isDualWield = Boolean(primaryMelee && buildItemSpec(primaryMelee.item).isLight && buildItemSpec(secondaryMelee.item).isLight)
     offHandSlot = {
       slot: "Off-Hand",
       icon: secondaryMelee.info?.icon ?? "blade",
       item: secondaryMelee.paired.isPaired ? secondaryMelee.paired.singular : secondaryMelee.item.name,
       detail: secondaryMelee.info?.detail ?? "Off-hand weapon",
-      status: "Equipped",
+      status: isDualWield ? "Dual-Wield" : "Equipped",
       tooltip: buildItemTooltip(secondaryMelee.item),
     }
   } else {

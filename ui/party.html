@@ -1108,20 +1108,50 @@
         ` : ""}
 
         <div class="compare-actions">
-          ${armItem.spec.slot && isOwnerTarget ? `
-            <button type="button" class="btn-ctrl ${armItem.item.equipped ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
-              data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="${armItem.item.equipped ? "0" : "1"}" data-act-index="${armItem.itemIndex}">
-              ${armItem.item.equipped ? "Unequip" : `Equip on ${esc(armItem.owner)}`}
-            </button>
-          ` : ""}
+          ${armItem.spec.slot && isOwnerTarget ? (
+            armItem.spec.slot === "weapon" && armItem.spec.weaponKind === "melee-1h" ? `
+              ${!(armItem.item.equipped && armItem.item.hand === "main") ? `
+                <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
+                  data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="1" data-act-hand="main" data-act-index="${armItem.itemIndex}">
+                  ${armItem.item.equipped ? "Move to Main Hand" : "Equip Main Hand"}
+                </button>
+              ` : ""}
+              ${!(armItem.item.equipped && armItem.item.hand === "off") ? `
+                <button type="button" class="btn-ctrl ${armItem.spec.isLight ? "accent" : ""}" ${actionBusy ? "disabled" : ""}
+                  data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="1" data-act-hand="off" data-act-index="${armItem.itemIndex}">
+                  ${armItem.item.equipped ? "Move to Off-Hand" : "Equip Off-Hand"}
+                </button>
+              ` : ""}
+              ${armItem.item.equipped ? `
+                <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
+                  data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="0" data-act-index="${armItem.itemIndex}">
+                  Unequip
+                </button>
+              ` : ""}
+            ` : `
+              <button type="button" class="btn-ctrl ${armItem.item.equipped ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
+                data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="${armItem.item.equipped ? "0" : "1"}"${armItem.spec.weaponKind === "ranged" ? ` data-act-hand="ranged"` : armItem.spec.weaponKind === "melee-2h" ? ` data-act-hand="main"` : ""} data-act-index="${armItem.itemIndex}">
+                ${armItem.item.equipped ? "Unequip" : (armItem.spec.weaponKind === "ranged" ? "Equip Ranged" : armItem.spec.weaponKind === "melee-2h" ? "Equip Main Hand (2H)" : `Equip on ${esc(armItem.owner)}`)}
+              </button>
+            `
+          ) : ""}
           ${!isOwnerTarget ? `
             <button type="button" class="btn-ctrl ${armItem.spec.slot ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
               data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0" data-act-index="${armItem.itemIndex}">
               Give${qtyCount > 1 ? ` All (×${qtyCount})` : ""} to ${esc(targetName)}
             </button>
-            ${armItem.spec.slot ? `
+            ${armItem.spec.slot === "weapon" && armItem.spec.weaponKind === "melee-1h" ? `
               <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
-                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1" data-act-index="${armItem.itemIndex}">
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1" data-act-hand="main" data-act-index="${armItem.itemIndex}">
+                Give &amp; Main Hand (${esc(targetName)})
+              </button>
+              <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1" data-act-hand="off" data-act-index="${armItem.itemIndex}">
+                Give &amp; Off-Hand (${esc(targetName)})
+              </button>
+            ` : armItem.spec.slot ? `
+              <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1"${armItem.spec.weaponKind === "ranged" ? ` data-act-hand="ranged"` : ""} data-act-index="${armItem.itemIndex}">
                 Give &amp; Equip on ${esc(targetName)}
               </button>
             ` : ""}
@@ -1212,7 +1242,8 @@
             const ownerCmp = armItem.comparisons ? armItem.comparisons[armItem.owner] : null
             let badgeHtml = ""
             if (it.equipped) {
-              badgeHtml = `<span class="gear-pill eq">Equipped</span>`
+              const eqLabel = it.hand === "main" ? "Main Hand" : it.hand === "off" ? "Off-Hand" : it.hand === "ranged" ? "Ranged" : "Equipped"
+              badgeHtml = `<span class="gear-pill eq">${eqLabel}</span>`
             } else if (best) {
               badgeHtml = best.isOwner
                 ? `<span class="gear-pill up">▲ ${esc(best.shortBadge)}</span>`
@@ -1716,7 +1747,8 @@
                 const tipAttr = makeItemTipAttr(armItem, s.name, itemTooltips[it.name])
                 let pill = `<span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(it.slot || armItem.spec.slot || "Gear")}</span>`
                 if (it.equipped) {
-                  pill = `<span class="gear-pill eq">Equipped</span>`
+                  const eqLabel = it.hand === "main" ? "Main Hand" : it.hand === "off" ? "Off-Hand" : it.hand === "ranged" ? "Ranged" : "Equipped"
+                  pill = `<span class="gear-pill eq">${eqLabel}</span>`
                 } else if (best && best.isOwner) {
                   pill = `<span class="gear-pill up">▲ ${esc(best.shortBadge)}</span>`
                 } else if (best && !best.isOwner) {
@@ -2019,6 +2051,7 @@
     if (trBtn) {
       const qtyAttr = trBtn.getAttribute("data-act-qty")
       const idxAttr = trBtn.getAttribute("data-act-index")
+      const hand = trBtn.getAttribute("data-act-hand") || undefined
       const quantity = qtyAttr ? Number.parseInt(qtyAttr, 10) : undefined
       const itemIndex = idxAttr !== null && idxAttr !== "" ? Number.parseInt(idxAttr, 10) : undefined
       runInventoryAction("ui_transfer_item", {
@@ -2028,6 +2061,7 @@
         equip: trBtn.getAttribute("data-act-transfer-equip") === "1",
         ...(quantity ? { quantity } : {}),
         ...(Number.isInteger(itemIndex) ? { itemIndex } : {}),
+        ...(hand ? { hand } : {}),
       })
       return
     }
@@ -2035,12 +2069,14 @@
     const eqBtn = target.closest("[data-act-equip]")
     if (eqBtn) {
       const idxAttr = eqBtn.getAttribute("data-act-index")
+      const hand = eqBtn.getAttribute("data-act-hand") || undefined
       const itemIndex = idxAttr !== null && idxAttr !== "" ? Number.parseInt(idxAttr, 10) : undefined
       runInventoryAction("ui_equip_item", {
         characterName: eqBtn.getAttribute("data-act-equip"),
         itemName: eqBtn.getAttribute("data-act-item"),
         equipped: eqBtn.getAttribute("data-act-state") === "1",
         ...(Number.isInteger(itemIndex) ? { itemIndex } : {}),
+        ...(hand ? { hand } : {}),
       })
       return
     }
