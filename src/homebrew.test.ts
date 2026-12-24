@@ -768,3 +768,73 @@ describe("magic loot blends homebrew with the SRD", () => {
     assert.ok(bigTwo < 60, `${bigTwo}/300 were Holy Avenger or Defender`)
   })
 })
+
+describe("homebrew feats and spells", () => {
+  test("homebrew feat integrates with srd2024 lookup, list, half-feat detection, and removal", () => {
+    addHomebrew("feat", {
+      name: "Frostborn Resilience",
+      type: "General",
+      prerequisite: "Level 4+",
+      has_prerequisite: true,
+      desc: "You shrug off winter's bite.",
+      benefits: [
+        { desc: "Ability Score Increase. Increase your Constitution score by 1, to a maximum of 20." },
+        { desc: "You gain Resistance to Cold damage." },
+      ],
+    })
+    const looked = srdLookup("feat", "Frostborn Resilience") as { name: string; homebrew?: boolean; type: string }
+    assert.equal(looked.name, "Frostborn Resilience")
+    assert.equal(looked.homebrew, true)
+    assert.ok(srd2024.listFeats2024().includes("Frostborn Resilience"))
+    const inc = srd2024.parseFeatAbilityIncrease(
+      (srd2024.findFeat2024("Frostborn Resilience") as { benefits: Array<{ desc: string }> }).benefits,
+    )
+    assert.deepEqual(inc?.abilities, ["con"])
+    assert.throws(() => addHomebrew("feat", { name: "Alert", type: "Origin", benefits: [{ desc: "Dup" }] }), /already an SRD entry/)
+    removeHomebrew("feat", "Frostborn Resilience")
+    assert.ok(!srd2024.listFeats2024().includes("Frostborn Resilience"))
+  })
+
+  test("homebrew spell integrates with srd2024 lookup, class lists, prepareSpell, and validation", async () => {
+    const { prepareSpell } = await import("./spellcasting.js")
+    addHomebrew("spell", {
+      name: "Frostbolt Volley",
+      level: 1,
+      school: { name: "Evocation" },
+      classes: [{ name: "Wizard" }, { name: "Sorcerer" }],
+      casting_time: "action",
+      range_text: "60 feet",
+      range: 60,
+      verbal: true,
+      somatic: true,
+      duration: "instantaneous",
+      desc: "A shard of ice lances out. Make a ranged spell attack; on a hit, the target takes 2d8 Cold damage.",
+      higher_level: "Damage increases by 1d8 per slot level above 1.",
+      attack_roll: true,
+      damage_roll: "2d8",
+      damage_types: ["cold"],
+      casting_options: [{ type: "slot_level_2", damage_roll: "3d8" }],
+    })
+    const looked = srdLookup("spell", "Frostbolt Volley") as { name: string; homebrew?: boolean }
+    assert.equal(looked.name, "Frostbolt Volley")
+    assert.equal(looked.homebrew, true)
+    assert.ok(srd2024.listSpells2024().includes("Frostbolt Volley"))
+    assert.ok(srd2024.classSpells2024("Wizard", 1).includes("Frostbolt Volley"))
+    const wiz = new Character({
+      name: "SpellTester",
+      characterClass: "Wizard",
+      level: 3,
+      abilityScores: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 },
+      maxHP: 18,
+      ac: 12,
+    })
+    const prepared = prepareSpell(wiz, "Frostbolt Volley", 2)
+    assert.deepEqual(prepared.action.damage, ["3d8 cold"])
+    assert.equal(prepared.action.toHit, 5)
+    assert.equal(prepared.offList, false)
+    assert.throws(() => addHomebrew("spell", { name: "Fireball", level: 3, school: { name: "Evocation" }, desc: "Dup" }), /already an SRD entry/)
+    assert.throws(() => addHomebrew("spell", { name: "Bad Class Spell", level: 1, school: { name: "Evocation" }, classes: [{ name: "Death Knight" }], desc: "Invalid class" }), /not a recognized 2024 class/)
+    removeHomebrew("spell", "Frostbolt Volley")
+    assert.ok(!srd2024.listSpells2024().includes("Frostbolt Volley"))
+  })
+})

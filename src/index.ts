@@ -128,7 +128,7 @@ import {
 } from "./srd.js"
 import { ALWAYS_LOAD, toolAnnotations } from "./toolMeta.js"
 import { LORE_KINDS, SRD_CATEGORIES, loreFind, loreList, srdList, srdLookup } from "./catalog.js"
-import { HOMEBREW_KINDS, type HomebrewKind, addHomebrew, armorInput, backgroundInput, isCharacterKind, itemInput, monsterInput, removeHomebrew, speciesInput, subclassInput, weaponInput } from "./homebrew.js"
+import { HOMEBREW_KINDS, type HomebrewKind, addHomebrew, armorInput, backgroundInput, featInput, isCharacterKind, itemInput, monsterInput, removeHomebrew, speciesInput, spellInput, subclassInput, weaponInput } from "./homebrew.js"
 import { attackLine, checkLine, conditionsText, d20Text, damageText, deathSaveLine, encounterCheckLine, hoardLine, hpText, lootAllLine, lootLine, oracleLine, rollText, turnLine } from "./summary.js"
 import { assertWanderers, npcPicks, rollEncounter, rollNPC } from "./randomTables.js"
 import { TEMPOS, afterFight, encounterClockView, newClock } from "./encounterClock.js"
@@ -2878,21 +2878,23 @@ const HOMEBREW_TOOLS: Array<{ kind: HomebrewKind; schema: z.AnyZodObject; unlock
   { kind: "item", schema: itemInput, unlocks: "with a rarity it's a magic item (generate_loot, srd_lookup magic_item); without one it's mundane gear (shops, sell_item, srd_lookup equipment). Weapons and armor have their own tools" },
   { kind: "subclass", schema: subclassInput, unlocks: "level_up_character takes it as subclass at the class's subclass level and lists its features in newLevelFeatures at each level they're gained; srd_lookup/srd_list subclass show it (2024 rules only). Features stay text: record them with character_trait, and track uses with character_resource" },
   { kind: "species", schema: speciesInput, unlocks: "create_character_from_srd takes it as species (speed from its Speed trait, HP from a \"Hit Point maximum increases by\" trait, its other traits listed on the sheet), level_up_character adds its per-level HP, start_encounter reads its size; srd_lookup/srd_list species show it (2024 rules only). Other traits stay text for the DM" },
-  { kind: "background", schema: backgroundInput, unlocks: "create_character_from_srd takes it as background (its ability score choices, skills, tool, origin feat and A/B equipment, like an SRD background); srd_lookup/srd_list background show it (2024 rules only). A feat the SRD doesn't have is recorded by name only: add its effects with character_trait" },
+  { kind: "background", schema: backgroundInput, unlocks: "create_character_from_srd takes it as background (its ability score choices, skills, tool, origin feat and A/B equipment, like an SRD background); srd_lookup/srd_list background show it (2024 rules only)" },
+  { kind: "feat", schema: featInput, unlocks: "level_up_character and create_character_from_srd recognize it (including half-feat +1 ability increases parsed from benefits); srd_lookup/srd_list feat and Party Sheet tooltips show it (2024 rules only)" },
+  { kind: "spell", schema: spellInput, unlocks: "character_spell, cast_spell (attack roll, save DC, damage dice & upcasting), rollSpells, srd_lookup/srd_list spell, and Party Sheet tooltips all use it (2024 rules only)" },
 ]
 
 server.registerTool(
   "homebrew_add",
   {
-    title: "Add a homebrew monster, weapon, armor, item, subclass, species or background",
+    title: "Add a homebrew monster, weapon, armor, item, subclass, species, background, feat or spell",
     description:
       "Save a homebrew entry the player shared (an image, pasted text or a page) so it plays like SRD content. Transcribe it into entry " +
-      "(monster, weapon, armor and item in the raw 2014 SRD shape and usable under both rulesets; subclass, species and background in the 2024 SRD shape; " +
+      "(monster, weapon, armor and item in the raw 2014 SRD shape and usable under both rulesets; subclass, species, background, feat and spell in the 2024 SRD shape; " +
       'srd_lookup with detail "full" on a similar SRD entry shows one), SHOW the transcription to the player, and call this only after they approve it. ' +
       "Every field is checked for its kind, and a bad one is named in the error. Special traits stay text: apply them by hand in play. An SRD name is refused; an existing homebrew name needs replace. What each kind unlocks: " +
       HOMEBREW_TOOLS.map(t => `${t.kind} -- ${t.unlocks} (fields: ${Object.keys(t.schema.shape).join(", ")})`).join(". "),
     inputSchema: z.object({
-      kind: z.enum(HOMEBREW_KINDS).describe("monster, weapon, armor, item, subclass, species or background"),
+      kind: z.enum(HOMEBREW_KINDS).describe("monster, weapon, armor, item, subclass, species, background, feat or spell"),
       entry: z.record(z.string(), z.unknown()).describe("The transcribed entry, in its kind's SRD shape"),
       replace: z.boolean().default(false).describe("Overwrite an existing homebrew entry with the same name"),
     }).strict(),
@@ -2900,8 +2902,19 @@ server.registerTool(
   async ({ kind, entry, replace }) => {
     if (replace && kind === "monster") assertMonsterNotInEncounter(currentEncounter, String(entry.name))
     const { entry: saved, replaced } = addHomebrew(kind, entry, replace === true)
-    const e = saved as { name: string; challenge_rating?: number; armor_class?: Array<{ value: number }>; hit_points?: number; rarity?: { name: string }; subclass_of?: { name: string } }
-    const detail = kind === "monster" ? ` (CR ${e.challenge_rating}, AC ${e.armor_class?.[0]?.value}, ${e.hit_points} HP)` : e.subclass_of ? ` (${e.subclass_of.name})` : e.rarity ? ` (${e.rarity.name})` : ""
+    const e = saved as { name: string; level?: number; type?: string; school?: { name: string }; challenge_rating?: number; armor_class?: Array<{ value: number }>; hit_points?: number; rarity?: { name: string }; subclass_of?: { name: string } }
+    const detail =
+      kind === "monster"
+        ? ` (CR ${e.challenge_rating}, AC ${e.armor_class?.[0]?.value}, ${e.hit_points} HP)`
+        : kind === "spell"
+          ? ` (${e.level === 0 ? "Cantrip" : `Level ${e.level}`} ${e.school?.name ?? ""})`
+          : kind === "feat"
+            ? ` (${e.type ?? "Feat"})`
+            : e.subclass_of
+              ? ` (${e.subclass_of.name})`
+              : e.rarity
+                ? ` (${e.rarity.name})`
+                : ""
     return reply(`${replaced ? "Replaced" : "Saved"} homebrew ${kind}: ${e.name}${detail}`, { name: e.name, index: saved.index, replaced })
   },
 )
@@ -2910,9 +2923,9 @@ server.registerTool(
   "remove_homebrew",
   {
     title: "Remove a homebrew entry",
-    description: "Delete a homebrew monster, weapon, armor, item, subclass, species or background added with homebrew_add. Refused for a monster that's in the active encounter, or a subclass, species or background a saved character has.",
+    description: "Delete a homebrew monster, weapon, armor, item, subclass, species, background, feat or spell added with homebrew_add. Refused for a monster that's in the active encounter, or a subclass, species or background a saved character has.",
     inputSchema: z.object({
-      kind: z.enum(HOMEBREW_KINDS).describe("monster, weapon, armor, item, subclass, species or background"),
+      kind: z.enum(HOMEBREW_KINDS).describe("monster, weapon, armor, item, subclass, species, background, feat or spell"),
       name: z.string().describe("Name of the homebrew entry"),
     }).strict(),
   },

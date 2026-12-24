@@ -33,8 +33,8 @@ import {
   listEquipment2024,
   listFeats2024,
   listMagicItems2024,
-  listResourceNames,
   listSpecies2024,
+  listSpells2024,
   listSubclasses2024,
   listWeapons2024,
 } from "./srd2024.js"
@@ -67,7 +67,7 @@ const SRD: Record<string, Partial<Record<Ruleset, CategorySource>>> = {
   feat: { "2024": { find: findFeat2024, list: listFeats2024 } },
   weapon: { "2024": { find: findWeapon2024, list: listWeapons2024 } },
   armor: { "2024": { find: findArmor2024, list: listArmorNames2024 } },
-  spell: { "2024": { find: findSpell2024, list: () => listResourceNames("spells") } },
+  spell: { "2024": { find: findSpell2024, list: listSpells2024 } },
 }
 
 export const SRD_CATEGORIES = Object.keys(SRD) as [string, ...string[]]

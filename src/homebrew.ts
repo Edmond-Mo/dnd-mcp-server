@@ -14,17 +14,24 @@ import { CP_PER_UNIT, MAX_COMBATANT_XP, homebrewDir, srdFileFor, srdSlugify } fr
 import { listCharacters } from "./characterStore.js"
 import { abilityKeyFromName, baseArmor, baseWeaponProfile, findSpeciesHPTrait, itemMechanicsSchema, listClasses2024, parseEquipmentChoice, parseHPIncreaseTrait, parseSizeCategory, parseSpeedFeet } from "./srd2024.js"
 
-export const HOMEBREW_KINDS = ["monster", "weapon", "armor", "item", "subclass", "species", "background"] as const
+export const HOMEBREW_KINDS = ["monster", "weapon", "armor", "item", "subclass", "species", "background", "feat", "spell"] as const
 export type HomebrewKind = (typeof HOMEBREW_KINDS)[number]
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 /** Every SRD folder (either rulebook) a homebrew name must not collide with. Weapons, armor and items share one list, since weapon/armor lookups read homebrew magic items too. */
 const ITEM_FOLDERS = ["srd/equipment", "srd/magic-items", "srd2024/equipment", "srd2024/weapons", "srd2024/armor", "srd2024/magic-items"]
 /** Kinds saved in the 2024 SRD shape, each in its own homebrew folder named like its srd2024/ folder. */
+const SRD2024_KINDS: Partial<Record<HomebrewKind, string>> = {
+  subclass: "subclasses",
+  species: "species",
+  background: "backgrounds",
+  feat: "feats",
+  spell: "spells",
+}
+/** Subclasses, species and backgrounds: sheet-identity kinds refused for removal while a character uses them. */
 const CHARACTER_KINDS: Partial<Record<HomebrewKind, string>> = { subclass: "subclasses", species: "species", background: "backgrounds" }
-/** Subclasses, species and backgrounds: saved in the 2024 layout, and named on a character's sheet. */
 export const isCharacterKind = (kind: HomebrewKind) => Boolean(CHARACTER_KINDS[kind])
-const srdFolders = (kind: HomebrewKind) => (kind === "monster" ? ["srd/monsters"] : CHARACTER_KINDS[kind] ? [`srd2024/${CHARACTER_KINDS[kind]}`] : ITEM_FOLDERS)
+const srdFolders = (kind: HomebrewKind) => (kind === "monster" ? ["srd/monsters"] : SRD2024_KINDS[kind] ? [`srd2024/${SRD2024_KINDS[kind]}`] : ITEM_FOLDERS)
 /** Homebrew folders (the names srd/ uses, so srd.ts reads both alike). A weapon, armor or item with a rarity is a magic item. */
 const ITEM_HOMEBREW_FOLDERS = ["equipment", "magic-items"]
 
@@ -230,7 +237,56 @@ export const backgroundInput = z
   })
   .passthrough()
 
-const INPUT: Record<HomebrewKind, z.AnyZodObject> = { monster: monsterInput, weapon: weaponInput, armor: armorInput, item: itemInput, subclass: subclassInput, species: speciesInput, background: backgroundInput }
+/** A 2024 feat (srd_lookup feat "Alert" with detail "full" shows one): level_up_character and create_character_from_srd read its type, prerequisite, and benefits (including half-feat ability increases). */
+export const featInput = z
+  .object({
+    name: z.string().trim().min(1),
+    type: z.enum(["Origin", "General", "Fighting Style", "Epic Boon"]).default("General"),
+    prerequisite: z.string().default(""),
+    has_prerequisite: z.boolean().optional(),
+    desc: z.string().default(""),
+    benefits: z.array(z.object({ desc: z.string().trim().min(1) }).passthrough()).min(1),
+  })
+  .passthrough()
+
+/** A 2024 spell (srd_lookup spell "Fireball" shows one): cast_spell, character_spell, srd_lookup, and Party Sheet tooltips read it automatically. */
+export const spellInput = z
+  .object({
+    name: z.string().trim().min(1),
+    level: z.number().int().min(0).max(9),
+    school: z.object({ name: z.string().trim().min(1) }).passthrough(),
+    classes: z.array(z.object({ name: z.string().trim().min(1) }).passthrough()).default([]),
+    casting_time: z.string().trim().min(1).default("action"),
+    range_text: z.string().trim().min(1).default("Self"),
+    range: z.number().min(0).optional(),
+    verbal: z.boolean().default(false),
+    somatic: z.boolean().default(false),
+    material: z.boolean().default(false),
+    material_specified: z.string().default(""),
+    duration: z.string().trim().min(1).default("instantaneous"),
+    concentration: z.boolean().default(false),
+    ritual: z.boolean().default(false),
+    desc: z.string().trim().min(1),
+    higher_level: z.string().default(""),
+    attack_roll: z.boolean().default(false),
+    saving_throw_ability: z.string().default(""),
+    damage_roll: z.string().default(""),
+    damage_types: z.array(z.string()).default([]),
+    casting_options: z.array(z.object({ type: z.string().min(1), damage_roll: z.string().nullable() }).passthrough()).default([]),
+  })
+  .passthrough()
+
+const INPUT: Record<HomebrewKind, z.AnyZodObject> = {
+  monster: monsterInput,
+  weapon: weaponInput,
+  armor: armorInput,
+  item: itemInput,
+  subclass: subclassInput,
+  species: speciesInput,
+  background: backgroundInput,
+  feat: featInput,
+  spell: spellInput,
+}
 
 /** Passthrough keeps unknown keys, and weapon/armor readers act on these ones, so they must come in through the tool that checks them. */
 function rejectKeys(entry: Record<string, unknown>, ctx: z.RefinementCtx, keys: string[], tool: string): void {
@@ -326,12 +382,29 @@ const REFINE: Partial<Record<HomebrewKind, (entry: Record<string, unknown>, ctx:
       ctx.addIssue({ code: "custom", path: ["equipment_category"], message: `use kind: ${category} for a ${category}` })
     }
   },
+  spell: (e, ctx) => {
+    const dmgRoll = typeof e.damage_roll === "string" ? e.damage_roll.trim() : ""
+    if (dmgRoll) {
+      try {
+        parseDamageNotation(dmgRoll)
+      } catch {
+        ctx.addIssue({ code: "custom", path: ["damage_roll"], message: `invalid damage dice notation "${dmgRoll}"` })
+      }
+    }
+    const classes = listClasses2024().map(c => c.toLowerCase())
+    const listed = (e.classes as Array<{ name: string }> | undefined) ?? []
+    listed.forEach((c, i) => {
+      if (!classes.includes(c.name.toLowerCase())) {
+        ctx.addIssue({ code: "custom", path: ["classes", i, "name"], message: `"${c.name}" is not a recognized 2024 class` })
+      }
+    })
+  },
 }
 
 /** What a saved entry is, read from the fields readers use (so files from before the per-kind tools sort the same way). */
 function kindOf(folder: string, entry: { equipment_category?: { name: string }; armor_class?: unknown }): HomebrewKind {
   if (folder === "monsters") return "monster"
-  const own = (Object.keys(CHARACTER_KINDS) as HomebrewKind[]).find(kind => CHARACTER_KINDS[kind] === folder)
+  const own = (Object.keys(SRD2024_KINDS) as HomebrewKind[]).find(kind => SRD2024_KINDS[kind] === folder)
   if (own) return own
   const category = entry.equipment_category?.name.toLowerCase()
   if (category === "weapon") return "weapon"
@@ -342,7 +415,7 @@ function kindOf(folder: string, entry: { equipment_category?: { name: string }; 
 /** The 2014 equipment_category readers (isWeapon, homebrewArmor, loot) expect, and the folder the entry goes in. */
 function placement(kind: HomebrewKind, entry: Record<string, unknown>): { folder: string; category?: { name: string } } {
   if (kind === "monster") return { folder: "monsters" }
-  if (CHARACTER_KINDS[kind]) return { folder: CHARACTER_KINDS[kind] }
+  if (SRD2024_KINDS[kind]) return { folder: SRD2024_KINDS[kind] }
   const folder = entry.rarity ? "magic-items" : "equipment"
   if (kind === "weapon") return { folder, category: { name: "Weapon" } }
   if (kind === "armor") return { folder, category: { name: "Armor" } }
@@ -350,7 +423,7 @@ function placement(kind: HomebrewKind, entry: Record<string, unknown>): { folder
 }
 
 const homebrewFile = (folder: string, slug: string) => path.join(homebrewDir, folder, `${slug}.json`)
-const foldersFor = (kind: HomebrewKind) => (kind === "monster" ? ["monsters"] : CHARACTER_KINDS[kind] ? [CHARACTER_KINDS[kind]] : ITEM_HOMEBREW_FOLDERS)
+const foldersFor = (kind: HomebrewKind) => (kind === "monster" ? ["monsters"] : SRD2024_KINDS[kind] ? [SRD2024_KINDS[kind]] : ITEM_HOMEBREW_FOLDERS)
 /** The saved file of this kind's slug, in whichever folder it went to. */
 function existingFile(kind: HomebrewKind, slug: string): string | undefined {
   return foldersFor(kind).map(folder => homebrewFile(folder, slug)).find(file => fs.existsSync(file))

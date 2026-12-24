@@ -36,7 +36,7 @@ export function findSpecies2024(name: string): unknown {
 }
 
 export function findFeat2024(name: string): unknown {
-  return findResource("feats", "feat", name)
+  return findResource("feats", "feat", name, { category: "feats" })
 }
 
 export function findBackground2024(name: string): unknown {
@@ -430,22 +430,36 @@ export function findEquipment2024(name: string): unknown {
   return findResource("equipment", "equipment", name, { category: "equipment" })
 }
 
-/** A 2024 SRD spell by name, e.g. "Fireball" -- no list helper: 339 entries, too many to usefully enumerate (same call findEquipment2024 already makes). */
+/** A 2024 SRD or homebrew spell by name, e.g. "Fireball". */
 export function findSpell2024(name: string): unknown {
-  return findResource("spells", "spell", name)
+  return findResource("spells", "spell", name, { category: "spells" })
 }
 
-/** Names of the 2024 SRD spells of this level (0 for cantrips) on a class's list. */
+/** Names of all 2024 SRD + homebrew spells, sorted alphabetically. */
+export function listSpells2024(): string[] {
+  return [...listResourceNames("spells"), ...readHomebrew<{ name: string }>("spells").map(s => s.name)].sort()
+}
+
+/** Names of the 2024 SRD + homebrew spells of this level (0 for cantrips) on a class's list. */
 export function classSpells2024(className: string, level: number): string[] {
-  return readCategory<{ name: string; level: number; classes: { name: string }[] }>(srd2024Dir, "spells")
-    .filter(s => s.level === level && s.classes.some(c => c.name.toLowerCase() === className.toLowerCase()))
+  return [
+    ...readCategory<{ name: string; level: number; classes: { name: string }[] }>(srd2024Dir, "spells"),
+    ...readHomebrew<{ name: string; level: number; classes: { name: string }[] }>("spells"),
+  ]
+    .filter(s => s.level === level && s.classes?.some(c => c.name.toLowerCase() === className.toLowerCase()))
     .map(s => s.name)
     .sort()
 }
 
-/** Names of every 2024 SRD spell of this level (0 for cantrips), any class. */
+/** Names of every 2024 SRD + homebrew spell of this level (0 for cantrips), any class. */
 export function spellsOfLevel2024(level: number): string[] {
-  return readCategory<{ name: string; level: number }>(srd2024Dir, "spells").filter(s => s.level === level).map(s => s.name).sort()
+  return [
+    ...readCategory<{ name: string; level: number }>(srd2024Dir, "spells"),
+    ...readHomebrew<{ name: string; level: number }>("spells"),
+  ]
+    .filter(s => s.level === level)
+    .map(s => s.name)
+    .sort()
 }
 
 export function findMagicItem2024(name: string): unknown {
@@ -484,8 +498,9 @@ export function listSpecies2024(): string[] {
   return [...listResourceNames("species"), ...readHomebrew<{ name: string }>("species").map(s => s.name)].sort()
 }
 
+/** Names only, so homebrew feats are listed but unmarked here; their lookup carries the mark. */
 export function listFeats2024(): string[] {
-  return listResourceNames("feats")
+  return [...listResourceNames("feats"), ...readHomebrew<{ name: string }>("feats").map(f => f.name)].sort()
 }
 
 /** Names only, so homebrew backgrounds are listed but unmarked here; their lookup carries the mark. */
@@ -542,7 +557,7 @@ export interface FeatAbilityIncrease {
   max?: number
 }
 
-const FEAT_ABILITY_INCREASE_RE = /Increase your ([A-Za-z, ]+?) score by 1, to a maximum of 20/i
+const FEAT_ABILITY_INCREASE_RE = /Increase your ([A-Za-z, ]+?)(?:\s+score)? by 1, to a maximum of 20/i
 const FEAT_SAVING_THROW_GAP_RE = /lack saving throw proficiency/i
 const FEAT_ANY_ABILITY_RE = /Increase one ability score of your choice by 1, to a maximum of (\d+)/i
 
