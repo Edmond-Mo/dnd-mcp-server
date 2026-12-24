@@ -253,5 +253,15 @@ describe("partySheet service", () => {
     assert.equal(slots[5].slot, "Tools")
     assert.equal(slots[5].item, "Thieves' Tools")
     assert.ok(!slots.some(s => s.item === "Shield" || s.item === "Robe"))
+
+    // Equipping a newer melee weapon (Quarterstaff) alongside "2 Daggers" puts Quarterstaff in Main Hand and Dagger in Off-Hand
+    rogue.unequipItem("Shortbow")
+    rogue.addItem({ name: "Quarterstaff", slot: "weapon", equipped: true })
+    saveCharacter(rogue)
+    const slots2 = buildPartySheetPayload().party![0].equipmentSlots
+    assert.equal(slots2[3].slot, "Main Hand")
+    assert.equal(slots2[3].item, "Quarterstaff")
+    assert.equal(slots2[1].slot, "Off-Hand")
+    assert.equal(slots2[1].item, "Dagger")
   })
 })

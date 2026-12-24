@@ -457,6 +457,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
   const equippedWeapons = equipped
     .filter(it => inferEquipSlot(it) === "weapon")
     .map(it => ({ item: it, info: safeWeaponInfo(it.name, it.baseWeapon), paired: singularizePairedWeapon(it.name) }))
+    .sort((a, b) => (b.item.equippedAt ?? 0) - (a.item.equippedAt ?? 0))
 
   const meleeWeapons = equippedWeapons.filter(w => !w.info?.isRanged)
   const rangedWeapons = equippedWeapons.filter(w => w.info?.isRanged)
@@ -465,8 +466,9 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
   const secondaryMelee = meleeWeapons[1] ?? null
   const primaryRanged = rangedWeapons[0] ?? null
 
-  // Paired Light weapon entry like "2 Daggers" splits cleanly into Main Hand + Off-Hand when no Shield is worn
-  const pairedOffHand = !equippedShield && primaryMelee && primaryMelee.paired.isPaired ? primaryMelee : null
+  // Paired Light weapon entry like "2 Daggers" splits cleanly into Main Hand + Off-Hand
+  // only when no Shield and no second melee weapon are equipped.
+  const pairedOffHand = !equippedShield && !secondaryMelee && primaryMelee && primaryMelee.paired.isPaired ? primaryMelee : null
 
   // Slot 1 (Left 1): Armor
   const armorSlot: EquipmentSlotCard = equippedArmor
@@ -512,7 +514,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
       icon: secondaryMelee.info?.icon ?? "blade",
       item: secondaryMelee.paired.isPaired ? secondaryMelee.paired.singular : secondaryMelee.item.name,
       detail: secondaryMelee.info?.detail ?? "Off-hand weapon",
-      status: "Dual-Wield",
+      status: "Equipped",
       tooltip: buildItemTooltip(secondaryMelee.item),
     }
   } else {
