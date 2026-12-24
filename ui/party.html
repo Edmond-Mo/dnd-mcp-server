@@ -1049,22 +1049,27 @@
         ? `<div class="tip-meta" style="margin-top:5px;">${list.map(s => `<span class="tip-pill">${esc(s)}</span>`).join("")}</div>`
         : ""
 
+    const otherMembers = party.filter(m => m.sheet.name !== armItem.owner)
+    const ownerMember = party.find(m => m.sheet.name === armItem.owner)
+    const ownerTip = ownerMember && ownerMember.itemTooltips ? ownerMember.itemTooltips[armItem.item.name] : null
+    const qtyCount = armItem.spec.quantity || 1
+
     return `
       <div class="compare-bench">
         <div class="compare-head">
           <div>
-            <div class="eyebrow">Side-by-Side Gear Comparison</div>
-            <div class="font-dnd" style="font-size:15px;font-weight:700;">${esc(armItem.spec.name)}${armItem.spec.quantity > 1 ? ` ×${armItem.spec.quantity}` : ""} <span style="font-family:var(--font-sans);font-size:11px;font-weight:500;color:var(--muted-foreground);">· Held by ${esc(armItem.owner)}</span></div>
+            <div class="eyebrow">${cmp ? "Side-by-Side Gear Comparison" : "Item Details &amp; Transfer"}</div>
+            <div class="font-dnd" style="font-size:15px;font-weight:700;">${esc(armItem.spec.name)}${qtyCount > 1 ? ` ×${qtyCount}` : ""} <span style="font-family:var(--font-sans);font-size:11px;font-weight:500;color:var(--muted-foreground);">· Held by ${esc(armItem.owner)}</span></div>
           </div>
           <button type="button" class="btn-ctrl" data-clear-highlight="1">✕ Close</button>
         </div>
 
-        <div class="armory-bar-group">
-          <span style="font-size:11px;color:var(--muted-foreground);font-weight:600;">Compare for:</span>
-          ${memberPills}
-        </div>
-
         ${cmp ? `
+          <div class="armory-bar-group">
+            <span style="font-size:11px;color:var(--muted-foreground);font-weight:600;">Compare for:</span>
+            ${memberPills}
+          </div>
+
           <div class="compare-cols">
             <div class="compare-card cand">
               <div class="compare-k">Highlighted Item</div>
@@ -1092,7 +1097,9 @@
           ${cmp.warnings && cmp.warnings.length ? `<div class="warn-line">${cmp.warnings.map(w => `⚠ ${esc(w)}`).join(" · ")}</div>` : ""}
           ${armItem.spec.notes ? `<div style="font-size:11.5px;color:var(--muted-foreground);line-height:1.45;">${esc(armItem.spec.notes)}</div>` : ""}
         ` : `
-          <div style="font-size:12px;color:var(--muted-foreground);">${esc(armItem.spec.subtitle)} · Non-equippable item (can be transferred between party members).</div>
+          <div style="font-size:12px;color:var(--muted-foreground);line-height:1.45;">
+            <strong style="color:var(--foreground);">${esc(ownerTip && ownerTip.subtitle ? ownerTip.subtitle : armItem.spec.subtitle)}</strong>${ownerTip && ownerTip.body ? ` — ${esc(ownerTip.body)}` : " · Transfer freely between party members below."}
+          </div>
         `}
 
         ${needsCombatWarn ? `
@@ -1107,9 +1114,9 @@
             </button>
           ` : ""}
           ${!isOwnerTarget ? `
-            <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
+            <button type="button" class="btn-ctrl ${armItem.spec.slot ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
               data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0">
-              Give to ${esc(targetName)}
+              Give${qtyCount > 1 ? ` All (×${qtyCount})` : ""} to ${esc(targetName)}
             </button>
             ${armItem.spec.slot ? `
               <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
@@ -1117,7 +1124,18 @@
                 Give &amp; Equip on ${esc(targetName)}
               </button>
             ` : ""}
-          ` : ""}
+          ` : otherMembers.map(m => `
+            <button type="button" class="btn-ctrl ${cmp ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
+              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0">
+              Give${qtyCount > 1 ? ` (×${qtyCount})` : ""} to ${esc(m.sheet.name)}
+            </button>
+            ${qtyCount > 1 ? `
+              <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0" data-act-qty="1">
+                Give 1 to ${esc(m.sheet.name)}
+              </button>
+            ` : ""}
+          `).join("")}
         </div>
       </div>
     `
@@ -2009,11 +2027,14 @@
 
     const trBtn = target.closest("[data-act-transfer-from]")
     if (trBtn) {
+      const qtyAttr = trBtn.getAttribute("data-act-qty")
+      const quantity = qtyAttr ? Number.parseInt(qtyAttr, 10) : undefined
       runInventoryAction("ui_transfer_item", {
         fromCharacter: trBtn.getAttribute("data-act-transfer-from"),
         toCharacter: trBtn.getAttribute("data-act-transfer-to"),
         itemName: trBtn.getAttribute("data-act-item"),
         equip: trBtn.getAttribute("data-act-equip") === "1",
+        ...(quantity ? { quantity } : {}),
       })
       return
     }
