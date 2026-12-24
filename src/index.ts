@@ -267,9 +267,7 @@ server.registerTool = ((name: string, config: Record<string, unknown>, handler: 
 
 const ENCOUNTER_VIEW_URI = "ui://dnd/encounter"
 const MCP_APP_MIME = "text/html;profile=mcp-app"
-/** Tools whose results the encounter view shows; clients without MCP Apps support ignore this and keep the text reply. */
-const ENCOUNTER_VIEW = { ui: { resourceUri: ENCOUNTER_VIEW_URI } }
-/** Primary read tool also exposes a side-pane entrypoint in Antigravity ("+" menu -> Battle Map). */
+/** Primary read tool exposes the Battle Map side-pane entrypoint in Antigravity ("+" menu -> Battle Map). */
 const ENCOUNTER_VIEW_PANE = {
   ui: { resourceUri: ENCOUNTER_VIEW_URI },
   "com.google.antigravity/ui": {
@@ -1904,7 +1902,6 @@ function assertEncounterActive(encounter: Encounter | null): asserts encounter i
 server.registerTool(
   "start_encounter",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Start a combat encounter",
     description:
       "Roll initiative for a group of combatants and start tracking turn order, hp, and XP for the encounter. The response includes currentTurn, combatOver, and `upcoming` -- the next few turns computed with the real turn logic. Turn order skips dead characters and downed monsters, but a persisted character at 0 hp who isn't dead still gets a turn: on it, call character_death_save (unless they're stable -- 3 successes -- which needs no roll), then next_turn.",
@@ -2025,7 +2022,6 @@ server.registerTool(
 server.registerTool(
   "next_turn",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Advance to the next turn",
     description:
       "Advance the current encounter to the next combatant's turn, ticking the timed conditions of the combatant whose turn just ended. For a persisted character, this calls Character.tickConditions() and saves the result (also ticking tempHP's own expiry). For an ad-hoc/monster combatant, it ticks the Combatant's own conditions list directly (see add_condition), since there's no persisted character backing them. The response includes currentTurn, combatOver, and `upcoming` -- the next few turns computed with the real turn logic. Turn order skips dead characters and downed monsters, but a persisted character at 0 hp who isn't dead still gets a turn: on it, call character_death_save (unless they're stable -- 3 successes -- which needs no roll), then next_turn.",
@@ -2050,7 +2046,6 @@ server.registerTool(
 server.registerTool(
   "cast_spell",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Cast a spell",
     description:
       "A saved character casts a 2024 SRD spell: checks it's on their class list, spends a spell slot (slots are resources on the sheet, back on a long rest -- a Warlock's on a short rest too) and, in a fight, the action, bonus action or reaction its casting time needs (one slot per turn). " +
@@ -2194,7 +2189,6 @@ server.registerTool(
 server.registerTool(
   "encounter_attack",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Resolve an attack in the current encounter",
     description:
       "Resolve one attack inside the current encounter in a single call: rolls to hit against the target's real AC (with advantage/disadvantage " +
@@ -2267,7 +2261,6 @@ server.registerTool(
 server.registerTool(
   "encounter_set_zone",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Declare a combatant's position in the current encounter",
     description:
       "Declare a combatant's zone (\"melee\"/\"near\"/\"far\") relative to whoever's turn it is right now. Works for any combatant, persisted or ad-hoc -- zone has no Character-side field. encounter_attack treats a target in \"melee\" as within 5 ft of the attacker (Prone advantage, auto-crits on Paralyzed/Unconscious) unless withinFiveFeet is passed OR both combatants have 2D battle-map positions (in which case exact grid distance takes precedence); character_attack ignores zones. A zone persists until re-declared -- it is NOT automatically re-anchored to the new active combatant as turns advance unless a 2D battle map is active, so re-call this both when a combatant's position actually changes AND after the turn moves on to someone else.",
@@ -2320,7 +2313,6 @@ const fogToolInputSchema = z.object({
 server.registerTool(
   "encounter_generate_map",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Generate a procedural 2D battle map for the current encounter",
     description:
       "Generate a deterministic procedural SVG battle map (dungeon, cave, or wilderness) for the active encounter and optionally auto-place combatants onto walkable, non-overlapping floor squares (party vs enemies). Once tokens are placed on the map, encounter_attack automatically derives withinFiveFeet from exact edge-to-edge token distance, and zones stay synced on moves and turn changes.",
@@ -2346,7 +2338,6 @@ server.registerTool(
 server.registerTool(
   "encounter_move_token",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Place or move a combatant token on the battle map",
     description:
       "Place or move a combatant's token to grid cell (x, y) (0-indexed top-left cell of its footprint; Large occupies 2x2, Huge 3x3). Returns feet moved, exact edge-to-edge distances to all other placed combatants, and any AoE templates the token now stands inside.",
@@ -2366,7 +2357,6 @@ server.registerTool(
 server.registerTool(
   "encounter_aoe",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Place, update, or remove an AoE template on the battle map",
     description:
       "Place or update an Area of Effect template (circle, 5e cone, line, or cube) on the active battle map and immediately return every placed combatant whose size footprint overlaps it (so you know exact targets for cast_spell or encounter_attack). Pass remove: true with id to delete one, or clear: true to remove all.",
@@ -2382,7 +2372,6 @@ server.registerTool(
 server.registerTool(
   "encounter_map_object",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Place, update, or remove a tactical map object",
     description:
       "Add, update, or remove a tactical terrain feature or marker on the active battle map (door, pillar, difficult_terrain, water, fire, trap, wall, prop, marker).",
@@ -2408,7 +2397,6 @@ server.registerTool(
 server.registerTool(
   "encounter_fog",
   {
-    _meta: ENCOUNTER_VIEW,
     title: "Manage fog of war on the battle map",
     description:
       "Toggle fog of war, reveal a rectangular region of grid cells, reveal a radius around all placed party tokens, remove a revealed region, or clear all reveals.",
