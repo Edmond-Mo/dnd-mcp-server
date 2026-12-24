@@ -367,10 +367,109 @@
   /* Pack & Features */
   .pack-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
   @media (max-width: 440px) { .pack-grid { grid-template-columns: 1fr; } }
-  .pack-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; }
+  .pack-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 10px;
+    cursor: pointer; transition: border-color 140ms ease, background 140ms ease; text-align: left;
+  }
+  .pack-item.is-selected {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 13%, var(--card));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+  .pack-item-l { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .pack-item-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pack-item-sub { font-size: 10.5px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pack-item-r { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
   .feat-list { display: flex; flex-direction: column; gap: 9px; font-size: 12px; }
   .feat-card { padding: 10px 12px; border-left: 2.5px solid var(--primary); }
   .feat-card p { margin: 4px 0 0; color: var(--muted-foreground); line-height: 1.45; }
+
+  /* Armory, Comparison Workbench & Badges */
+  .armory-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+  .armory-bar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn-ctrl.is-active {
+    border-color: var(--primary); color: var(--primary); font-weight: 600;
+    background: color-mix(in srgb, var(--primary) 15%, var(--card));
+  }
+  .btn-ctrl.accent {
+    border-color: color-mix(in srgb, var(--primary) 70%, var(--border));
+    background: color-mix(in srgb, var(--primary) 18%, var(--card));
+    color: var(--primary); font-weight: 600;
+  }
+  .btn-ctrl.accent:hover { background: color-mix(in srgb, var(--primary) 28%, var(--card)); }
+  .btn-ctrl:disabled { opacity: 0.45; cursor: not-allowed; }
+  .gear-pill {
+    font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid var(--border); white-space: nowrap; line-height: 1.35;
+  }
+  .gear-pill.up { background: rgba(36, 134, 82, 0.16); color: #54c989; border-color: rgba(84, 201, 137, 0.45); }
+  .gear-pill.best { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, transparent); }
+  .gear-pill.warn { background: rgba(196, 69, 69, 0.14); color: #e57a7a; border-color: rgba(229, 122, 122, 0.45); }
+  .gear-pill.eq { background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--foreground); border-color: var(--border); }
+
+  .compare-bench {
+    margin-bottom: 12px; padding: 11px 12px; border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border));
+    background: color-mix(in srgb, var(--card) 92%, var(--background));
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .compare-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .compare-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  @media (max-width: 520px) { .compare-cols { grid-template-columns: 1fr; } }
+  .compare-card {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--card-border);
+    background: color-mix(in srgb, var(--background) 55%, var(--card));
+  }
+  .compare-card.cand { border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); }
+  .compare-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted-foreground); font-weight: 700; }
+  .compare-title { font-family: Georgia, "Palatino Linotype", serif; font-size: 13.5px; font-weight: 700; margin-top: 2px; }
+  .compare-sub { font-size: 11px; color: var(--primary); margin-top: 1px; }
+  .delta-strip { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .delta-pill {
+    font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--background);
+  }
+  .delta-pill.up { border-color: rgba(84, 201, 137, 0.5); color: #54c989; background: rgba(36, 134, 82, 0.14); }
+  .delta-pill.down { border-color: rgba(229, 122, 122, 0.5); color: #e57a7a; background: rgba(196, 69, 69, 0.14); }
+  .delta-pill.warn { border-color: rgba(224, 168, 59, 0.55); color: #e6b85c; background: rgba(224, 168, 59, 0.14); }
+  .warn-line { font-size: 11px; color: #e5a95c; line-height: 1.4; }
+  .combat-note {
+    font-size: 11px; padding: 6px 9px; border-radius: 7px;
+    border: 1px solid rgba(224, 168, 59, 0.5); background: rgba(224, 168, 59, 0.12); color: #e8be6b;
+  }
+  .toast-banner {
+    padding: 8px 12px; border-radius: 8px; font-size: 12px;
+    border: 1px solid rgba(84, 201, 137, 0.5); background: rgba(36, 134, 82, 0.14); color: #67d498;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .compare-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 4px; border-top: 1px solid var(--card-border); }
+
+  /* Dual-card Comparison Tooltip */
+  .crpg-tooltip.wide { max-width: min(500px, calc(100vw - 16px)); width: min(460px, calc(100vw - 16px)); }
+  .tip-cmp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+  .tip-cmp-col {
+    padding: 6px 8px; border-radius: 6px; border: 1px solid var(--card-border);
+    background: color-mix(in srgb, var(--background) 60%, var(--card));
+  }
+  .tip-cmp-col.cand { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
+
+  /* Optimize Party Modal */
+  .modal-card {
+    max-width: 560px; width: 100%; max-height: 82vh; overflow-y: auto;
+    padding: 16px 18px; text-align: left; display: flex; flex-direction: column; gap: 12px;
+  }
+  .prop-list { display: flex; flex-direction: column; gap: 8px; }
+  .prop-row {
+    display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 8px;
+    border: 1px solid var(--card-border); background: color-mix(in srgb, var(--background) 65%, var(--card));
+    cursor: pointer;
+  }
+  .prop-row:hover { border-color: var(--primary); }
+  .prop-row input[type="checkbox"] { margin-top: 3px; accent-color: var(--primary); cursor: pointer; }
+  .prop-body { flex: 1; min-width: 0; font-size: 12px; }
+  .prop-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+  .armory-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 600px) { .armory-list { grid-template-columns: 1fr; } }
 
   /* Lightbox */
   .lightbox {
@@ -447,9 +546,19 @@
   let autoSync = true
   let pollTimer = null
   let selectedCharName = null
+  let viewMode = "hero" // "hero" | "armory"
   let showAllSkills = false
   let lightboxState = null
   let justSynced = false
+  let highlightedItemId = null
+  let compareTargetChar = null
+  let armoryCatFilter = "all" // all | upgrades | armor | weapon | accessory | consumable | quest
+  let armoryOwnerFilter = "all"
+  let optimizeModalOpen = false
+  let optimizeSelectedIds = new Set()
+  let optimizeSyncedKey = ""
+  let actionBusy = false
+  let actionToast = null
   let tipSeq = 0
   let activeTipId = null
   const tipRegistry = new Map()
@@ -489,21 +598,63 @@
   }
 
   function showTooltip(id, anchorX, anchorY) {
-    if (lightboxState) return hideTooltip()
+    if (lightboxState || optimizeModalOpen) return hideTooltip()
     const data = tipRegistry.get(id)
     const el = document.getElementById("crpg-tooltip")
     if (!data || !el) return hideTooltip()
     if (activeTipId !== id) {
       activeTipId = id
-      const metaHtml = data.meta && data.meta.length
-        ? `<div class="tip-meta">${data.meta.map(m => `<span class="tip-pill">${esc(m)}</span>`).join("")}</div>`
-        : ""
-      el.innerHTML = `
-        <div class="tip-title">${esc(data.title)}</div>
-        ${data.subtitle ? `<div class="tip-sub">${esc(data.subtitle)}</div>` : ""}
-        ${metaHtml}
-        ${data.body ? `<div class="tip-body">${esc(data.body)}</div>` : ""}
-      `
+      if (data.compare) {
+        const cmp = data.compare
+        const cand = cmp.candidate
+        const rep = cmp.replaces
+        el.classList.add("wide")
+        const renderStatPills = list => (list && list.length ? `<div class="tip-meta">${list.map(x => `<span class="tip-pill">${esc(x)}</span>`).join("")}</div>` : "")
+        const deltasHtml = cmp.deltas && cmp.deltas.length
+          ? `<div class="delta-strip" style="margin-top:8px;">${cmp.deltas.map(d => `<span class="delta-pill ${esc(d.tone)}">${esc(d.label)}: ${esc(d.before)} → ${esc(d.after)} (${esc(d.diff)})</span>`).join("")}</div>`
+          : ""
+        const warnsHtml = cmp.warnings && cmp.warnings.length
+          ? `<div class="warn-line" style="margin-top:6px;">${cmp.warnings.map(w => `⚠ ${esc(w)}`).join("<br/>")}</div>`
+          : ""
+        const bestHtml = cmp.bestForLine
+          ? `<div style="margin-top:6px;font-size:11px;color:var(--primary);font-weight:600;">${esc(cmp.bestForLine)}</div>`
+          : ""
+        el.innerHTML = `
+          <div class="tip-title">${esc(cand.name)} <span style="font-size:11px;font-weight:500;color:var(--muted-foreground);">· Comparing for ${esc(cmp.characterName)}</span></div>
+          <div class="tip-cmp-grid">
+            <div class="tip-cmp-col cand">
+              <div class="compare-k">Highlighted</div>
+              <div class="compare-title" style="font-size:12.5px;">${esc(cand.name)}</div>
+              <div class="compare-sub">${esc(cand.subtitle)}</div>
+              ${renderStatPills(cand.stats)}
+            </div>
+            <div class="tip-cmp-col">
+              <div class="compare-k">Currently Equipped</div>
+              ${rep
+                ? `<div class="compare-title" style="font-size:12.5px;">${esc(rep.name)}</div>
+                   <div class="compare-sub">${esc(rep.subtitle)}</div>
+                   ${renderStatPills(rep.stats)}`
+                : `<div class="compare-title" style="font-size:12.5px;color:var(--muted-foreground);">Empty ${esc(cmp.slot)} slot</div>
+                   <div class="compare-sub" style="color:var(--muted-foreground);">Equips without swapping</div>`}
+            </div>
+          </div>
+          ${deltasHtml}
+          ${warnsHtml}
+          ${bestHtml}
+          <div style="margin-top:6px;font-size:10.5px;color:var(--muted-foreground);">Click item to pin comparison &amp; equip / transfer.</div>
+        `
+      } else {
+        el.classList.remove("wide")
+        const metaHtml = data.meta && data.meta.length
+          ? `<div class="tip-meta">${data.meta.map(m => `<span class="tip-pill">${esc(m)}</span>`).join("")}</div>`
+          : ""
+        el.innerHTML = `
+          <div class="tip-title">${esc(data.title)}</div>
+          ${data.subtitle ? `<div class="tip-sub">${esc(data.subtitle)}</div>` : ""}
+          ${metaHtml}
+          ${data.body ? `<div class="tip-body">${esc(data.body)}</div>` : ""}
+        `
+      }
     }
     el.setAttribute("aria-hidden", "false")
     positionTooltip(anchorX, anchorY)
@@ -539,8 +690,14 @@
   window.addEventListener("keydown", e => {
     if (e.key === "Escape") {
       hideTooltip()
-      if (lightboxState) {
+      if (optimizeModalOpen) {
+        optimizeModalOpen = false
+        render()
+      } else if (lightboxState) {
         lightboxState = null
+        render()
+      } else if (highlightedItemId) {
+        highlightedItemId = null
         render()
       }
     }
@@ -797,6 +954,315 @@
           <span class="clock-time">${esc(timeText)}</span>
         </div>
         <div class="clock-right">${badges.join("")}</div>
+      </div>
+    `
+  }
+
+  async function runInventoryAction(toolName, args) {
+    if (actionBusy) return
+    actionBusy = true
+    lastError = null
+    render()
+    try {
+      const res = await callTool(toolName, args)
+      const text = res.content && res.content[0] && res.content[0].text
+      if (res.isError) throw new Error(text || "Inventory action failed")
+      actionToast = text || "Updated party inventory."
+      highlightedItemId = null
+      optimizeModalOpen = false
+    } catch (err) {
+      lastError = err && err.message ? err.message : String(err)
+    } finally {
+      actionBusy = false
+      await refresh(true)
+    }
+  }
+
+  function armoryData() {
+    return (payload && payload.armory) || { items: [], proposals: [], inCombat: false }
+  }
+
+  function findArmoryItemById(id) {
+    if (!id) return null
+    return armoryData().items.find(x => x.id === id) || null
+  }
+
+  function makeItemTipAttr(armItem, forCharName, fallbackTip) {
+    if (armItem && armItem.spec && armItem.spec.slot) {
+      const cmp = (armItem.comparisons && armItem.comparisons[forCharName]) || null
+      if (cmp) {
+        const bestForLine = armItem.bestFor
+          ? (armItem.bestFor.isOwner
+              ? `★ Best upgrade for ${armItem.bestFor.characterName} (${armItem.bestFor.shortBadge})`
+              : `★ Best fit: ${armItem.bestFor.characterName} (${armItem.bestFor.shortBadge})`)
+          : ""
+        return regTip({
+          title: armItem.spec.name,
+          compare: {
+            characterName: forCharName,
+            slot: cmp.slot,
+            candidate: armItem.spec,
+            replaces: cmp.replaces,
+            deltas: cmp.deltas,
+            warnings: cmp.warnings,
+            bestForLine,
+          },
+        })
+      }
+    }
+    return fallbackTip ? regTip(fallbackTip) : ""
+  }
+
+  function renderCompareWorkbench(armItem, defaultTargetChar) {
+    if (!armItem) return ""
+    const party = (payload && payload.party) || []
+    const armory = armoryData()
+    const targetName =
+      (compareTargetChar && party.some(m => m.sheet.name === compareTargetChar) ? compareTargetChar : null) ||
+      (armItem.bestFor ? armItem.bestFor.characterName : null) ||
+      defaultTargetChar ||
+      armItem.owner
+    const cmp = armItem.spec.slot && armItem.comparisons ? armItem.comparisons[targetName] : null
+    const isOwnerTarget = targetName === armItem.owner
+    const isArmorOrShield = armItem.spec.slot === "armor" || armItem.spec.slot === "shield"
+    const needsCombatWarn = armory.inCombat && (isArmorOrShield || !isOwnerTarget)
+
+    const memberPills = party.map(m => {
+      const mName = m.sheet.name
+      const mCmp = armItem.comparisons ? armItem.comparisons[mName] : null
+      const hint = mCmp && mCmp.verdict === "upgrade" && mCmp.shortBadge ? ` (${mCmp.shortBadge})` : ""
+      return `<button type="button" class="btn-ctrl ${mName === targetName ? "is-active" : ""}" data-compare-char="${esc(mName)}">${esc(mName)}${esc(hint)}</button>`
+    }).join("")
+
+    const renderStats = list =>
+      list && list.length
+        ? `<div class="tip-meta" style="margin-top:5px;">${list.map(s => `<span class="tip-pill">${esc(s)}</span>`).join("")}</div>`
+        : ""
+
+    return `
+      <div class="compare-bench">
+        <div class="compare-head">
+          <div>
+            <div class="eyebrow">Side-by-Side Gear Comparison</div>
+            <div class="font-dnd" style="font-size:15px;font-weight:700;">${esc(armItem.spec.name)}${armItem.spec.quantity > 1 ? ` ×${armItem.spec.quantity}` : ""} <span style="font-family:var(--font-sans);font-size:11px;font-weight:500;color:var(--muted-foreground);">· Held by ${esc(armItem.owner)}</span></div>
+          </div>
+          <button type="button" class="btn-ctrl" data-clear-highlight="1">✕ Close</button>
+        </div>
+
+        <div class="armory-bar-group">
+          <span style="font-size:11px;color:var(--muted-foreground);font-weight:600;">Compare for:</span>
+          ${memberPills}
+        </div>
+
+        ${cmp ? `
+          <div class="compare-cols">
+            <div class="compare-card cand">
+              <div class="compare-k">Highlighted Item</div>
+              <div class="compare-title">${esc(armItem.spec.name)}</div>
+              <div class="compare-sub">${esc(armItem.spec.subtitle)}</div>
+              ${renderStats(armItem.spec.stats)}
+            </div>
+            <div class="compare-card">
+              <div class="compare-k">Currently Equipped (${esc(targetName)})</div>
+              ${cmp.replaces
+                ? `<div class="compare-title">${esc(cmp.replaces.name)}</div>
+                   <div class="compare-sub">${esc(cmp.replaces.subtitle)}</div>
+                   ${renderStats(cmp.replaces.stats)}`
+                : `<div class="compare-title" style="color:var(--muted-foreground);">Empty ${esc(cmp.slot)} slot</div>
+                   <div class="compare-sub" style="color:var(--muted-foreground);">Equips cleanly without swapping</div>`}
+            </div>
+          </div>
+
+          ${cmp.deltas && cmp.deltas.length ? `
+            <div class="delta-strip">
+              ${cmp.deltas.map(d => `<span class="delta-pill ${esc(d.tone)}">${esc(d.label)}: ${esc(d.before)} → ${esc(d.after)} (${esc(d.diff)})</span>`).join("")}
+            </div>
+          ` : ""}
+
+          ${cmp.warnings && cmp.warnings.length ? `<div class="warn-line">${cmp.warnings.map(w => `⚠ ${esc(w)}`).join(" · ")}</div>` : ""}
+        ` : `
+          <div style="font-size:12px;color:var(--muted-foreground);">${esc(armItem.spec.subtitle)} · Non-equippable item (can be transferred between party members).</div>
+        `}
+
+        ${needsCombatWarn ? `
+          <div class="combat-note">⚔ Active combat: by 5e rules, donning/doffing armor takes 1–10 minutes (weapon swaps are free). You can still apply this if your DM allows it.</div>
+        ` : ""}
+
+        <div class="compare-actions">
+          ${armItem.spec.slot && isOwnerTarget ? `
+            <button type="button" class="btn-ctrl ${armItem.item.equipped ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
+              data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="${armItem.item.equipped ? "0" : "1"}">
+              ${armItem.item.equipped ? "Unequip" : `Equip on ${esc(armItem.owner)}`}
+            </button>
+          ` : ""}
+          ${!isOwnerTarget ? `
+            <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
+              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="0">
+              Give to ${esc(targetName)}
+            </button>
+            ${armItem.spec.slot ? `
+              <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-equip="1">
+                Give &amp; Equip on ${esc(targetName)}
+              </button>
+            ` : ""}
+          ` : ""}
+        </div>
+      </div>
+    `
+  }
+
+  function renderPartyArmoryView(camp, party) {
+    const armory = armoryData()
+    const totalGold = party.reduce((sum, m) => sum + (m.sheet.gold || 0), 0)
+    const upgradeCount = armory.items.filter(x => x.bestFor !== null).length
+    const proposalCount = armory.proposals.length
+
+    const filtered = armory.items.filter(x => {
+      if (armoryOwnerFilter !== "all" && x.owner !== armoryOwnerFilter) return false
+      if (armoryCatFilter === "all") return true
+      if (armoryCatFilter === "upgrades") return x.bestFor !== null
+      if (armoryCatFilter === "armor") return x.spec.category === "armor" || x.spec.category === "shield"
+      return x.spec.category === armoryCatFilter
+    })
+
+    const highlighted = findArmoryItemById(highlightedItemId)
+
+    const catPills = [
+      ["all", `All (${armory.items.length})`],
+      ["upgrades", `Upgrades (${upgradeCount})`],
+      ["armor", "Armor & Shields"],
+      ["weapon", "Weapons"],
+      ["accessory", "Accessories"],
+      ["consumable", "Consumables"],
+      ["quest", "Quest"],
+    ].map(([k, lbl]) =>
+      `<button type="button" class="btn-ctrl ${armoryCatFilter === k ? "is-active" : ""}" data-armory-cat="${k}">${esc(lbl)}</button>`,
+    ).join("")
+
+    const ownerPills = [
+      `<button type="button" class="btn-ctrl ${armoryOwnerFilter === "all" ? "is-active" : ""}" data-armory-owner="all">Whole Party</button>`,
+      ...party.map(m =>
+        `<button type="button" class="btn-ctrl ${armoryOwnerFilter === m.sheet.name ? "is-active" : ""}" data-armory-owner="${esc(m.sheet.name)}">${esc(m.sheet.name)}</button>`,
+      ),
+    ].join("")
+
+    return `
+      <section class="dnd-panel">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">Unified Quartermaster &amp; Suitability</div>
+            <h3 class="font-dnd sec-title">Party Pack &amp; Gear Compare</h3>
+          </div>
+          <div class="armory-bar-group">
+            <span class="font-dnd" style="font-size:15px;font-weight:700;color:var(--primary);">${totalGold} GP Total</span>
+            <button type="button" class="btn-ctrl ${proposalCount > 0 ? "accent" : ""}" data-open-optimize="1" ${proposalCount === 0 ? "disabled" : ""}>
+              ✦ Optimize Gear${proposalCount > 0 ? ` (${proposalCount})` : ""}
+            </button>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+          <div class="armory-bar-group">${catPills}</div>
+          <div class="armory-bar-group">${ownerPills}</div>
+        </div>
+
+        ${highlighted ? renderCompareWorkbench(highlighted, armoryOwnerFilter !== "all" ? armoryOwnerFilter : highlighted.owner) : ""}
+
+        <div class="armory-list">
+          ${filtered.length ? filtered.map(armItem => {
+            const it = armItem.item
+            const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+            const compareFor = (armItem.bestFor ? armItem.bestFor.characterName : null) || armItem.owner
+            const tipAttr = makeItemTipAttr(armItem, compareFor, null)
+            const isSel = armItem.id === highlightedItemId
+            const best = armItem.bestFor
+            const ownerCmp = armItem.comparisons ? armItem.comparisons[armItem.owner] : null
+            let badgeHtml = ""
+            if (it.equipped) {
+              badgeHtml = `<span class="gear-pill eq">Equipped</span>`
+            } else if (best) {
+              badgeHtml = best.isOwner
+                ? `<span class="gear-pill up">▲ ${esc(best.shortBadge)}</span>`
+                : `<span class="gear-pill best">★ ${esc(best.characterName)}: ${esc(best.shortBadge)}</span>`
+            } else if (ownerCmp && !ownerCmp.proficient) {
+              badgeHtml = `<span class="gear-pill warn">⚠ No Prof</span>`
+            } else {
+              badgeHtml = `<span style="color:var(--muted-foreground);font-size:10.5px;">${esc(armItem.spec.slot || armItem.spec.category)}</span>`
+            }
+            return `
+              <button type="button" class="dnd-inset pack-item ${isSel ? "is-selected" : ""} ${tipAttr ? "has-tip" : ""}" data-highlight-item="${esc(armItem.id)}" ${tipAttr}>
+                <div class="pack-item-l">
+                  <span class="pack-item-name">${esc(it.name)}${esc(qty)}</span>
+                  <span class="pack-item-sub">Held by ${esc(armItem.owner)} · ${esc(armItem.spec.subtitle)}</span>
+                </div>
+                <div class="pack-item-r">${badgeHtml}</div>
+              </button>
+            `
+          }).join("") : `<div style="color:var(--muted-foreground);font-size:12px;padding:8px 0;">No items match this filter.</div>`}
+        </div>
+      </section>
+    `
+  }
+
+  function renderOptimizeModal() {
+    if (!optimizeModalOpen) return ""
+    const armory = armoryData()
+    const proposals = armory.proposals || []
+    const key = proposals.map(p => p.id).join("|")
+    if (optimizeSyncedKey !== key) {
+      optimizeSyncedKey = key
+      optimizeSelectedIds = new Set(proposals.map(p => p.id))
+    }
+    const chosenCount = proposals.filter(p => optimizeSelectedIds.has(p.id)).length
+    return `
+      <div class="lightbox" data-close-optimize="1">
+        <div class="dnd-panel modal-card" data-stop-prop="1">
+          <div class="sec-head" style="margin-bottom:0;padding-bottom:8px;">
+            <div>
+              <div class="eyebrow">5e Suitability Optimizer</div>
+              <h3 class="font-dnd sec-title">Optimize Party Loadout</h3>
+            </div>
+            <button type="button" class="btn-ctrl" data-close-optimize="1">✕ Close</button>
+          </div>
+
+          ${armory.inCombat ? `
+            <div class="combat-note">⚔ Active combat: armor swaps take minutes by 5e rules. Uncheck armor swaps if you prefer to wait until after the fight.</div>
+          ` : ""}
+
+          ${proposals.length ? `
+            <div class="prop-list">
+              ${proposals.map(p => {
+                const checked = optimizeSelectedIds.has(p.id)
+                const moveLabel = p.fromCharacter === p.toCharacter
+                  ? `Equip on ${p.toCharacter}`
+                  : `Transfer ${p.fromCharacter} → ${p.toCharacter} & Equip`
+                return `
+                  <label class="prop-row">
+                    <input type="checkbox" data-opt-check="${esc(p.id)}" ${checked ? "checked" : ""} />
+                    <div class="prop-body">
+                      <div class="prop-top">
+                        <strong class="font-dnd" style="font-size:13.5px;">${esc(p.itemName)}</strong>
+                        <span class="gear-pill up">${esc(p.reason)}</span>
+                      </div>
+                      <div style="color:var(--muted-foreground);font-size:11px;margin-top:2px;">
+                        ${esc(moveLabel)}${p.replacesName ? ` · replaces ${esc(p.replacesName)}` : ` · fills ${esc(p.slot)} slot`}
+                      </div>
+                      ${p.warnings && p.warnings.length ? `<div class="warn-line" style="margin-top:3px;">⚠ ${esc(p.warnings.join(" · "))}</div>` : ""}
+                    </div>
+                  </label>
+                `
+              }).join("")}
+            </div>
+          ` : `<div style="font-size:12.5px;color:var(--muted-foreground);padding:12px 0;">Everyone is already wearing their best available gear!</div>`}
+
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--card-border);">
+            <button type="button" class="btn-ctrl" data-close-optimize="1">Cancel</button>
+            <button type="button" class="btn-ctrl accent" data-apply-optimize="1" ${actionBusy || chosenCount === 0 ? "disabled" : ""}>
+              ${actionBusy ? "Applying…" : `Apply Selected (${chosenCount})`}
+            </button>
+          </div>
+        </div>
       </div>
     `
   }
@@ -1242,24 +1708,44 @@
           <section class="dnd-panel">
             <div class="sec-head">
               <div>
-                <div class="eyebrow">Carried Goods</div>
+                <div class="eyebrow">Carried Goods · Click to Compare &amp; Equip</div>
                 <h3 class="font-dnd sec-title">Pack &amp; Coinage</h3>
               </div>
               <span class="font-dnd" style="font-size:16px;font-weight:700;color:var(--primary);">${s.gold ?? 0} GP</span>
             </div>
-            <div class="pack-grid">
-              ${inv.length ? inv.map(it => {
-                const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
-                const tag = it.equipped ? "Equipped" : (it.slot || "Gear")
-                const itTip = itemTooltips[it.name] ? regTip(itemTooltips[it.name]) : ""
-                return `
-                  <div class="dnd-inset pack-item ${itTip ? "has-tip" : ""}" ${itTip}>
-                    <span style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.name)}${esc(qty)}</span>
-                    <span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(tag)}</span>
-                  </div>
-                `
-              }).join("") : `<div style="color:var(--muted-foreground);font-size:12px;">Pack is empty.</div>`}
-            </div>
+            ${(() => {
+              const armory = armoryData()
+              const heroItems = armory.items.filter(x => x.owner === s.name)
+              const pinnedHeroItem = heroItems.find(x => x.id === highlightedItemId) || null
+              const benchHtml = pinnedHeroItem ? renderCompareWorkbench(pinnedHeroItem, s.name) : ""
+              const gridHtml = heroItems.length
+                ? heroItems.map(armItem => {
+                    const it = armItem.item
+                    const qty = it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ""
+                    const cmp = armItem.comparisons ? armItem.comparisons[s.name] : null
+                    const best = armItem.bestFor
+                    const isSel = armItem.id === highlightedItemId
+                    const tipAttr = makeItemTipAttr(armItem, s.name, itemTooltips[it.name])
+                    let pill = `<span style="color:var(--muted-foreground);font-size:11px;flex-shrink:0;">${esc(it.slot || "Gear")}</span>`
+                    if (it.equipped) {
+                      pill = `<span class="gear-pill eq">Equipped</span>`
+                    } else if (cmp && cmp.verdict === "upgrade" && cmp.shortBadge) {
+                      pill = `<span class="gear-pill up">▲ ${esc(cmp.shortBadge)}</span>`
+                    } else if (best && !best.isOwner) {
+                      pill = `<span class="gear-pill best">★ ${esc(best.characterName)}</span>`
+                    } else if (cmp && !cmp.proficient) {
+                      pill = `<span class="gear-pill warn">⚠ No Prof</span>`
+                    }
+                    return `
+                      <button type="button" class="dnd-inset pack-item ${isSel ? "is-selected" : ""} ${tipAttr ? "has-tip" : ""}" data-highlight-item="${esc(armItem.id)}" ${tipAttr}>
+                        <span class="pack-item-name">${esc(it.name)}${esc(qty)}</span>
+                        ${pill}
+                      </button>
+                    `
+                  }).join("")
+                : `<div style="color:var(--muted-foreground);font-size:12px;">Pack is empty.</div>`
+              return `${benchHtml}<div class="pack-grid">${gridHtml}</div>`
+            })()}
           </section>
 
           <section class="dnd-panel">
@@ -1347,6 +1833,9 @@
       ? (Math.min(...levels) === Math.max(...levels) ? `Level ${levels[0]} Party` : `Lv ${Math.min(...levels)}–${Math.max(...levels)} Party`)
       : "Party Dossier"
 
+    const armory = armoryData()
+    const proposalCount = (armory.proposals || []).length
+
     root.innerHTML = `
       <div class="page">
         <header class="camp-header">
@@ -1367,26 +1856,60 @@
           </div>
 
           ${renderClockBar(camp)}
+          ${actionToast ? `<div class="toast-banner"><span>${esc(actionToast)}</span><button type="button" class="btn-ctrl" data-dismiss-toast="1" style="padding:1px 6px;">✕</button></div>` : ""}
           ${lastError ? `<div class="err-banner">${esc(lastError)}</div>` : ""}
 
           <div class="dnd-rule" aria-hidden="true"><span>◆</span></div>
 
           ${renderTabs(camp, party)}
+
+          ${party.length ? `
+            <div class="armory-bar">
+              <div class="armory-bar-group">
+                <button type="button" class="btn-ctrl ${viewMode === "hero" ? "is-active" : ""}" data-view-mode="hero">Hero Sheet</button>
+                <button type="button" class="btn-ctrl ${viewMode === "armory" ? "is-active" : ""}" data-view-mode="armory">🎒 Party Pack (${armory.items.length})</button>
+              </div>
+              <button type="button" class="btn-ctrl ${proposalCount > 0 ? "accent" : ""}" data-open-optimize="1" ${proposalCount === 0 ? "disabled" : ""}>
+                ✦ Optimize Gear${proposalCount > 0 ? ` (${proposalCount})` : ""}
+              </button>
+            </div>
+          ` : ""}
         </header>
 
         <main style="display:flex;flex-direction:column;gap:18px;">
-          ${active
-            ? renderSheet(camp, active)
-            : `<div class="dnd-panel empty">No party members yet. Add characters with <code>party_member</code>.</div>`}
+          ${viewMode === "armory" && party.length
+            ? renderPartyArmoryView(camp, party)
+            : active
+              ? renderSheet(camp, active)
+              : `<div class="dnd-panel empty">No party members yet. Add characters with <code>party_member</code>.</div>`}
         </main>
       </div>
       ${renderLightbox()}
+      ${renderOptimizeModal()}
     `
   }
+
+  document.addEventListener("change", event => {
+    const target = event.target instanceof HTMLInputElement ? event.target : null
+    if (!target) return
+    const propId = target.getAttribute("data-opt-check")
+    if (propId) {
+      if (target.checked) optimizeSelectedIds.add(propId)
+      else optimizeSelectedIds.delete(propId)
+      render()
+    }
+  })
 
   document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
+
+    const closeOpt = target.closest("[data-close-optimize]")
+    if ((closeOpt && !target.closest("[data-stop-prop]")) || (closeOpt && closeOpt.tagName === "BUTTON")) {
+      optimizeModalOpen = false
+      render()
+      return
+    }
 
     const closeBtn = target.closest("[data-close-lightbox]")
     if ((closeBtn && !target.closest("[data-stop-prop]")) || (closeBtn && closeBtn.tagName === "BUTTON")) {
@@ -1395,9 +1918,97 @@
       return
     }
 
+    if (target.closest("[data-dismiss-toast]")) {
+      actionToast = null
+      render()
+      return
+    }
+
+    const modeBtn = target.closest("[data-view-mode]")
+    if (modeBtn) {
+      viewMode = modeBtn.getAttribute("data-view-mode") || "hero"
+      render()
+      return
+    }
+
+    if (target.closest("[data-open-optimize]")) {
+      optimizeModalOpen = true
+      render()
+      return
+    }
+
+    if (target.closest("[data-apply-optimize]")) {
+      const proposals = armoryData().proposals || []
+      const actions = proposals
+        .filter(p => optimizeSelectedIds.has(p.id))
+        .map(p => ({ fromCharacter: p.fromCharacter, toCharacter: p.toCharacter, itemName: p.itemName }))
+      if (actions.length) runInventoryAction("ui_apply_loadout", { actions })
+      return
+    }
+
+    const catBtn = target.closest("[data-armory-cat]")
+    if (catBtn) {
+      armoryCatFilter = catBtn.getAttribute("data-armory-cat") || "all"
+      render()
+      return
+    }
+
+    const ownerBtn = target.closest("[data-armory-owner]")
+    if (ownerBtn) {
+      armoryOwnerFilter = ownerBtn.getAttribute("data-armory-owner") || "all"
+      render()
+      return
+    }
+
+    const hlBtn = target.closest("[data-highlight-item]")
+    if (hlBtn) {
+      const id = hlBtn.getAttribute("data-highlight-item")
+      highlightedItemId = highlightedItemId === id ? null : id
+      const item = findArmoryItemById(highlightedItemId)
+      compareTargetChar = item ? (viewMode === "hero" ? selectedCharName : (item.bestFor ? item.bestFor.characterName : item.owner)) : null
+      render()
+      return
+    }
+
+    if (target.closest("[data-clear-highlight]")) {
+      highlightedItemId = null
+      render()
+      return
+    }
+
+    const cmpCharBtn = target.closest("[data-compare-char]")
+    if (cmpCharBtn) {
+      compareTargetChar = cmpCharBtn.getAttribute("data-compare-char")
+      render()
+      return
+    }
+
+    const eqBtn = target.closest("[data-act-equip]")
+    if (eqBtn) {
+      runInventoryAction("ui_equip_item", {
+        characterName: eqBtn.getAttribute("data-act-equip"),
+        itemName: eqBtn.getAttribute("data-act-item"),
+        equipped: eqBtn.getAttribute("data-act-state") === "1",
+      })
+      return
+    }
+
+    const trBtn = target.closest("[data-act-transfer-from]")
+    if (trBtn) {
+      runInventoryAction("ui_transfer_item", {
+        fromCharacter: trBtn.getAttribute("data-act-transfer-from"),
+        toCharacter: trBtn.getAttribute("data-act-transfer-to"),
+        itemName: trBtn.getAttribute("data-act-item"),
+        equip: trBtn.getAttribute("data-act-equip") === "1",
+      })
+      return
+    }
+
     const selectBtn = target.closest("[data-select-char]")
     if (selectBtn) {
       selectedCharName = selectBtn.getAttribute("data-select-char")
+      viewMode = "hero"
+      highlightedItemId = null
       render()
       preloadVisiblePortraits()
       return

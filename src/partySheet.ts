@@ -26,8 +26,9 @@ import {
   type InventoryItem,
 } from "./character.js"
 import { resolveHitDieSize } from "./characterBuilder.js"
-import { initiativeModifier } from "./encounterService.js"
+import { encounterSnapshotFile, initiativeModifier } from "./encounterService.js"
 import { resolvePartyCharacters } from "./party.js"
+import { buildPartyArmory, type PartyArmoryPayload } from "./partyInventory.js"
 import {
   findArmor2024,
   findClass2024,
@@ -192,6 +193,7 @@ export interface PartySheetPayload {
     activeQuests: { name: string; escalation?: string; progress?: { marked: number; needed: number } }[]
   }
   party?: PartySheetCharacter[]
+  armory?: PartyArmoryPayload
   skipped?: string[]
   message?: string
 }
@@ -940,6 +942,7 @@ export function computePartySheetHash(): string {
 
   const campaignFile = path.join(dataDir, "campaigns", `${slugifyCampaign(activeName)}.json`)
   h.update("|camp:").update(activeName).update(":").update(statToken(campaignFile))
+  h.update("|enc:").update(statToken(encounterSnapshotFile(activeName)))
 
   const portraitsDir = portraitsDirForCampaign(activeName)
   h.update("|pm:").update(statToken(path.join(portraitsDir, "manifest.json")))
@@ -1094,6 +1097,8 @@ export function buildPartySheetPayload(options: { sinceHash?: string } = {}): Pa
   const campaign = loadCampaign()
   const { resolved, skipped } = resolvePartyCharacters(campaign.partyMembers)
   const manifest = readPortraitManifest(portraitsDirForCampaign(campaign.name))
+  const inCombat = fs.existsSync(encounterSnapshotFile(campaign.name))
+  const armory = buildPartyArmory(resolved.map(r => r.character), inCombat)
 
   return {
     hasCampaign: true,
@@ -1116,6 +1121,7 @@ export function buildPartySheetPayload(options: { sinceHash?: string } = {}): Pa
         })),
     },
     party: resolved.map(({ character }) => buildPartyCharacter(character, campaign.name, manifest)),
+    armory,
     ...(skipped.length > 0 ? { skipped } : {}),
   }
 }

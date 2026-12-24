@@ -24,6 +24,7 @@ import {
 } from "./atlas.js"
 import { buildAtlasPayload, listAvailableMapImages, loadMapBackgroundImage, travelPartyTo } from "./atlasService.js"
 import { buildPartySheetPayload, loadCharacterPortrait } from "./partySheet.js"
+import { applyPartyLoadoutActions, equipPartyItem, transferPartyItem } from "./partyInventory.js"
 import { contentTopics } from "./topics.js"
 
 /** The content topic ids, for the session-zero tool descriptions. */
@@ -3101,6 +3102,67 @@ server.registerTool(
     }).strict(),
   },
   async ({ characterName, variant }) => json(loadCharacterPortrait(characterName, variant)),
+)
+
+server.registerTool(
+  "ui_equip_item",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "Equip or unequip an inventory item (party view)",
+    description:
+      "App-only inventory action for ui://dnd/party. Equips or unequips a carried item on a party member with automatic AC refresh and live Battle Map sync.",
+    inputSchema: z.object({
+      characterName: z.string().trim().min(1).describe("Party member name"),
+      itemName: z.string().trim().min(1).describe("Exact carried item name"),
+      equipped: z.boolean().describe("True to equip, false to unequip"),
+    }).strict(),
+  },
+  async ({ characterName, itemName, equipped }) => {
+    const { line, ...result } = equipPartyItem(characterName, itemName, equipped, currentEncounter)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "ui_transfer_item",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "Transfer an item between party members (party view)",
+    description:
+      "App-only inventory action for ui://dnd/party. Moves an item from one party member to another, optionally equipping it immediately with automatic AC refresh and live Battle Map sync.",
+    inputSchema: z.object({
+      fromCharacter: z.string().trim().min(1).describe("Current holder's name"),
+      toCharacter: z.string().trim().min(1).describe("Recipient party member's name"),
+      itemName: z.string().trim().min(1).describe("Item name to transfer"),
+      equip: z.boolean().optional().describe("If true, equip on the recipient immediately"),
+      quantity: z.number().int().min(1).optional().describe("Count to transfer for stacked items"),
+    }).strict(),
+  },
+  async ({ fromCharacter, toCharacter, itemName, equip, quantity }) => {
+    const { line, ...result } = transferPartyItem(fromCharacter, toCharacter, itemName, { equip, quantity }, currentEncounter)
+    return reply(line, result)
+  },
+)
+
+server.registerTool(
+  "ui_apply_loadout",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "Apply selected party gear optimizations (party view)",
+    description:
+      "App-only batch action for ui://dnd/party. Applies the player's checked gear equip/transfer proposals across the party atomically.",
+    inputSchema: z.object({
+      actions: z.array(z.object({
+        fromCharacter: z.string().trim().min(1),
+        toCharacter: z.string().trim().min(1),
+        itemName: z.string().trim().min(1),
+      }).strict()).min(1).max(20),
+    }).strict(),
+  },
+  async ({ actions }) => {
+    const { line, ...result } = applyPartyLoadoutActions(actions, currentEncounter)
+    return reply(line, result)
+  },
 )
 
 server.registerTool(
