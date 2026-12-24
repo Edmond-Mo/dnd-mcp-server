@@ -1312,12 +1312,16 @@ export class Character {
   }
 
   /**
-   * Equips the first inventory entry matching `name` (operates on the first match if
-   * duplicate-named items exist). No-ops if already equipped. Throws if no item with that
-   * name exists. Returns the names of anything auto-unequipped to make room in a capped slot.
+   * Equips an inventory entry matching `name` (or the exact entry at `index` when supplied).
+   * When multiple copies share a name (e.g. two separate "Dagger" items), prefers the first unequipped copy.
+   * No-ops if already equipped. Throws if no matching item exists.
+   * Returns the names of anything auto-unequipped to make room in a capped slot.
    */
-  equipItem(name: string): { unequipped: string[] } {
-    const item = this.inventory.find(i => i.name === name)
+  equipItem(name: string, index?: number): { unequipped: string[] } {
+    const byIdx = index !== undefined && index >= 0 && index < this.inventory.length && this.inventory[index].name === name
+      ? this.inventory[index]
+      : undefined
+    const item = byIdx ?? this.inventory.find(i => i.name === name && !i.equipped) ?? this.inventory.find(i => i.name === name)
     if (!item) {
       throw new Error(`"${name}" is not in ${this.name}'s inventory.`)
     }
@@ -1331,9 +1335,12 @@ export class Character {
     })
   }
 
-  /** Unequips the first inventory entry matching `name`. Throws if no item with that name exists. */
-  unequipItem(name: string): void {
-    const item = this.inventory.find(i => i.name === name)
+  /** Unequips an inventory entry matching `name` (or the exact entry at `index` when supplied). Prefers an equipped copy when duplicate names exist. */
+  unequipItem(name: string, index?: number): void {
+    const byIdx = index !== undefined && index >= 0 && index < this.inventory.length && this.inventory[index].name === name
+      ? this.inventory[index]
+      : undefined
+    const item = byIdx ?? this.inventory.find(i => i.name === name && i.equipped) ?? this.inventory.find(i => i.name === name)
     if (!item) {
       throw new Error(`"${name}" is not in ${this.name}'s inventory.`)
     }
@@ -1341,20 +1348,25 @@ export class Character {
   }
 
   /**
-   * Removes the first inventory entry matching `name` (dropped, sold, consumed, ...): `count` of a
+   * Removes an inventory entry matching `name` (or at `index` when supplied): `count` of a
    * stack, or the whole entry when count is omitted or covers the rest. Throws if no item with that name exists.
    */
-  removeItem(name: string, count?: number): void {
-    const index = this.inventory.findIndex(i => i.name === name)
-    if (index === -1) {
+  removeItem(name: string, count?: number, index?: number): void {
+    const resolvedIndex =
+      index !== undefined && index >= 0 && index < this.inventory.length && this.inventory[index].name === name
+        ? index
+        : this.inventory.findIndex(i => i.name === name && !i.equipped) >= 0
+          ? this.inventory.findIndex(i => i.name === name && !i.equipped)
+          : this.inventory.findIndex(i => i.name === name)
+    if (resolvedIndex === -1) {
       throw new Error(`"${name}" is not in ${this.name}'s inventory.`)
     }
-    const item = this.inventory[index]
+    const item = this.inventory[resolvedIndex]
     if (count !== undefined && count < (item.quantity ?? 1)) {
       item.quantity = (item.quantity ?? 1) - count
       return
     }
-    this.withConTracking(() => this.inventory.splice(index, 1))
+    this.withConTracking(() => this.inventory.splice(resolvedIndex, 1))
   }
 
   /** Records a spell, replacing an entry of the same name; with free uses, adds or updates their resource. */

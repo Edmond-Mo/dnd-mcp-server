@@ -250,16 +250,48 @@ function computeArmorClass(
 }
 
 /**
+ * Expands paired starting melee/thrown weapon strings like "2 Daggers" or "2 Handaxes"
+ * into individual weapon entries so each copy can be equipped, dual-wielded, or traded independently.
+ * Leaves ammunition stacks ("20 Arrows", "10 Darts") untouched.
+ */
+function expandPairedStartingWeapon(name: string): InventoryItem[] | null {
+  const m = /^([2-4])\s+(.+)$/.exec(name.trim())
+  if (!m) return null
+  const count = Number.parseInt(m[1], 10)
+  const plural = m[2].trim()
+  const singular = /s$/i.test(plural) && plural.length > 3 ? plural.slice(0, -1) : plural
+  try {
+    const profile = weaponProfile(singular)
+    if (profile.ranged) return null
+    return Array.from({ length: count }, () => ({ name: profile.name, equipped: false, slot: "weapon" as const }))
+  } catch {
+    return null
+  }
+}
+
+/**
  * Starting gear as inventory: only the armor worn and shield carried start equipped (in their
  * capped slots), so unequipping them later recomputes AC (see refreshArmorClass).
  */
 function startingInventory(items: string[], armorName: string | undefined, shield: boolean): InventoryItem[] {
-  const inventory: InventoryItem[] = items.map(name => {
+  const inventory: InventoryItem[] = []
+  for (const name of items) {
     const lower = name.toLowerCase()
-    if (armorName && lower === armorName.toLowerCase()) return { name, equipped: true, slot: "armor" }
-    if (shield && lower === "shield") return { name, equipped: true, slot: "shield" }
-    return { name, equipped: false }
-  })
+    if (armorName && lower === armorName.toLowerCase()) {
+      inventory.push({ name, equipped: true, slot: "armor" })
+      continue
+    }
+    if (shield && lower === "shield") {
+      inventory.push({ name, equipped: true, slot: "shield" })
+      continue
+    }
+    const expanded = expandPairedStartingWeapon(name)
+    if (expanded) {
+      inventory.push(...expanded)
+      continue
+    }
+    inventory.push({ name, equipped: false })
+  }
   if (armorName && !inventory.some(i => i.slot === "armor")) inventory.push({ name: armorName, equipped: true, slot: "armor" })
   if (shield && !inventory.some(i => i.slot === "shield")) inventory.push({ name: "Shield", equipped: true, slot: "shield" })
   return inventory

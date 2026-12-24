@@ -1110,29 +1110,29 @@
         <div class="compare-actions">
           ${armItem.spec.slot && isOwnerTarget ? `
             <button type="button" class="btn-ctrl ${armItem.item.equipped ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
-              data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="${armItem.item.equipped ? "0" : "1"}">
+              data-act-equip="${esc(armItem.owner)}" data-act-item="${esc(armItem.item.name)}" data-act-state="${armItem.item.equipped ? "0" : "1"}" data-act-index="${armItem.itemIndex}">
               ${armItem.item.equipped ? "Unequip" : `Equip on ${esc(armItem.owner)}`}
             </button>
           ` : ""}
           ${!isOwnerTarget ? `
             <button type="button" class="btn-ctrl ${armItem.spec.slot ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
-              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0">
+              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0" data-act-index="${armItem.itemIndex}">
               Give${qtyCount > 1 ? ` All (×${qtyCount})` : ""} to ${esc(targetName)}
             </button>
             ${armItem.spec.slot ? `
               <button type="button" class="btn-ctrl accent" ${actionBusy ? "disabled" : ""}
-                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1">
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(targetName)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="1" data-act-index="${armItem.itemIndex}">
                 Give &amp; Equip on ${esc(targetName)}
               </button>
             ` : ""}
           ` : otherMembers.map(m => `
             <button type="button" class="btn-ctrl ${cmp ? "" : "accent"}" ${actionBusy ? "disabled" : ""}
-              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0">
+              data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0" data-act-index="${armItem.itemIndex}">
               Give${qtyCount > 1 ? ` (×${qtyCount})` : ""} to ${esc(m.sheet.name)}
             </button>
             ${qtyCount > 1 ? `
               <button type="button" class="btn-ctrl" ${actionBusy ? "disabled" : ""}
-                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0" data-act-qty="1">
+                data-act-transfer-from="${esc(armItem.owner)}" data-act-transfer-to="${esc(m.sheet.name)}" data-act-item="${esc(armItem.item.name)}" data-act-transfer-equip="0" data-act-qty="1" data-act-index="${armItem.itemIndex}">
                 Give 1 to ${esc(m.sheet.name)}
               </button>
             ` : ""}
@@ -2018,23 +2018,29 @@
     const trBtn = target.closest("[data-act-transfer-from]")
     if (trBtn) {
       const qtyAttr = trBtn.getAttribute("data-act-qty")
+      const idxAttr = trBtn.getAttribute("data-act-index")
       const quantity = qtyAttr ? Number.parseInt(qtyAttr, 10) : undefined
+      const itemIndex = idxAttr !== null && idxAttr !== "" ? Number.parseInt(idxAttr, 10) : undefined
       runInventoryAction("ui_transfer_item", {
         fromCharacter: trBtn.getAttribute("data-act-transfer-from"),
         toCharacter: trBtn.getAttribute("data-act-transfer-to"),
         itemName: trBtn.getAttribute("data-act-item"),
         equip: trBtn.getAttribute("data-act-transfer-equip") === "1",
         ...(quantity ? { quantity } : {}),
+        ...(Number.isInteger(itemIndex) ? { itemIndex } : {}),
       })
       return
     }
 
     const eqBtn = target.closest("[data-act-equip]")
     if (eqBtn) {
+      const idxAttr = eqBtn.getAttribute("data-act-index")
+      const itemIndex = idxAttr !== null && idxAttr !== "" ? Number.parseInt(idxAttr, 10) : undefined
       runInventoryAction("ui_equip_item", {
         characterName: eqBtn.getAttribute("data-act-equip"),
         itemName: eqBtn.getAttribute("data-act-item"),
         equipped: eqBtn.getAttribute("data-act-state") === "1",
+        ...(Number.isInteger(itemIndex) ? { itemIndex } : {}),
       })
       return
     }

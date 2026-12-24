@@ -3134,10 +3134,11 @@ server.registerTool(
       characterName: z.string().trim().min(1).describe("Party member name"),
       itemName: z.string().trim().min(1).describe("Exact carried item name"),
       equipped: z.boolean().describe("True to equip, false to unequip"),
+      itemIndex: z.number().int().min(0).optional().describe("Optional exact inventory index for duplicate-named items"),
     }).strict(),
   },
-  async ({ characterName, itemName, equipped }) => {
-    const { line, ...result } = equipPartyItem(characterName, itemName, equipped, currentEncounter)
+  async ({ characterName, itemName, equipped, itemIndex }) => {
+    const { line, ...result } = equipPartyItem(characterName, itemName, equipped, currentEncounter, itemIndex)
     return reply(line, result)
   },
 )
@@ -3155,10 +3156,11 @@ server.registerTool(
       itemName: z.string().trim().min(1).describe("Item name to transfer"),
       equip: z.boolean().optional().describe("If true, equip on the recipient immediately"),
       quantity: z.number().int().min(1).optional().describe("Count to transfer for stacked items"),
+      itemIndex: z.number().int().min(0).optional().describe("Optional exact inventory index for duplicate-named items"),
     }).strict(),
   },
-  async ({ fromCharacter, toCharacter, itemName, equip, quantity }) => {
-    const { line, ...result } = transferPartyItem(fromCharacter, toCharacter, itemName, { equip, quantity }, currentEncounter)
+  async ({ fromCharacter, toCharacter, itemName, equip, quantity, itemIndex }) => {
+    const { line, ...result } = transferPartyItem(fromCharacter, toCharacter, itemName, { equip, quantity, itemIndex }, currentEncounter)
     return reply(line, result)
   },
 )

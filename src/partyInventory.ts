@@ -56,6 +56,8 @@ export interface ItemComparison {
 
 export interface PartyArmoryItem {
   id: string
+  /** Zero-based index inside owner's inventory (disambiguates duplicate item names like two separate Daggers). */
+  itemIndex: number
   owner: string
   item: InventoryItem
   spec: ItemSpec
@@ -401,7 +403,7 @@ function cloneCharacter(character: Character): Character {
 /** Finds the equipped item in `slot` that `candidate` would replace (or compare against). */
 function findComparisonTarget(character: Character, candidate: InventoryItem, slot: EquipSlot): InventoryItem | null {
   const equippedInSlot = character.inventory.filter(i => {
-    if (!i.equipped || i.name === candidate.name) return false
+    if (!i.equipped || i === candidate) return false
     return inferEquipSlot(i) === slot
   })
   if (equippedInSlot.length === 0) return null
@@ -439,7 +441,10 @@ export function evaluateItemForCharacter(character: Character, candidate: Invent
   // Simulation: clone character, ensure candidate is equipped with explicit slot, and run real AC refresh
   const sim = cloneCharacter(character)
   const normalizedCand: InventoryItem = { ...candidate, slot }
-  const existingIdx = sim.inventory.findIndex(i => i.name.toLowerCase() === candidate.name.toLowerCase())
+  const existingIdx =
+    sim.inventory.findIndex(i => i.name.toLowerCase() === candidate.name.toLowerCase() && !i.equipped) >= 0
+      ? sim.inventory.findIndex(i => i.name.toLowerCase() === candidate.name.toLowerCase() && !i.equipped)
+      : sim.inventory.findIndex(i => i.name.toLowerCase() === candidate.name.toLowerCase())
   if (existingIdx >= 0) {
     sim.inventory[existingIdx] = { ...sim.inventory[existingIdx], ...normalizedCand }
     // Ensure existing equipped items in the same slot also carry explicit `slot` so makeRoomInSlot evicts accurately
@@ -450,7 +455,7 @@ export function evaluateItemForCharacter(character: Character, candidate: Invent
       }
     }
     if (!sim.inventory[existingIdx].equipped) {
-      withArmorRefresh(sim, normalizedCand.name, () => sim.equipItem(normalizedCand.name))
+      withArmorRefresh(sim, normalizedCand.name, () => sim.equipItem(normalizedCand.name, existingIdx))
     }
   } else {
     for (const it of sim.inventory) {
@@ -718,6 +723,7 @@ export function buildPartyArmory(party: Character[], inCombat = false): PartyArm
 
       items.push({
         id: itemId,
+        itemIndex: idx,
         owner: owner.name,
         item,
         spec,
@@ -852,9 +858,20 @@ export function equipPartyItem(
   itemName: string,
   equipped: boolean,
   encounter: Encounter | null = null,
+  itemIndex?: number,
 ): { line: string; character: string; item: string; equipped: boolean; unequipped: string[]; effectiveAC: number } {
   const character = loadOrThrow(characterName)
-  const entry = character.inventory.find(i => i.name.toLowerCase() === itemName.toLowerCase())
+  const resolvedIndex =
+    itemIndex !== undefined &&
+    itemIndex >= 0 &&
+    itemIndex < character.inventory.length &&
+    character.inventory[itemIndex].name.toLowerCase() === itemName.toLowerCase()
+      ? itemIndex
+      : equipped
+        ? character.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase() && !i.equipped)
+        : character.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase() && i.equipped)
+  const fallbackIndex = resolvedIndex >= 0 ? resolvedIndex : character.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase())
+  const entry = fallbackIndex >= 0 ? character.inventory[fallbackIndex] : undefined
   if (!entry) throw new Error(`"${itemName}" is not in ${character.name}'s inventory.`)
   const inferred = inferEquipSlot(entry)
   if (equipped && !entry.slot && inferred) entry.slot = inferred
@@ -863,9 +880,9 @@ export function equipPartyItem(
   let unequipped: string[] = []
   withArmorRefresh(character, entry.name, () => {
     if (equipped) {
-      unequipped = character.equipItem(entry.name).unequipped
+      unequipped = character.equipItem(entry.name, fallbackIndex).unequipped
     } else {
-      character.unequipItem(entry.name)
+      character.unequipItem(entry.name, fallbackIndex)
     }
   })
   save(character)
@@ -880,19 +897,28 @@ export function transferPartyItem(
   fromName: string,
   toName: string,
   itemName: string,
-  options: { equip?: boolean; quantity?: number } = {},
+  options: { equip?: boolean; quantity?: number; itemIndex?: number } = {},
   encounter: Encounter | null = null,
 ): { line: string; from: string; to: string; item: string; equipped: boolean; unequipped: string[] } {
   if (fromName.trim().toLowerCase() === toName.trim().toLowerCase()) {
     if (options.equip !== undefined) {
-      const res = equipPartyItem(fromName, itemName, options.equip, encounter)
+      const res = equipPartyItem(fromName, itemName, options.equip, encounter, options.itemIndex)
       return { line: res.line, from: res.character, to: res.character, item: res.item, equipped: res.equipped, unequipped: res.unequipped }
     }
     throw new Error(`"${fromName}" already holds "${itemName}".`)
   }
   const from = loadOrThrow(fromName)
   const to = loadOrThrow(toName)
-  const sourceItem = from.inventory.find(i => i.name.toLowerCase() === itemName.toLowerCase())
+  const idx =
+    options.itemIndex !== undefined &&
+    options.itemIndex >= 0 &&
+    options.itemIndex < from.inventory.length &&
+    from.inventory[options.itemIndex].name.toLowerCase() === itemName.toLowerCase()
+      ? options.itemIndex
+      : from.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase() && !i.equipped) >= 0
+        ? from.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase() && !i.equipped)
+        : from.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase())
+  const sourceItem = idx >= 0 ? from.inventory[idx] : undefined
   if (!sourceItem) throw new Error(`"${itemName}" is not in ${from.name}'s inventory.`)
 
   const available = sourceItem.quantity ?? 1
@@ -909,7 +935,7 @@ export function transferPartyItem(
   ensureSlotTagsOnEquipped(to)
 
   let unequipped: string[] = []
-  withArmorRefresh(from, sourceItem.name, () => from.removeItem(sourceItem.name, moveQty))
+  withArmorRefresh(from, sourceItem.name, () => from.removeItem(sourceItem.name, moveQty, idx))
   withArmorRefresh(to, sourceItem.name, () => {
     unequipped = to.addItem({ ...transferPayload, equipped: Boolean(options.equip) }).unequipped
   })
