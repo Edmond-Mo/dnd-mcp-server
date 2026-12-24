@@ -527,11 +527,11 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
     }
   }
 
-  // Slot 3 (Left 3): Accessory
+  // Slot 3 (Left 3): Accessory 1 (strictly equipped)
   const acc1 = equippedAccessories[0]
   const accessorySlot: EquipmentSlotCard = acc1
     ? {
-        slot: "Accessory",
+        slot: "Accessory 1",
         icon: "relic",
         item: acc1.name,
         detail: buildItemTooltip(acc1).meta?.filter(m => m !== "Equipped" && !m.startsWith("Slot:")).join(" · ") || "Equipped magic item",
@@ -539,7 +539,7 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
         tooltip: buildItemTooltip(acc1),
       }
     : {
-        slot: "Accessory",
+        slot: "Accessory 1",
         icon: "relic",
         item: "None Equipped",
         detail: "Cloak, ring, amulet, or wondrous item",
@@ -588,49 +588,24 @@ function deriveEquipmentSlots(character: Character): EquipmentSlotCard[] {
         status: "Empty",
       }
 
-  // Slot 6 (Right 3): Accessory 2, or Spellcasting Focus / Spellbook / Signature Tools
+  // Slot 6 (Right 3): Accessory 2 (strictly equipped — never pulls unequipped/carried items from the pack)
   const acc2 = equippedAccessories[1]
-  let sixthSlot: EquipmentSlotCard
-  if (acc2) {
-    sixthSlot = {
-      slot: "Accessory 2",
-      icon: "relic",
-      item: acc2.name,
-      detail: buildItemTooltip(acc2).meta?.filter(m => m !== "Equipped" && !m.startsWith("Slot:")).join(" · ") || "Equipped magic item",
-      status: "Equipped",
-      tooltip: buildItemTooltip(acc2),
-    }
-  } else {
-    const focus = inv.find(it => /\b(arcane focus|holy symbol|spellbook|druidic focus|wand|orb|rod|reliquary)\b/i.test(it.name))
-    const tools = !focus ? inv.find(it => /\b(thieves'? tools|herbalism kit|alchemist|artisan|musical instrument)\b/i.test(it.name)) : undefined
-    if (focus) {
-      sixthSlot = {
-        slot: "Focus / Tome",
-        icon: /\bholy|reliquary\b/i.test(focus.name) ? "relic" : "book",
-        item: focus.name,
-        detail: /\bholy|reliquary\b/i.test(focus.name) ? "Divine spellcasting focus" : "Arcane focus & spell preparation",
-        status: "Carried",
-        tooltip: buildItemTooltip(focus),
-      }
-    } else if (tools) {
-      sixthSlot = {
-        slot: "Tools",
-        icon: "pouch",
-        item: tools.name,
-        detail: "Signature class toolkit",
-        status: "Carried",
-        tooltip: buildItemTooltip(tools),
-      }
-    } else {
-      sixthSlot = {
+  const sixthSlot: EquipmentSlotCard = acc2
+    ? {
         slot: "Accessory 2",
-        icon: "pouch",
+        icon: "relic",
+        item: acc2.name,
+        detail: buildItemTooltip(acc2).meta?.filter(m => m !== "Equipped" && !m.startsWith("Slot:")).join(" · ") || "Equipped magic item",
+        status: "Equipped",
+        tooltip: buildItemTooltip(acc2),
+      }
+    : {
+        slot: "Accessory 2",
+        icon: "relic",
         item: "None Equipped",
-        detail: "Second magic item, focus, or tool kit",
+        detail: "Second cloak, ring, amulet, or wondrous item",
         status: "Empty",
       }
-    }
-  }
 
   return [armorSlot, offHandSlot, accessorySlot, mainHandSlot, rangedSlot, sixthSlot]
 }

@@ -242,7 +242,7 @@ describe("partySheet service", () => {
     assert.equal(slots[1].slot, "Off-Hand")
     assert.equal(slots[1].item, "Dagger")
     assert.equal(slots[1].status, "Dual-Wield")
-    assert.equal(slots[2].slot, "Accessory")
+    assert.equal(slots[2].slot, "Accessory 1")
     assert.equal(slots[2].status, "Empty")
     assert.equal(slots[3].slot, "Main Hand")
     assert.equal(slots[3].item, "Dagger")
@@ -250,9 +250,9 @@ describe("partySheet service", () => {
     assert.equal(slots[4].slot, "Ranged")
     assert.equal(slots[4].item, "Shortbow")
     assert.equal(slots[4].status, "Equipped")
-    assert.equal(slots[5].slot, "Tools")
-    assert.equal(slots[5].item, "Thieves' Tools")
-    assert.ok(!slots.some(s => s.item === "Shield" || s.item === "Robe"))
+    assert.equal(slots[5].slot, "Accessory 2")
+    assert.equal(slots[5].status, "Empty")
+    assert.ok(!slots.some(s => s.item === "Shield" || s.item === "Robe" || s.item === "Thieves' Tools" || s.status === "Carried"))
 
     // Equipping a newer melee weapon (Quarterstaff) alongside "2 Daggers" puts Quarterstaff in Main Hand and Dagger in Off-Hand
     rogue.unequipItem("Shortbow")
