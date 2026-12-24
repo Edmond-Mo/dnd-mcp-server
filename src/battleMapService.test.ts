@@ -5,19 +5,25 @@ import { Character } from "./character.js"
 import { deleteCharacter, exists as characterExists, save as saveCharacter } from "./characterStore.js"
 import { Encounter } from "./encounter.js"
 import {
+  applyDamage,
   applyEncounterDamage,
+  assertNotInEncounter,
   buildBattleMapAppPayload,
   castSpell,
   changeCondition,
+  clearLastEncounterRecap,
   combatantWoundState,
   encounterAttack,
   endTurn,
   formatKnownAc,
   generateEncounterMap,
+  lastEncounterRecapFile,
   loadEncounterSnapshot,
+  loadLastEncounterRecap,
   moveTokenInEncounter,
   revealCombatantIntel,
   saveEncounterSnapshot,
+  saveLastEncounterRecap,
   startEncounter,
   syncEncounterCombatant,
   toggleConditionInEncounter,
@@ -450,6 +456,78 @@ describe("encounter battle-map service integration", () => {
       assert.deepEqual(pMageHidden.playerIntel.visibleArmor, [])
       assert.deepEqual(pMageHidden.playerIntel.visibleWeapons, [])
     } finally {
+      if (characterExists(heroName)) deleteCharacter(heroName)
+    }
+  })
+
+  test("combat tools emit spoiler-free playerLine and post-battle recap persists final board & events without blocking character deletion", () => {
+    const heroName = "RecapHeroTest"
+    const hero = new Character({
+      name: heroName,
+      characterClass: "Fighter",
+      level: 1,
+      abilityScores: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+      maxHP: 12,
+      ac: 16,
+    })
+    saveCharacter(hero)
+    const recapFile = lastEncounterRecapFile("recap-test-campaign")
+    try {
+      const enc = startEncounter(null, [
+        { name: heroName, modifier: 10, team: "party" },
+        { name: "Bog Guard", modifier: 0, monster: "Guard", team: "enemies" },
+      ])
+      generateEncounterMap(enc, { kind: "wilderness", size: "small", seed: "recap-seed" })
+      moveTokenInEncounter(enc, heroName, 5, 5)
+      moveTokenInEncounter(enc, "Bog Guard", 6, 5)
+
+      // Party attacking enemy: playerLine keeps party d20 roll, omits "vs AC 16" and exact "/11 HP"
+      const pAtk = encounterAttack(enc, { attacker: heroName, target: "Bog Guard", ability: "str", damageNotation: "1d8+3" })
+      assert.doesNotMatch(pAtk.playerLine, /vs AC 16/)
+      assert.doesNotMatch(pAtk.playerLine, /\/11\b/)
+      assert.match(pAtk.playerLine, /^RecapHeroTest attacks Bog Guard: d20 /)
+
+      // Enemy attacking party: playerLine omits enemy d20+mod & weapon dice, keeps Hero exact HP if hit
+      const eAtk = encounterAttack(enc, { attacker: "Bog Guard", target: heroName, action: "Spear" })
+      assert.doesNotMatch(eAtk.playerLine, /d20 /)
+      assert.doesNotMatch(eAtk.playerLine, /1d6/)
+      assert.match(eAtk.playerLine, /^Bog Guard attacks RecapHeroTest → (hit|critical hit|miss)/)
+
+      // applyDamage on enemy: playerLine masks exact HP
+      const dmg = applyDamage(enc, "Bog Guard", 20)
+      assert.ok(dmg.playerLine)
+      assert.doesNotMatch(dmg.playerLine!, /\/11/)
+      assert.match(dmg.playerLine!, /Bog Guard \(Down\)/)
+
+      // Save post-battle recap snapshot and verify Battle Map payload builds in recap mode
+      const saved = saveLastEncounterRecap(enc, {
+        totalXPEarned: 25,
+        xpPerSurvivor: 25,
+        partyDefeated: false,
+        defeatedEnemies: ["Bog Guard"],
+      }, recapFile)
+      const loaded = loadLastEncounterRecap(recapFile)
+      assert.ok(loaded)
+      assert.equal(loaded!.endedAt, saved.endedAt)
+      assert.equal(loaded!.totalXPEarned, 25)
+
+      const recapPayload = buildBattleMapAppPayload(Encounter.fromJSON(loaded!.snapshot), {
+        recap: {
+          endedAt: loaded!.endedAt,
+          totalXPEarned: loaded!.totalXPEarned,
+          xpPerSurvivor: loaded!.xpPerSurvivor,
+          partyDefeated: loaded!.partyDefeated,
+          defeatedEnemies: loaded!.defeatedEnemies,
+        },
+      })
+      assert.equal(recapPayload.encounter.isRecap, true)
+      assert.equal(recapPayload.encounter.recapMeta?.totalXPEarned, 25)
+      assert.ok(recapPayload.encounter.recentEvents.length >= 2)
+
+      // Saving a .last.json recap must NOT block assertNotInEncounter (deleting/modifying characters after combat)
+      assert.doesNotThrow(() => assertNotInEncounter(null, heroName))
+    } finally {
+      clearLastEncounterRecap(recapFile)
       if (characterExists(heroName)) deleteCharacter(heroName)
     }
   })

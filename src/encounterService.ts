@@ -33,7 +33,7 @@ import { dataDir } from "./paths.js"
 import { generateHoard, inventoryName, lootCreature, lootTables, type CreatureLoot, type Hoard, type HoardSize, type LootItem } from "./loot.js"
 import { prepareSpell, slotResourceName, spellSlotsFor, syncSpellSlots } from "./spellcasting.js"
 import { MAX_COMBATANT_XP, exactName, findCondition, findMonsterExact, monsterStatBlock, srdSlugify, type MonsterAction, type MonsterStatBlock } from "./srd.js"
-import { attackLine, checkLine, conditionsText, damageText, hpText } from "./summary.js"
+import { attackLine, checkLine, conditionsText, d20Text, damageText, hpText } from "./summary.js"
 import { MASTERY_EFFECTS, findClass2024, findSpecies2024, parseSizeCategory, weaponProfile, type WeaponProfile } from "./srd2024.js"
 import { combatantsInAoe, moveDistanceFeet, normalizeTokenSize, tokenDistanceFeet, tokenOccupiedSpan, zoneFromDistanceFeet } from "./map/geometry.js"
 import { autoPlaceCombatants, generateBattleMap, getMapCell, renderBattleMapSvg, type GenerateMapInput } from "./map/mapGenerator.js"
@@ -201,7 +201,7 @@ export function assertNotInEncounter(encounter: Encounter | null, name: string, 
   const encountersDir = path.join(root, "encounters")
   const files = [
     path.join(root, "active-encounter.json"),
-    ...(fs.existsSync(encountersDir) ? fs.readdirSync(encountersDir).filter(f => f.endsWith(".json")).map(f => path.join(encountersDir, f)) : []),
+    ...(fs.existsSync(encountersDir) ? fs.readdirSync(encountersDir).filter(f => f.endsWith(".json") && !f.endsWith(".last.json")).map(f => path.join(encountersDir, f)) : []),
   ]
   for (const fight of [encounter, ...files.map(f => loadEncounterSnapshot(f))]) {
     const combatant = fight?.combatants.find(c => c.isPersistedCharacter && slugify(c.name) === slug)
@@ -489,6 +489,8 @@ const COVER_BONUS = { half: 2, "three-quarters": 5 } as const
 
 export interface EncounterAttackOutcome {
   line: string
+  /** Tabletop-faithful player-facing summary: keeps party rolls & HP exact, hides unlearned enemy AC/HP/modifiers/dice. */
+  playerLine: string
   attack?: AttackResult
   save?: CheckResult & { ability: string; onSave: string }
   /** A monster action's full text: effects beyond its damage dice (a poison save, knocking prone, a grapple) are in here for the DM to resolve. */
@@ -875,8 +877,52 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
     encounter.recordEvent({ actor: attacker.name, target: target.name, kind: "attack", summary })
   }
   const conditional = [...conditionalDefenses]
+
+  // Build spoiler-free player-facing roll line (keeps party rolls & HP exact; masks enemy AC, exact HP, attack/save modifiers, and hidden monster traits)
+  const isParty = partyCombatantFilter(encounter)
+  const attackerIsParty = isParty(attacker)
+  const targetIsParty = isParty(target)
+  const playerTargetStatus = targetIsParty
+    ? `${hpText(updated.name, updated.hp, updated.maxHp)}${concentrationText(updated)}`
+    : `${updated.name} (${combatantWoundState(updated)})`
+  let playerLine: string
+  if (attack) {
+    if (attackerIsParty) {
+      const acPart = targetIsParty ? ` vs AC ${attack.targetAC}` : ""
+      if (!attack.hit) {
+        playerLine = `${attacker.name} attacks ${target.name}: ${d20Text(attack.roll)}${acPart} → miss`
+      } else {
+        const hitLabel = attack.roll.isCriticalHit || attack.damage?.critical ? "critical hit" : "hit"
+        const dmgPart = attack.damage && damageTotal === attack.damage.total
+          ? `, ${damageText(attack.damage)} damage`
+          : `, ${damageTotal} damage`
+        playerLine = `${attacker.name} attacks ${target.name}: ${d20Text(attack.roll)}${acPart} → ${hitLabel}${dmgPart} → ${playerTargetStatus}`
+      }
+    } else {
+      if (!attack.hit) {
+        playerLine = `${attacker.name} attacks ${target.name} → miss`
+      } else {
+        const hitLabel = attack.roll.isCriticalHit || attack.damage?.critical ? "critical hit" : "hit"
+        playerLine = `${attacker.name} attacks ${target.name} → ${hitLabel}, ${damageTotal} damage → ${playerTargetStatus}`
+      }
+    }
+  } else if (save) {
+    const abil = save.ability.toUpperCase()
+    const actName = input.spellAction?.name ?? input.action ?? "attack"
+    const dmgSuffix = damageTotal > 0 ? `, takes ${damageTotal}${save.success && save.onSave === "half" ? " (half)" : ""} → ${playerTargetStatus}` : ""
+    if (targetIsParty) {
+      const dcPart = attackerIsParty ? ` vs DC ${save.dc}` : ""
+      playerLine = `${target.name} ${abil} save vs ${attacker.name}'s ${actName}: ${d20Text(save.roll)}${dcPart} → ${save.success ? "success" : "failure"}${dmgSuffix}`
+    } else {
+      playerLine = `${target.name} ${abil} save vs ${attacker.name}'s ${actName} → ${save.success ? "success" : "failure"}${dmgSuffix}`
+    }
+  } else {
+    playerLine = `${attacker.name} acts against ${target.name} → ${playerTargetStatus}`
+  }
+
   return {
     line: `${line} → ${hpText(updated.name, updated.hp, updated.maxHp)}` + concentrationText(updated) + conditional.map(c => ` (not applied, DM's call: ${target.name} has "${c}")`).join(""),
+    playerLine,
     ...(conditional.length ? { conditionalDefenses: conditional } : {}),
     ...(attack ? { attack } : {}),
     ...(save ? { save } : {}),
@@ -1044,7 +1090,7 @@ export interface CastSpellInput {
  * in the fight -- a spell attack or save through encounterAttack, auto-hit damage or healing directly.
  * Everything is checked before anything is spent; dmOverride waives the list and turn checks and logs why.
  */
-export function castSpell(encounter: Encounter | null, input: CastSpellInput): { line: string; lines: string[]; slotsLeft?: number; concentration?: string } {
+export function castSpell(encounter: Encounter | null, input: CastSpellInput): { line: string; playerLine: string; lines: string[]; slotsLeft?: number; concentration?: string } {
   const caster = loadOrThrow(input.caster)
   if (caster.isDead() || caster.hp === 0 || caster.isIncapacitated()) throw new Error(`${caster.name} can't cast: dead, at 0 HP, or incapacitated.`)
   syncSpellSlots(caster)
@@ -1090,12 +1136,18 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   }
 
   const lines: string[] = []
+  const playerLines: string[] = []
   const slotText = free ? " (free cast)" : spell.level > 0 ? ` with a level ${spell.slotLevel} slot` : ""
   lines.push(`${caster.name} casts ${spell.name}${slotText}`)
+  playerLines.push(`${caster.name} casts ${spell.name}${slotText}`)
   // Warn, never block: a sheet that records some spells but not this one is likely missing a pick.
   if (caster.spells.length && !spell.sheet && spell.level > 0) lines.push(`(${spell.name} isn't on ${caster.name}'s recorded spells)`)
   if (spell.concentration) {
-    if (caster.concentration && caster.concentration !== spell.name) lines.push(`${caster.name} stops concentrating on ${caster.concentration}`)
+    if (caster.concentration && caster.concentration !== spell.name) {
+      const msg = `${caster.name} stops concentrating on ${caster.concentration}`
+      lines.push(msg)
+      playerLines.push(msg)
+    }
     caster.concentration = spell.name
   }
   save(caster)
@@ -1113,6 +1165,7 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   const knownSpellEffect = !spell.healing && spell.action.toHit === undefined && !spell.action.dc && spell.action.damage.length === 0
     ? KNOWN_COMBAT_EFFECTS.find(e => e.name.toLowerCase() === spell.name.toLowerCase())
     : undefined
+  const isParty = inFight && encounter ? partyCombatantFilter(encounter) : () => true
 
   if (knownSpellEffect) {
     const effectTargets = targets.length > 0 ? targets : (knownSpellEffect.selfDefault ? [caster.name] : [])
@@ -1121,7 +1174,9 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
       const acTag = knownSpellEffect.acBonus
         ? ` (${knownSpellEffect.acBonus > 0 ? "+" : ""}${knownSpellEffect.acBonus} AC)`
         : ""
-      lines.push(`${target} gains ${knownSpellEffect.kind === "buff" ? "▲" : "▼"} ${knownSpellEffect.name}${acTag}`)
+      const msg = `${target} gains ${knownSpellEffect.kind === "buff" ? "▲" : "▼"} ${knownSpellEffect.name}${acTag}`
+      lines.push(msg)
+      playerLines.push(msg)
     }
   } else {
     for (const target of targets) {
@@ -1130,18 +1185,34 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
         const amount = full ? (inFight ? encounter!.combatantNamed(target).maxHp : loadOrThrow(target).maxHP) : rollDamage(spell.healing).total
         const after = inFight ? healInEncounter(encounter!, target, amount) : healSaved(target, amount)
         lines.push(`${target} regains ${full ? "all its HP" : `${amount} (${spell.healing})`} → ${hpText(after.name, after.hp, after.maxHp)}`)
+        const targetIsParty = !inFight || isParty(after as Combatant)
+        playerLines.push(
+          targetIsParty
+            ? `${target} regains ${full ? "all its HP" : `${amount} (${spell.healing})`} → ${hpText(after.name, after.hp, after.maxHp)}`
+            : `${target} regains vitality → ${after.name} (${combatantWoundState(after)})`,
+        )
       } else if (spell.action.toHit !== undefined || spell.action.dc) {
-        lines.push(encounterAttack(encounter!, { attacker: caster.name, target, spellAction: spell.action }).line)
+        const res = encounterAttack(encounter!, { attacker: caster.name, target, spellAction: spell.action })
+        lines.push(res.line)
+        playerLines.push(res.playerLine)
       } else if (spell.action.damage.length) {
         const [dice, ...type] = spell.action.damage[0].split(" ")
         const rolled = rollDamage(dice)
         const after = applyEncounterDamage(encounter!, target, rolled.total, { damageType: type.join(" ") })
         lines.push(`${target} takes ${damageText(rolled)} ${type.join(" ")} → ${hpText(after.name, after.hp, after.maxHp)}${concentrationText(after)}`)
+        const targetIsParty = isParty(after)
+        playerLines.push(
+          targetIsParty
+            ? `${target} takes ${damageText(rolled)} ${type.join(" ")} → ${hpText(after.name, after.hp, after.maxHp)}${concentrationText(after)}`
+            : `${target} takes ${damageText(rolled)} ${type.join(" ")} → ${after.name} (${combatantWoundState(after)})`,
+        )
       }
     }
   }
   if (targets.length === 0 && (spell.action.damage.length || spell.healing)) {
-    lines.push(`(no targets: ${spell.healing ? `heals ${spell.healing}` : spell.action.damage.join(" + ")}${spell.action.dc ? `, DC ${spell.saveDC} ${spell.action.dc.ability} save` : ""}${spell.action.toHit !== undefined ? `, +${spell.attackBonus} to hit` : ""})`)
+    const noTargetMsg = `(no targets: ${spell.healing ? `heals ${spell.healing}` : spell.action.damage.join(" + ")}${spell.action.dc ? `, DC ${spell.saveDC} ${spell.action.dc.ability} save` : ""}${spell.action.toHit !== undefined ? `, +${spell.attackBonus} to hit` : ""})`
+    lines.push(noTargetMsg)
+    playerLines.push(noTargetMsg)
   }
   if (inFight && encounter) {
     encounter.recordEvent({
@@ -1152,10 +1223,18 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
     })
   }
   const slotsLeft = spell.level > 0 && !free ? loadOrThrow(caster.name).getResource(slotResourceName(spell.slotLevel))?.current : undefined
-  if (slotsLeft !== undefined) lines.push(`${slotsLeft} level ${spell.slotLevel} slot${slotsLeft === 1 ? "" : "s"} left`)
+  if (slotsLeft !== undefined) {
+    const msg = `${slotsLeft} level ${spell.slotLevel} slot${slotsLeft === 1 ? "" : "s"} left`
+    lines.push(msg)
+    playerLines.push(msg)
+  }
   const freeLeft = free ? loadOrThrow(caster.name).getResource(freeCastResource(spell.name))?.current : undefined
-  if (freeLeft !== undefined) lines.push(`${freeLeft} free cast${freeLeft === 1 ? "" : "s"} of ${spell.name} left`)
-  return { line: lines.join("; "), lines, slotsLeft, concentration: spell.concentration ? spell.name : undefined }
+  if (freeLeft !== undefined) {
+    const msg = `${freeLeft} free cast${freeLeft === 1 ? "" : "s"} of ${spell.name} left`
+    lines.push(msg)
+    playerLines.push(msg)
+  }
+  return { line: lines.join("; "), playerLine: playerLines.join("; "), lines, slotsLeft, concentration: spell.concentration ? spell.name : undefined }
 }
 
 /** Heals a saved character outside a fight. */
@@ -1197,6 +1276,51 @@ function activeCampaignOrNull(): string | null {
   } catch {
     return null
   }
+}
+
+/** Frozen post-battle snapshot kept on disk after end_encounter so the Battle Map stays visible for reviewing the final round. */
+export interface EndedEncounterRecap {
+  endedAt: string
+  totalXPEarned: number
+  xpPerSurvivor: number
+  partyDefeated: boolean
+  defeatedEnemies: string[]
+  snapshot: EncounterSnapshot
+}
+
+export function lastEncounterRecapFile(campaignName: string | null = activeCampaignOrNull(), root = dataDir): string {
+  if (!campaignName) return path.join(root, "last-encounter.json")
+  return campaignEncounterFile(campaignName, root).replace(/\.json$/i, ".last.json")
+}
+
+export function saveLastEncounterRecap(
+  encounter: Encounter,
+  meta: Omit<EndedEncounterRecap, "endedAt" | "snapshot">,
+  file = lastEncounterRecapFile(),
+): EndedEncounterRecap {
+  const recap: EndedEncounterRecap = {
+    endedAt: new Date().toISOString(),
+    ...meta,
+    snapshot: encounter.toJSON(),
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  atomicWriteFileSync(file, JSON.stringify(recap))
+  return recap
+}
+
+export function loadLastEncounterRecap(file = lastEncounterRecapFile()): EndedEncounterRecap | null {
+  if (!fs.existsSync(file)) return null
+  try {
+    const parsed = readJson<EndedEncounterRecap>(file)
+    if (!parsed || !parsed.snapshot || !Array.isArray(parsed.snapshot.combatants)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function clearLastEncounterRecap(file = lastEncounterRecapFile()): void {
+  fs.rmSync(file, { force: true })
 }
 
 /** Writes the active encounter to disk (or removes the file when there is none), so a restart mid-fight resumes it. */
@@ -1394,6 +1518,8 @@ function inFight(encounter: Encounter | null, name: string): encounter is Encoun
 /** A routed tool's result: the line to show the player, then the JSON. */
 export interface RoutedResult {
   line: string
+  /** Player-safe summary (masks enemy exact HP and DM-only conditional defense notes). */
+  playerLine?: string
   data: Record<string, unknown>
 }
 
@@ -1405,11 +1531,22 @@ export function applyDamage(
   options: { critical?: boolean; damageType?: string } = {},
 ): RoutedResult {
   if (inFight(encounter, name)) {
-    const conditional = options.damageType ? defenseAgainst(encounter.combatantNamed(name), options.damageType).conditional : undefined
+    const targetBefore = encounter.combatantNamed(name)
+    const beforeHp = targetBefore.hp
+    const own = options.damageType ? defenseAgainst(targetBefore, options.damageType) : NO_DEFENSE
+    const conditional = own.conditional
     const updated = applyEncounterDamage(encounter, name, amount, options)
     const note = conditional ? ` (not applied, DM's call: ${updated.name} has "${conditional}")` : ""
+    const isParty = partyCombatantFilter(encounter)
+    const dealt = Math.max(0, beforeHp - updated.hp)
+    const dmgTypeTag = options.damageType ? ` ${options.damageType}` : ""
+    const scalingTag = own.immune ? " (immune)" : own.resistant ? " (resisted)" : own.vulnerable ? " (vulnerable)" : ""
+    const playerLine = isParty(updated)
+      ? hpText(updated.name, updated.hp, updated.maxHp) + concentrationText(updated)
+      : `${updated.name} takes ${dealt}${dmgTypeTag} damage${scalingTag} → ${updated.name} (${combatantWoundState(updated)})`
     return {
       line: hpText(updated.name, updated.hp, updated.maxHp) + note + concentrationText(updated),
+      playerLine,
       data: { ...(conditional ? { conditionalDefense: conditional } : {}), ...updated, combatOver: encounter.isCombatOver(), version: encounter.version },
     }
   }
@@ -2191,7 +2328,10 @@ export interface PlayerCombatantIntel {
 }
 
 /** Build the full UI payload for the MCP App (immersive tabletop enemy masking, observable gear & discovered intel, deterministic SVG, AoE hit lists, and fog-filtered trails & recent combat events). */
-export function buildBattleMapAppPayload(encounter: Encounter) {
+export function buildBattleMapAppPayload(
+  encounter: Encounter,
+  options: { recap?: Omit<EndedEncounterRecap, "snapshot"> } = {},
+) {
   const map = encounter.battleMap
   const mapSvg = map ? renderBattleMapSvg(map.config) : null
   const aoeHits: Record<string, string[]> = {}
@@ -2367,6 +2507,7 @@ export function buildBattleMapAppPayload(encounter: Encounter) {
       upcoming: sanitizedUpcoming,
       lastMoves,
       recentEvents,
+      ...(options.recap ? { isRecap: true, recapMeta: options.recap } : { isRecap: false }),
     },
     mapSvg,
     aoeHits,

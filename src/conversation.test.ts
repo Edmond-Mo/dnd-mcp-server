@@ -138,3 +138,36 @@ test("speaker names match case-insensitively through accept and render", () => {
   const scene = turn.render([{ kind: "companion", speaker: "KAEL" }])
   assert.match(scene.markdown, /\*\*Kael:\*\* On it\./)
 })
+
+test("renderer scrubs enemy AC, exact HP, enemy attack/save modifiers, and DM parentheticals from mechanics footer while keeping party stats exact", () => {
+  const turn = new ConversationTurn(roster, {})
+  const res = turn.render([
+    { kind: "narration", text: "Steel rings across the muddy track." },
+    {
+      kind: "mechanics",
+      text: [
+        "Hero attacks Braided Sellsword: d20 14 + 5 = 19 vs AC 16 → hit, 7 (1d6+3: [4] + 3) damage → Braided Sellsword: 4/11 HP, bloodied (not applied, DM's call: Braided Sellsword has \"from nonmagical weapons\")",
+        "Braided Sellsword attacks Hero: d20 12 + 3 = 15 vs AC 16 → hit, 6 (1d6+1: [5] + 1) damage → Hero: 4/10 HP, bloodied (Blood Frenzy: advantage)",
+        "Braided Sellsword wis save vs Kael's Sleep: d20 6 + 0 = 6 vs DC 13 → failure",
+        "Hero dex save vs Ogre's Slam: d20 14 + 5 = 19 vs DC 13 → success, takes 6 (half) of 12 (2d6+4: [4, 4] + 4) → Hero: 4/10 HP, bloodied",
+      ].join("\n"),
+      sourceTool: "encounter_attack",
+    },
+  ])
+  // Party attacker keeps d20+mod & dice, hides enemy AC, masks enemy HP, strips DM parenthetical
+  assert.match(res.markdown, /Hero attacks Braided Sellsword: d20 14 \+ 5 = 19 → hit, 7 \(1d6\+3: \\\[4\\\] \+ 3\) damage → Braided Sellsword \(Bloodied\)/)
+  assert.doesNotMatch(res.markdown, /vs AC 16/)
+  assert.doesNotMatch(res.markdown, /4\/11/)
+  assert.doesNotMatch(res.markdown, /DM's call|Blood Frenzy/)
+  // Enemy attacker hides enemy d20+mod & weapon dice, keeps Hero's exact HP
+  assert.match(res.markdown, /Braided Sellsword attacks Hero → hit, 6 damage → Hero: 4\/10 HP, bloodied/)
+  assert.doesNotMatch(res.markdown, /d20 12 \+ 3/)
+  assert.doesNotMatch(res.markdown, /1d6\+1/)
+  // Enemy save hides enemy d20+mod and DC
+  assert.match(res.markdown, /Braided Sellsword WIS save vs Kael's Sleep → failure/)
+  assert.doesNotMatch(res.markdown, /d20 6 \+ 0/)
+  // Party save keeps party d20+mod and exact HP, hides enemy DC and enemy damage formula
+  assert.match(res.markdown, /Hero DEX save vs Ogre's Slam: d20 14 \+ 5 = 19 → success, takes 6 \(half\) → Hero: 4\/10 HP, bloodied/)
+  assert.doesNotMatch(res.markdown, /vs DC 13/)
+  assert.doesNotMatch(res.markdown, /2d6\+4/)
+})

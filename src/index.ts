@@ -56,7 +56,7 @@ import {
   ORACLE_ODDS,
 } from "./dice.js"
 import { askOracle, oracleCandidates } from "./oracle.js"
-import { type Encounter, suggestEncounterDifficulty } from "./encounter.js"
+import { Encounter, suggestEncounterDifficulty } from "./encounter.js"
 import {
   applyDamage,
   castSpell,
@@ -92,8 +92,10 @@ import {
   targetCreatureType,
   buildBattleMapAppPayload,
   generateEncounterMap,
+  loadLastEncounterRecap,
   moveTokenInEncounter,
   revealCombatantIntel,
+  saveLastEncounterRecap,
   updateEncounterAoe,
   updateEncounterFog,
   updateEncounterMapObject,
@@ -194,13 +196,13 @@ const server = new McpServer(
         "resolve back to back until the next player decision. Never decide what the player's character does, says or feels. Log events " +
         "(add_log_entry, upsert_quest, ...) after the player's choice is known, not before.",
       "",
-      "DICE: every random or mechanical outcome comes from a tool, never from you. Tools that roll return a one-line result first " +
-        "(\"d20 14 + 5 = 19 vs AC 15 → hit, 7 damage\"): narrate the story FIRST, then show that compact line in a subtle blockquote footer " +
-        "at the bottom of the turn below `---` (> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Keep enemy hidden " +
-        "stats DM-only in chat too: for enemy targets omit unlearned exact AC and replace exact enemy HP fractions with qualitative wound states " +
-        "(Healthy / Wounded / Bloodied / Critical / Down), e.g. `> 🎲 *d20 14 + 5 = 19 → hit, 7 slashing → Goblin (Down)*`, while showing exact " +
-        "AC and HP for party members. Omit the footer when no roll or secret occurred, and never print Harptos date/time stamps in chat turns " +
-        "(the side panel already displays the live clock).",
+      "DICE: every random or mechanical outcome comes from a tool, never from you. Combat tools return a spoiler-free player summary line first " +
+        "(hiding unlearned enemy AC, exact enemy HP, enemy attack/save modifiers, and hidden monster dice) while keeping full DM numbers in the JSON: " +
+        "narrate the story FIRST, then show that player-safe summary line in a subtle blockquote footer at the bottom of the turn below `---` " +
+        "(> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Never leak enemy AC, exact enemy HP fractions, enemy attack/save " +
+        "modifiers, enemy damage dice, or monster stat-block traits in the chat footer—always use qualitative enemy wound states (Healthy / Wounded / " +
+        "Bloodied / Critical / Down) while showing exact rolls, AC, and HP for party members. Omit the footer when no roll or secret occurred, and " +
+        "never print Harptos date/time stamps in chat turns (the side panel already displays the live clock).",
       "",
       "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight; pass visibleGear for notable observable enemy armor/weapons on ad-hoc foes), then immediately infer kind/size/theme from the scene and call encounter_generate_map yourself so the player's Battle Map opens ready to play (never ask the player to pick a map; use encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog as the fight unfolds, and encounter_reveal_intel when a player succeeds on a Study check or feature like Know Your Enemy to unlock enemy AC, speed, defenses, traits, or notes on the Battle Map), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), add_condition / remove_condition for SRD conditions AND active combat buffs/debuffs (Bless, Shield of Faith, Dodging, Bane, Hex, Vexed, Sapped, etc., with roundsRemaining), next_turn to " +
         "advance, get_encounter for state; a downed hero's turn is character_death_save; loot_creature target: \"all\" searches the bodies; end_encounter awards XP (its chaosDelta and logText replace set_campaign chaos and add_log_entry calls). award_xp pays XP for wins that " +
@@ -1244,8 +1246,8 @@ server.registerTool(
     }).strict(),
   },
   async ({ name, amount, critical, damageType }) => {
-    const { line, data } = applyDamage(currentEncounter, name, amount, { critical, damageType })
-    return reply(line, data)
+    const { line, playerLine, data } = applyDamage(currentEncounter, name, amount, { critical, damageType })
+    return reply(playerLine ?? line, { ...data, ...(playerLine && playerLine !== line ? { dmLine: line } : {}) })
   },
 )
 
@@ -2075,8 +2077,8 @@ server.registerTool(
     }).strict(),
   },
   async input => {
-    const { line, ...result } = castSpell(currentEncounter, input)
-    return reply(line, result)
+    const { line, playerLine, ...result } = castSpell(currentEncounter, input)
+    return reply(playerLine, { ...result, dmLine: line })
   },
 )
 
@@ -2229,8 +2231,8 @@ server.registerTool(
   },
   async input => {
     assertEncounterActive(currentEncounter)
-    const { line, ...outcome } = attackOnTurn(currentEncounter, input)
-    return reply(line, outcome)
+    const { line, playerLine, ...outcome } = attackOnTurn(currentEncounter, input)
+    return reply(playerLine, { ...outcome, dmLine: line })
   },
 )
 
@@ -2458,6 +2460,15 @@ server.registerTool(
   },
   async ({ sinceVersion }) => {
     if (!currentEncounter) {
+      const recap = loadLastEncounterRecap()
+      if (recap) {
+        const recapVersion = -1000 - ((Math.floor(Date.parse(recap.endedAt) / 1000) % 1000000) + (recap.snapshot.version ?? 0))
+        if (sinceVersion !== undefined && sinceVersion === recapVersion) {
+          return json({ unchanged: true, version: recapVersion })
+        }
+        const { snapshot, ...meta } = recap
+        return json({ ...buildBattleMapAppPayload(Encounter.fromJSON(snapshot), { recap: meta }), version: recapVersion })
+      }
       if (sinceVersion === -1) return json({ unchanged: true, version: -1 })
       return json({ encounter: null, mapSvg: null, aoeHits: {}, version: -1 })
     }
@@ -2568,6 +2579,16 @@ server.registerTool(
       recentValuables: rollSpoils ? loadRecentPicks().valuables : undefined,
     })
     if (spoils?.hoard) rememberPicks(valuablePicks(spoils.hoard))
+
+    const isPartyFn = partyCombatantFilter(encounter, campaign?.partyMembers)
+    const isEnemyFn = encounter.enemyFilter(isPartyFn)
+    const defeatedEnemies = encounter.combatants.filter(c => isEnemyFn(c) && c.hp <= 0).map(c => c.name)
+    saveLastEncounterRecap(encounter, {
+      totalXPEarned: total,
+      xpPerSurvivor: xpEach,
+      partyDefeated,
+      defeatedEnemies,
+    })
 
     let defeatedNPCs: string[] = []
     let notes = {}

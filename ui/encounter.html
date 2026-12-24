@@ -439,6 +439,7 @@
     panX: 0,
     panY: 0,
     cameraKey: null,
+    dismissedRecapAt: null,
   }
 
   const send = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
@@ -926,10 +927,13 @@
     }
 
     const viewport = el("div", { className: `map-viewport mode-${ui.mode}` })
+    const isRecap = Boolean(state && state.isRecap)
     const hudBadge = el("div", {
       className: "map-badge",
       textContent: ui.mode === "move"
-        ? "Drag tokens · Drag map to pan · Scroll to zoom · Hover tokens/names to inspect gear & effects"
+        ? (isRecap
+            ? "Battle recap (read-only) · Drag map to pan · Scroll to zoom · Hover tokens/names to inspect"
+            : "Drag tokens · Drag map to pan · Scroll to zoom · Hover tokens/names to inspect gear & effects")
         : ui.mode === "ruler"
           ? "Drag to measure 5e distance"
           : "Click/drag to preview AoE template",
@@ -1125,7 +1129,7 @@
       const cx = c.position.x * CELL_PX + box / 2
       const cy = c.position.y * CELL_PX + box / 2
       const r = (box * scale) / 2
-      const isCurrent = c.name === currentName
+      const isCurrent = !isRecap && c.name === currentName
       const isSelected = c.name === ui.selectedName
       const down = isCombatantDown(c)
       const wv = woundVisual(c)
@@ -1323,6 +1327,11 @@
           return
         }
         ui.selectedName = name
+        if (isRecap) {
+          finishDragCleanup(false)
+          render(null)
+          return
+        }
         const span = tokenSpan(c.sizeCategory)
         const box = span * CELL_PX
         const tcx = c.position.x * CELL_PX + box / 2
@@ -1501,13 +1510,13 @@
 
     if (ui.showZones) section.append(buildZonesView())
 
-    // Compact Recent Turn Activity Log (fog-filtered by server)
-    const events = (state.recentEvents || []).slice(-6).reverse()
+    // Compact Recent Turn Activity Log (fog-filtered by server; expanded to 12 in Post-Battle Recap)
+    const events = (state.recentEvents || []).slice(isRecap ? -12 : -6).reverse()
     if (events.length > 0) {
       const EVENT_ICONS = { move: "🦶", attack: "⚔️", spell: "✨", heal: "💚", damage: "💥", condition: "◈" }
       const box = el("div", { className: "activity-box" },
         el("div", { className: "activity-head" },
-          el("span", { textContent: `Recent Actions (${events.length})` }),
+          el("span", { textContent: isRecap ? `Final Round & Recent Actions (${events.length})` : `Recent Actions (${events.length})` }),
           el("button", {
             className: "btn",
             style: "padding:1px 6px;font-size:10.5px;",
@@ -1581,38 +1590,80 @@
       el("button", { className: "btn", textContent: "↻", title: "Refresh now", onclick: () => refresh(true) }),
     )
 
-    if (!state) {
+    const isRecap = Boolean(state && state.isRecap)
+    const recapEndedAt = isRecap && state.recapMeta ? state.recapMeta.endedAt : null
+    const recapDismissed = Boolean(isRecap && recapEndedAt && ui.dismissedRecapAt === recapEndedAt)
+
+    if (!state || recapDismissed) {
       ui.selectedName = null
       ui.previewAoe = null
       root.append(
         el("header", {}, el("div", { className: "title-group" }, el("h1", { textContent: "Battle Map" })), syncControls),
         el("div", {
           className: errorText && !/No encounter is active/.test(errorText) ? "error" : "empty",
-          textContent: errorText && !/No encounter is active/.test(errorText)
-            ? errorText
-            : "No fight in progress. When combat starts, the DM will chart the 2D battlefield here automatically.",
-        }),
+        },
+          el("div", {
+            textContent: errorText && !/No encounter is active/.test(errorText)
+              ? errorText
+              : "No fight in progress. When combat starts, the DM will chart the 2D battlefield here automatically.",
+          }),
+          recapDismissed
+            ? el("button", {
+                className: "btn",
+                style: "margin-top:10px;",
+                textContent: "Show Last Battle Recap",
+                onclick: () => { ui.dismissedRecapAt = null; render(null) },
+              })
+            : null,
+        ),
       )
       return reportSize()
     }
     if (ui.selectedName && !state.combatants.some(c => c.name === ui.selectedName)) ui.selectedName = null
 
-    const current = state.currentTurn && state.currentTurn.name
+    const current = !isRecap && state.currentTurn ? state.currentTurn.name : null
     const gridScale = (state.battleMap && state.battleMap.config && state.battleMap.config.gridScale) || 5
+    const meta = state.recapMeta || {}
+
+    const headControls = isRecap
+      ? el("div", { className: "head-controls" },
+          el("button", {
+            className: "btn",
+            title: "Hide this post-battle recap until the next fight",
+            textContent: "Dismiss",
+            onclick: () => { ui.dismissedRecapAt = recapEndedAt || "dismissed"; render(null) },
+          }),
+          syncControls,
+        )
+      : syncControls
 
     root.append(el("header", {},
       el("div", { className: "title-group" },
-        el("h1", { textContent: "Encounter" }),
-        el("span", { className: "round", textContent: `Round ${state.round}` }),
-        current ? el("span", { className: "turn-pill", textContent: `Turn: ${current}` }) : null,
+        el("h1", { textContent: isRecap ? "Battle Recap" : "Encounter" }),
+        el("span", { className: "round", textContent: isRecap ? `Ended · Round ${state.round}` : `Round ${state.round}` }),
+        isRecap
+          ? el("span", {
+              className: "turn-pill",
+              textContent: meta.partyDefeated
+                ? "Party Fallen"
+                : (typeof meta.totalXPEarned === "number" && meta.totalXPEarned > 0 ? `+${meta.totalXPEarned} XP` : "Victory"),
+            })
+          : (current ? el("span", { className: "turn-pill", textContent: `Turn: ${current}` }) : null),
       ),
-      syncControls,
+      headControls,
     ))
     if (lastError) root.append(el("div", { className: "banner error-banner", textContent: lastError }))
-    if (state.combatOver) root.append(el("div", { className: "banner", textContent: "Combat is over." }))
+    if (isRecap) {
+      const recapSummary = meta.partyDefeated
+        ? "Battle ended — the party fell. Final positions, movement trails, and last-round actions are preserved below."
+        : `Battle ended${meta.xpPerSurvivor ? ` (+${meta.xpPerSurvivor} XP each)` : ""} — final positions, movement trails, and last-round actions are preserved below.`
+      root.append(el("div", { className: "banner", textContent: recapSummary }))
+    } else if (state.combatOver) {
+      root.append(el("div", { className: "banner", textContent: "Combat is over." }))
+    }
 
-    // Live Action Economy bar for the active turn
-    const activeTurn = state.currentTurn
+    // Live Action Economy bar for the active turn (hidden in Post-Battle Recap)
+    const activeTurn = !isRecap ? state.currentTurn : null
     if (activeTurn && isCombatantVisible(activeTurn, state.battleMap)) {
       const ts = activeTurn.turnState || {}
       const activeIsParty = isPartyCombatant(activeTurn)
@@ -1713,33 +1764,37 @@
             subtitle: `${kind === "buff" ? "Buff" : "Debuff / Condition"}${cond.level ? ` · Level ${cond.level}` : ""}${cond.roundsRemaining !== undefined ? ` · ${cond.roundsRemaining} round${cond.roundsRemaining === 1 ? "" : "s"} left` : ""}`,
             body: describeCondition(cond),
           })
-          const btn = el("button", {
-            className: `chip ${kind}`,
-            onclick: e => { e.stopPropagation(); act("ui_toggle_condition", { name: c.name, condition: cond.name }) },
-          },
-            `${icon} ${short}`,
-            el("span", { className: "x", textContent: "×" }),
-          )
+          const btn = isRecap
+            ? el("span", { className: `chip ${kind}`, style: "cursor:default;", textContent: `${icon} ${short}` })
+            : el("button", {
+                className: `chip ${kind}`,
+                onclick: e => { e.stopPropagation(); act("ui_toggle_condition", { name: c.name, condition: cond.name }) },
+              },
+                `${icon} ${short}`,
+                el("span", { className: "x", textContent: "×" }),
+              )
           if (tipId) btn.setAttribute("data-tip-id", tipId)
           chips.append(btn)
         }
       }
 
-      const input = el("input", {
-        placeholder: "+ effect",
-        title: "Add a buff, debuff, or condition (e.g. Bless, Dodging, Prone, Hex)",
-        onclick: e => e.stopPropagation(),
-        onkeydown: e => {
-          if (e.key === "Enter" && input.value.trim()) {
-            e.stopPropagation()
-            act("ui_toggle_condition", { name: c.name, condition: input.value.trim() })
-          }
-        },
-      })
-      chips.append(el("span", { className: "chip add" }, input))
+      if (!isRecap) {
+        const input = el("input", {
+          placeholder: "+ effect",
+          title: "Add a buff, debuff, or condition (e.g. Bless, Dodging, Prone, Hex)",
+          onclick: e => e.stopPropagation(),
+          onkeydown: e => {
+            if (e.key === "Enter" && input.value.trim()) {
+              e.stopPropagation()
+              act("ui_toggle_condition", { name: c.name, condition: input.value.trim() })
+            }
+          },
+        })
+        chips.append(el("span", { className: "chip add" }, input))
+      }
 
       const activeVis = isCombatantVisible(state.currentTurn, state.battleMap)
-      const dist = vis && activeVis && state.currentTurn && c.name !== current ? edgeDistanceFt(state.currentTurn, c, gridScale) : null
+      const dist = !isRecap && vis && activeVis && state.currentTurn && c.name !== current ? edgeDistanceFt(state.currentTurn, c, gridScale) : null
       const tags = [
         c.isDead ? "dead" : down ? (c.isPersistedCharacter ? "dying" : "down") : "",
         !vis && c.position ? "hidden" : (c.position ? `(${c.position.x},${c.position.y})` : (c.zone || "")),
@@ -1748,9 +1803,9 @@
 
       const hp = party && typeof c.hp === "number"
         ? el("div", { className: "hp" },
-            el("button", { textContent: "−", title: "1 damage", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: -1 }) } }),
+            !isRecap ? el("button", { textContent: "−", title: "1 damage", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: -1 }) } }) : null,
             ` ${c.hp}/${c.maxHp} `,
-            el("button", { textContent: "+", title: "Heal 1", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: 1 }) } }),
+            !isRecap ? el("button", { textContent: "+", title: "Heal 1", onclick: e => { e.stopPropagation(); act("ui_adjust_hp", { name: c.name, delta: 1 }) } }) : null,
             el("div", { className: "tag", textContent: `AC ${c.ac}` }),
           )
         : (() => {
@@ -1794,9 +1849,9 @@
       ledger.append(row)
     }
 
-    const upcoming = (state.upcoming || []).map(u => u.combatant.name)
+    const upcoming = !isRecap ? (state.upcoming || []).map(u => u.combatant.name) : []
     const initiative = el("section", {},
-      el("h2", {}, "Initiative"),
+      el("h2", {}, isRecap ? "Final Standings" : "Initiative"),
       ledger,
       upcoming.length ? el("div", { className: "next", textContent: `Next: ${upcoming.join(", ")}` }) : null,
     )
