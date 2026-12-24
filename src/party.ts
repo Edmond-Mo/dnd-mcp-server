@@ -21,6 +21,7 @@ import { listClasses2024, listSpecies2024 } from "./srd2024.js"
 import { PRESSURE_SITUATIONS, rollNPC } from "./randomTables.js"
 import { addSheetSpell, rollSpells, syncSpellSlots } from "./spellcasting.js"
 import { XP_THRESHOLDS_BY_LEVEL, type Encounter } from "./encounter.js"
+import { clearSustainedSpellEffect, expireTemporaryEffects } from "./encounterService.js"
 
 /**
  * Resolves partyMembers to their saved characters by slug identity, deduping entries that resolve
@@ -82,9 +83,14 @@ export function partyShortRest(campaign: Campaign, encounter: Encounter | null =
   const { resolved, skipped } = resolvePartyCharacters(campaign.partyMembers)
   const rested: { name: string; resources: Resource[] }[] = []
   for (const { name, character } of resolved) {
+    const prevConc = character.concentration
     character.shortRest()
     save(character)
+    if (prevConc) clearSustainedSpellEffect(character.name, prevConc, { partyMembers: campaign.partyMembers })
     rested.push({ name, resources: character.resources })
+  }
+  if (rested.length > 0) {
+    expireTemporaryEffects({ maxDurationMinutes: 60, partyMembers: campaign.partyMembers })
   }
   const clockUpdate = rested.length > 0 ? advanceRestClock(campaign, 1) : {}
   return { rested, skipped, ...clockUpdate }
@@ -104,14 +110,19 @@ export function partyLongRest(campaign: Campaign, encounter: Encounter | null = 
       skipped.push(`${name} (at 0 HP: heal 1 first)`)
       continue
     }
+    const prevConc = character.concentration
     character.longRest()
     save(character)
+    if (prevConc) clearSustainedSpellEffect(character.name, prevConc, { partyMembers: campaign.partyMembers })
     results.push({
       name,
       hp: character.hp,
       hitDiceRemaining: character.hitDiceRemaining,
       exhaustionLevel: character.exhaustionLevel(),
     })
+  }
+  if (results.length > 0) {
+    expireTemporaryEffects({ maxDurationMinutes: 480, partyMembers: campaign.partyMembers })
   }
   const clockUpdate = results.length > 0 ? advanceRestClock(campaign, 8) : {}
   return { results, skipped, ...clockUpdate }

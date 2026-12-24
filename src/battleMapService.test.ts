@@ -12,9 +12,11 @@ import {
   castSpell,
   changeCondition,
   clearLastEncounterRecap,
+  clearSustainedSpellEffect,
   combatantWoundState,
   encounterAttack,
   endTurn,
+  expireTemporaryEffects,
   formatKnownAc,
   generateEncounterMap,
   lastEncounterRecapFile,
@@ -281,7 +283,7 @@ describe("encounter battle-map service integration", () => {
     const cleric = new Character({
       name: casterName,
       characterClass: "Cleric",
-      level: 1,
+      level: 2,
       abilityScores: { str: 10, dex: 10, con: 12, int: 10, wis: 16, cha: 10 },
       maxHP: 9,
       ac: 16,
@@ -316,6 +318,24 @@ describe("encounter battle-map service integration", () => {
       // Removing the buff drops AC back to 14
       changeCondition(enc, allyName, "Shield of Faith", { add: false })
       assert.equal(enc.combatantNamed(allyName).ac, 14)
+
+      // Concentration cascade & post-combat expiry:
+      // Cast Shield of Faith again, then clear caster's concentration -> ally loses Shield of Faith automatically
+      castSpell(enc, { caster: casterName, spell: "Shield of Faith", targets: [allyName], dmOverride: "test recasting" })
+      assert.equal(enc.combatantNamed(allyName).ac, 16)
+      const cleared = clearSustainedSpellEffect(casterName, "Shield of Faith", { encounter: enc, partyMembers: [casterName, allyName] })
+      assert.ok(cleared.some(s => s.includes(allyName)))
+      assert.equal(enc.combatantNamed(allyName).ac, 14)
+
+      // Post-combat expiry (<= 10 min) clears Shield of Faith & combat concentration while preserving 8h Mage Armor
+      castSpell(enc, { caster: casterName, spell: "Shield of Faith", targets: [allyName], dmOverride: "test post-combat" })
+      changeCondition(enc, allyName, "Mage Armor", { add: true })
+      const expCombat = expireTemporaryEffects({ maxDurationMinutes: 10, endCombat: true, partyMembers: [casterName, allyName] })
+      assert.ok(expCombat.some(s => s.includes("Shield of Faith")))
+      assert.ok(!expCombat.some(s => s.includes("Mage Armor")))
+      // 8-hour expiry (long rest / 8h travel) clears Mage Armor too
+      const expLong = expireTemporaryEffects({ maxDurationMinutes: 480, partyMembers: [casterName, allyName] })
+      assert.ok(expLong.some(s => s.includes("Mage Armor")))
     } finally {
       if (characterExists(casterName)) deleteCharacter(casterName)
       if (characterExists(allyName)) deleteCharacter(allyName)

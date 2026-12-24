@@ -40,6 +40,8 @@ export interface Condition {
   note?: string
   /** Optional temporary AC modifier applied by this active condition/buff (e.g. Shield of Faith +2, Shield +5, Slowed -2). */
   acBonus?: number
+  /** Optional name of the caster sustaining this effect via concentration (auto-removed when their concentration ends). */
+  sourceCaster?: string
 }
 
 /**
@@ -53,7 +55,7 @@ export interface Condition {
 export function addConditionToList(
   conditions: Condition[],
   name: string,
-  options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number },
+  options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number; sourceCaster?: string },
 ): Condition[] {
   if ((options?.level ?? 1) < 1) throw new Error(`Condition level must be at least 1, got ${options?.level}.`)
   if ((options?.roundsRemaining ?? 1) < 1) throw new Error(`roundsRemaining must be at least 1, got ${options?.roundsRemaining}.`)
@@ -72,6 +74,7 @@ export function addConditionToList(
     ...(options?.kind !== undefined ? { kind: options.kind } : {}),
     ...(options?.note?.trim() ? { note: options.note.trim() } : {}),
     ...(options?.acBonus !== undefined && options.acBonus !== 0 ? { acBonus: options.acBonus } : {}),
+    ...(options?.sourceCaster?.trim() ? { sourceCaster: options.sourceCaster.trim() } : {}),
   }
   if (existing) {
     return Object.keys(extra).length > 0
@@ -1139,7 +1142,7 @@ export class Character {
   /** Adds an active condition by name -- see `addConditionToList` for the stacking/dedupe rules. */
   addCondition(
     name: string,
-    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number },
+    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number; sourceCaster?: string },
   ): void {
     this.conditions = addConditionToList(this.conditions, name, options)
     // 5e: concentration ends when the caster is Incapacitated (or worse).

@@ -379,7 +379,7 @@ export class Encounter {
   addCondition(
     combatantName: string,
     name: string,
-    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number },
+    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number; sourceCaster?: string },
   ): Combatant {
     const combatant = this.findAdHocCombatant(combatantName)
     combatant.conditions = addConditionToList(combatant.conditions ?? [], name, options)

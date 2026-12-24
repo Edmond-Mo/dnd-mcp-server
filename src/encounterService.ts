@@ -11,7 +11,7 @@ import path from "path"
 import crypto from "crypto"
 import { atomicWriteFileSync, readJson } from "./atomicWrite.js"
 import type { Campaign } from "./campaign.js"
-import { campaignEncounterFile, getActiveName, logRuling } from "./campaignStore.js"
+import { campaignEncounterFile, exists as campaignExists, getActiveName, load as loadCampaign, logRuling } from "./campaignStore.js"
 import {
   abilityModifier,
   exhaustionPenalty,
@@ -367,9 +367,13 @@ export function applyEncounterDamage(
     return encounter.applyDamage(name, scaled)
   }
   const character = loadOrThrow(name)
+  const prevConc = character.concentration
   character.takeDamage(amount, options)
   save(character)
   syncEncounterCombatant(encounter, character)
+  if (prevConc && !character.concentration) {
+    clearSustainedSpellEffect(character.name, prevConc, { encounter })
+  }
   const combatant = encounter.combatantNamed(name)
   return character.concentrationCheck ? { ...combatant, concentrationCheck: character.concentrationCheck } : combatant
 }
@@ -1142,8 +1146,10 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   playerLines.push(`${caster.name} casts ${spell.name}${slotText}`)
   // Warn, never block: a sheet that records some spells but not this one is likely missing a pick.
   if (caster.spells.length && !spell.sheet && spell.level > 0) lines.push(`(${spell.name} isn't on ${caster.name}'s recorded spells)`)
+  let replacedConc: string | undefined
   if (spell.concentration) {
     if (caster.concentration && caster.concentration !== spell.name) {
+      replacedConc = caster.concentration
       const msg = `${caster.name} stops concentrating on ${caster.concentration}`
       lines.push(msg)
       playerLines.push(msg)
@@ -1152,6 +1158,9 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   }
   save(caster)
   if (inFight && encounter) syncEncounterCombatant(encounter, caster)
+  if (replacedConc) {
+    clearSustainedSpellEffect(caster.name, replacedConc, { encounter: inFight ? encounter : null })
+  }
   if (commitTurn) {
     commitTurn()
     if (spell.level > 0 && !free && !input.asReaction && spell.castingTime !== "reaction") {
@@ -1170,7 +1179,10 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   if (knownSpellEffect) {
     const effectTargets = targets.length > 0 ? targets : (knownSpellEffect.selfDefault ? [caster.name] : [])
     for (const target of effectTargets) {
-      changeCondition(inFight ? encounter : null, target, knownSpellEffect.name, { add: true })
+      changeCondition(inFight ? encounter : null, target, knownSpellEffect.name, {
+        add: true,
+        ...(spell.concentration ? { sourceCaster: caster.name } : {}),
+      })
       const acTag = knownSpellEffect.acBonus
         ? ` (${knownSpellEffect.acBonus > 0 ? "+" : ""}${knownSpellEffect.acBonus} AC)`
         : ""
@@ -1399,37 +1411,176 @@ export function adjustHpInEncounter(encounter: Encounter, name: string, delta: n
 }
 
 /** Common 5e spell buffs, tactical stances, and combat debuffs recognized alongside the 15 SRD conditions. */
-const KNOWN_COMBAT_EFFECTS: readonly { name: string; kind: "buff" | "debuff"; note: string; acBonus?: number; selfDefault?: boolean }[] = [
-  { name: "Bless", kind: "buff", note: "+1d4 to attack rolls and saving throws." },
-  { name: "Shield of Faith", kind: "buff", note: "+2 bonus to AC.", acBonus: 2 },
-  { name: "Mage Armor", kind: "buff", note: "Base AC becomes 13 + DEX modifier.", selfDefault: true },
-  { name: "Haste", kind: "buff", note: "+2 AC, doubled speed, Adv on DEX saves, extra action.", acBonus: 2 },
-  { name: "Guidance", kind: "buff", note: "+1d4 to one ability check." },
-  { name: "Dodging", kind: "buff", note: "Attacks against you have Disadvantage; Adv on DEX saves." },
-  { name: "Rage", kind: "buff", note: "Resistance to B/P/S damage, bonus melee damage, Adv on STR checks/saves." },
-  { name: "Heroism", kind: "buff", note: "Immune to Frightened; gain temporary HP at the start of each turn." },
-  { name: "Sanctuary", kind: "buff", note: "Attackers must succeed on a WIS save to target you." },
-  { name: "Barkskin", kind: "buff", note: "AC cannot be less than 17." },
-  { name: "Aid", kind: "buff", note: "Hit point maximum and current HP increased." },
-  { name: "Bardic Inspiration", kind: "buff", note: "Add inspiration die to one d20 Test." },
-  { name: "Blur", kind: "buff", note: "Attacks against you have Disadvantage.", selfDefault: true },
-  { name: "Mirror Image", kind: "buff", note: "Illusory duplicates may intercept incoming attacks.", selfDefault: true },
-  { name: "Protection from Evil and Good", kind: "buff", note: "Aberrations, celestials, elementals, fey, fiends, undead have Disadvantage on attacks." },
-  { name: "Warding Bond", kind: "buff", note: "+1 AC & saves, resistance to all damage (bonded ally shares damage).", acBonus: 1 },
-  { name: "Spirit Guardians", kind: "buff", note: "Enemies starting turn nearby take radiant/necrotic damage and halved speed.", selfDefault: true },
-  { name: "Shield", kind: "buff", note: "+5 AC until start of next turn (including triggering attack).", acBonus: 5, selfDefault: true },
-  { name: "Bane", kind: "debuff", note: "-1d4 to attack rolls and saving throws." },
-  { name: "Hex", kind: "debuff", note: "+1d6 necrotic damage on caster's hits; Disadvantage on chosen ability checks." },
-  { name: "Hunter's Mark", kind: "debuff", note: "+1d6 weapon damage on caster's hits; Adv on checks to track." },
-  { name: "Faerie Fire", kind: "debuff", note: "Attacks against target have Advantage; cannot benefit from Invisible." },
-  { name: "Slowed", kind: "debuff", note: "Halved speed, -2 AC and DEX saves, no reactions, limited action.", acBonus: -2 },
-  { name: "Vexed", kind: "debuff", note: "Next attack against target by the attacker has Advantage (2024 Mastery)." },
-  { name: "Sapped", kind: "debuff", note: "Disadvantage on next attack roll before attacker's next turn (2024 Mastery)." },
+const KNOWN_COMBAT_EFFECTS: readonly {
+  name: string
+  kind: "buff" | "debuff"
+  note: string
+  acBonus?: number
+  selfDefault?: boolean
+  /** 5e duration in minutes (0 = combat-turn only, 1 = 1 min, 10 = 10 min, 60 = 1 hr, 480 = 8 hr). */
+  durationMinutes?: number
+  concentration?: boolean
+}[] = [
+  { name: "Bless", kind: "buff", note: "+1d4 to attack rolls and saving throws.", durationMinutes: 1, concentration: true },
+  { name: "Shield of Faith", kind: "buff", note: "+2 bonus to AC.", acBonus: 2, durationMinutes: 10, concentration: true },
+  { name: "Mage Armor", kind: "buff", note: "Base AC becomes 13 + DEX modifier.", selfDefault: true, durationMinutes: 480 },
+  { name: "Haste", kind: "buff", note: "+2 AC, doubled speed, Adv on DEX saves, extra action.", acBonus: 2, durationMinutes: 1, concentration: true },
+  { name: "Guidance", kind: "buff", note: "+1d4 to one ability check.", durationMinutes: 1, concentration: true },
+  { name: "Dodging", kind: "buff", note: "Attacks against you have Disadvantage; Adv on DEX saves.", durationMinutes: 0 },
+  { name: "Rage", kind: "buff", note: "Resistance to B/P/S damage, bonus melee damage, Adv on STR checks/saves.", durationMinutes: 1 },
+  { name: "Heroism", kind: "buff", note: "Immune to Frightened; gain temporary HP at the start of each turn.", durationMinutes: 1, concentration: true },
+  { name: "Sanctuary", kind: "buff", note: "Attackers must succeed on a WIS save to target you.", durationMinutes: 1 },
+  { name: "Barkskin", kind: "buff", note: "AC cannot be less than 17.", durationMinutes: 60 },
+  { name: "Aid", kind: "buff", note: "Hit point maximum and current HP increased.", durationMinutes: 480 },
+  { name: "Bardic Inspiration", kind: "buff", note: "Add inspiration die to one d20 Test.", durationMinutes: 10 },
+  { name: "Blur", kind: "buff", note: "Attacks against you have Disadvantage.", selfDefault: true, durationMinutes: 1, concentration: true },
+  { name: "Mirror Image", kind: "buff", note: "Illusory duplicates may intercept incoming attacks.", selfDefault: true, durationMinutes: 1 },
+  { name: "Protection from Evil and Good", kind: "buff", note: "Aberrations, celestials, elementals, fey, fiends, undead have Disadvantage on attacks.", durationMinutes: 10, concentration: true },
+  { name: "Warding Bond", kind: "buff", note: "+1 AC & saves, resistance to all damage (bonded ally shares damage).", acBonus: 1, durationMinutes: 60 },
+  { name: "Spirit Guardians", kind: "buff", note: "Enemies starting turn nearby take radiant/necrotic damage and halved speed.", selfDefault: true, durationMinutes: 10, concentration: true },
+  { name: "Shield", kind: "buff", note: "+5 AC until start of next turn (including triggering attack).", acBonus: 5, selfDefault: true, durationMinutes: 0 },
+  { name: "Bane", kind: "debuff", note: "-1d4 to attack rolls and saving throws.", durationMinutes: 1, concentration: true },
+  { name: "Hex", kind: "debuff", note: "+1d6 necrotic damage on caster's hits; Disadvantage on chosen ability checks.", durationMinutes: 60, concentration: true },
+  { name: "Hunter's Mark", kind: "debuff", note: "+1d6 weapon damage on caster's hits; Adv on checks to track.", durationMinutes: 60, concentration: true },
+  { name: "Faerie Fire", kind: "debuff", note: "Attacks against target have Advantage; cannot benefit from Invisible.", durationMinutes: 1, concentration: true },
+  { name: "Slowed", kind: "debuff", note: "Halved speed, -2 AC and DEX saves, no reactions, limited action.", acBonus: -2, durationMinutes: 1, concentration: true },
+  { name: "Vexed", kind: "debuff", note: "Next attack against target by the attacker has Advantage (2024 Mastery).", durationMinutes: 0 },
+  { name: "Sapped", kind: "debuff", note: "Disadvantage on next attack roll before attacker's next turn (2024 Mastery).", durationMinutes: 0 },
   { name: "Cursed", kind: "debuff", note: "Afflicted by an ongoing curse." },
-  { name: "Marked", kind: "debuff", note: "Marked by a hostile ability or spell." },
-  { name: "Silenced", kind: "debuff", note: "Cannot cast Verbal spells or speak audibly." },
-  { name: "Burning", kind: "debuff", note: "Takes ongoing fire damage at the start of turn until extinguished." },
+  { name: "Marked", kind: "debuff", note: "Marked by a hostile ability or spell.", durationMinutes: 1 },
+  { name: "Silenced", kind: "debuff", note: "Cannot cast Verbal spells or speak audibly.", durationMinutes: 10, concentration: true },
+  { name: "Burning", kind: "debuff", note: "Takes ongoing fire damage at the start of turn until extinguished.", durationMinutes: 1 },
 ]
+
+/** Default duration in minutes for a spell/effect name (falls back to 10 min for unlisted concentration spells like Sleep). */
+function effectDurationMinutes(name: string, isConcentrationSpell = false): number | undefined {
+  const known = KNOWN_COMBAT_EFFECTS.find(e => e.name.toLowerCase() === name.trim().toLowerCase())
+  if (known?.durationMinutes !== undefined) return known.durationMinutes
+  return isConcentrationSpell ? 10 : undefined
+}
+
+function resolveCleanupPartyNames(explicit?: string[], encounter?: Encounter | null): string[] {
+  const names = new Set<string>()
+  for (const n of explicit ?? []) names.add(n)
+  if (!explicit && campaignExists()) {
+    try {
+      for (const n of loadCampaign().partyMembers) names.add(n)
+    } catch {
+      // ignore
+    }
+  }
+  if (encounter) {
+    for (const c of encounter.combatants) {
+      if (c.isPersistedCharacter) names.add(c.name)
+    }
+  }
+  return [...names]
+}
+
+/**
+ * Cascades a caster losing/ending concentration on `spellName`: removes matching buff/debuff conditions
+ * from all encounter combatants and party characters (honoring `sourceCaster` when stamped).
+ */
+export function clearSustainedSpellEffect(
+  casterName: string,
+  spellName: string,
+  options: { encounter?: Encounter | null; partyMembers?: string[] } = {},
+): string[] {
+  const targetLower = spellName.trim().toLowerCase()
+  const casterLower = casterName.trim().toLowerCase()
+  if (!targetLower) return []
+  const cleared: string[] = []
+  const enc = options.encounter ?? null
+
+  const matchesEffect = (c: { name: string; sourceCaster?: string }) => {
+    if (c.name.trim().toLowerCase() !== targetLower) return false
+    return !c.sourceCaster || c.sourceCaster.trim().toLowerCase() === casterLower
+  }
+
+  if (enc) {
+    for (const comb of enc.combatants) {
+      if (comb.isPersistedCharacter) continue
+      if ((comb.conditions ?? []).some(matchesEffect)) {
+        enc.removeCondition(comb.name, spellName)
+        cleared.push(`${comb.name} (-${spellName})`)
+      }
+    }
+  }
+
+  const savedNames = resolveCleanupPartyNames(options.partyMembers, enc)
+  for (const name of savedNames) {
+    if (!exists(name)) continue
+    try {
+      const char = loadOrThrow(name)
+      const hit = char.conditions.find(matchesEffect)
+      if (!hit) continue
+      char.removeCondition(hit.name)
+      save(char)
+      syncEncounterCombatant(enc, char)
+      cleared.push(`${char.name} (-${hit.name})`)
+    } catch {
+      // ignore missing/corrupt entry
+    }
+  }
+  return cleared
+}
+
+/**
+ * Expires short-duration combat buffs/debuffs and elapsed concentration spells across the party
+ * (on end_encounter, short/long rests, advance_time, and travel_to).
+ */
+export function expireTemporaryEffects(options: {
+  maxDurationMinutes: number
+  endCombat?: boolean
+  partyMembers?: string[]
+  encounter?: Encounter | null
+}): string[] {
+  const { maxDurationMinutes, endCombat = false, encounter = null } = options
+  const names = resolveCleanupPartyNames(options.partyMembers, encounter)
+  const expired: string[] = []
+
+  for (const name of names) {
+    if (!exists(name)) continue
+    try {
+      const char = loadOrThrow(name)
+      let changed = false
+
+      if (char.concentration) {
+        const dur = effectDurationMinutes(char.concentration, true)
+        if (dur !== undefined && dur <= maxDurationMinutes) {
+          const oldSpell = char.concentration
+          char.concentration = undefined
+          changed = true
+          expired.push(`${char.name} (concentration ended: ${oldSpell})`)
+        }
+      }
+
+      const toRemove: string[] = []
+      for (const cond of char.conditions) {
+        const dur = effectDurationMinutes(cond.name, false)
+        if (dur !== undefined && dur <= maxDurationMinutes) {
+          toRemove.push(cond.name)
+        } else if (endCombat && cond.roundsRemaining !== undefined) {
+          toRemove.push(cond.name)
+        }
+      }
+      for (const condName of toRemove) {
+        char.removeCondition(condName)
+        changed = true
+        expired.push(`${char.name} (-${condName})`)
+      }
+
+      if (changed) {
+        save(char)
+        syncEncounterCombatant(encounter, char)
+      }
+    } catch {
+      // ignore missing/corrupt entry
+    }
+  }
+
+  return expired
+}
 
 /**
  * Resolves an SRD condition (canonicalized via findCondition), a known 5e buff/debuff, or a custom
@@ -1551,10 +1702,14 @@ export function applyDamage(
     }
   }
   const character = loadOrThrow(name)
+  const prevConc = character.concentration
   const resistedBy = options.damageType ? character.resistanceSource(options.damageType) : undefined
   const newHP = character.takeDamage(amount, options)
   save(character)
   syncEncounterCombatant(encounter, character)
+  if (prevConc && !character.concentration) {
+    clearSustainedSpellEffect(character.name, prevConc, { encounter })
+  }
   return {
     line: hpText(character.name, newHP, character.maxHP) + (resistedBy ? ` (${options.damageType} resisted: ${resistedBy})` : "") + concentrationText(character),
     data: {
@@ -1594,7 +1749,7 @@ export function changeCondition(
   name: string,
   condition: string,
   change:
-    | { add: true; level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string }
+    | { add: true; level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; sourceCaster?: string }
     | { add: false; levels?: number },
 ): RoutedResult {
   const resolved = change.add
@@ -1608,6 +1763,7 @@ export function changeCondition(
           kind: resolved.kind,
           note: resolved.note,
           acBonus: resolved.acBonus,
+          sourceCaster: change.sourceCaster,
         })
       : encounter.removeCondition(name, resolved.name, { levels: change.levels })
     encounter.recordEvent({
@@ -1627,6 +1783,7 @@ export function changeCondition(
       kind: resolved.kind,
       note: resolved.note,
       acBonus: resolved.acBonus,
+      sourceCaster: change.sourceCaster,
     })
   } else {
     character.removeCondition(resolved.name, { levels: change.levels })

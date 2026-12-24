@@ -92,6 +92,8 @@ import {
   weaponAttack,
   targetCreatureType,
   buildBattleMapAppPayload,
+  clearSustainedSpellEffect,
+  expireTemporaryEffects,
   generateEncounterMap,
   loadLastEncounterRecap,
   moveTokenInEncounter,
@@ -1461,8 +1463,11 @@ server.registerTool(
   async ({ name }) => {
     assertCanRest(currentEncounter)
     const character = loadOrThrow(name)
+    const prevConc = character.concentration
     character.shortRest()
     saveAndSync(character)
+    if (prevConc) clearSustainedSpellEffect(character.name, prevConc)
+    expireTemporaryEffects({ maxDurationMinutes: 60, partyMembers: [character.name] })
     return json({ name, resources: character.resources })
   },
 )
@@ -1480,8 +1485,11 @@ server.registerTool(
   async ({ name }) => {
     assertCanRest(currentEncounter)
     const character = loadOrThrow(name)
+    const prevConc = character.concentration
     character.longRest()
     saveAndSync(character)
+    if (prevConc) clearSustainedSpellEffect(character.name, prevConc)
+    expireTemporaryEffects({ maxDurationMinutes: 480, partyMembers: [character.name] })
     return json({
             name,
             hp: character.hp,
@@ -2196,7 +2204,12 @@ server.registerTool(
     const spell = character.concentration
     character.concentration = undefined
     saveAndSync(character)
-    return reply(spell ? `${character.name} stops concentrating on ${spell}` : `${character.name} wasn't concentrating on anything`, { name: character.name, ended: spell ?? null })
+    const clearedEffects = spell ? clearSustainedSpellEffect(character.name, spell, { encounter: currentEncounter }) : []
+    const suffix = clearedEffects.length ? ` (ended: ${clearedEffects.join(", ")})` : ""
+    return reply(
+      spell ? `${character.name} stops concentrating on ${spell}${suffix}` : `${character.name} wasn't concentrating on anything`,
+      { name: character.name, ended: spell ?? null, ...(clearedEffects.length ? { clearedEffects } : {}) },
+    )
   },
 )
 
@@ -2591,6 +2604,11 @@ server.registerTool(
       defeatedEnemies,
     })
 
+    // Expire combat-duration buffs/debuffs (<= 10 min like Shield of Faith, Bless, Sleep, Dodging, Vexed)
+    // while preserving long-duration exploration buffs (Mage Armor, Aid, Hex, Hunter's Mark, Barkskin).
+    const partyNames = campaign?.partyMembers ?? encounter.combatants.filter(c => c.isPersistedCharacter).map(c => c.name)
+    const expiredEffects = expireTemporaryEffects({ maxDurationMinutes: 10, endCombat: true, partyMembers: partyNames })
+
     let defeatedNPCs: string[] = []
     let notes = {}
     if (campaign) {
@@ -2607,6 +2625,7 @@ server.registerTool(
       ...(down.length > 0 ? { down } : {}),
       ...(partyDefeated ? { partyDefeated, guidance: PARTY_DEFEATED_GUIDANCE } : {}),
       defeatedNPCs,
+      ...(expiredEffects.length > 0 ? { expiredEffects } : {}),
       ...(readyToLevel.length > 0 ? { readyToLevel } : {}),
       ...(spoils ? { spoils } : {}),
       ...notes,
@@ -3353,6 +3372,10 @@ server.registerTool(
   async ({ destination, mapId, hours, weather, log, note }) => {
     return withCampaign(campaign => {
       const result = travelPartyTo(campaign, { destination, mapId, hours, weather, log, note })
+      const elapsedMinutes = Math.round((result.travelHours ?? 0) * 60)
+      const expiredEffects = elapsedMinutes > 0
+        ? expireTemporaryEffects({ maxDurationMinutes: elapsedMinutes, partyMembers: campaign.partyMembers, encounter: currentEncounter })
+        : []
       const timeSuffix = result.time ? ` · Now ${result.time.formatted}` : ""
       const watchSuffix =
         result.recommendedEncounterChecks > 0
@@ -3360,7 +3383,7 @@ server.registerTool(
           : ""
       return reply(
         `Party traveled ${result.from ? `from ${result.from.name} ` : ""}to ${result.to.name} (${result.travelLabel})${timeSuffix}${watchSuffix}`,
-        result,
+        { ...result, ...(expiredEffects.length ? { expiredEffects } : {}) },
       )
     })
   },
@@ -3464,6 +3487,9 @@ server.registerTool(
   async ({ minutes, hours, days, tendays, until, weather, log }) => {
     return withCampaign(campaign => {
       const result = campaign.advanceWorldClock({ minutes, hours, days, tendays, until, weather })
+      const expiredEffects = result.elapsedMinutes > 0
+        ? expireTemporaryEffects({ maxDurationMinutes: result.elapsedMinutes, partyMembers: campaign.partyMembers, encounter: currentEncounter })
+        : []
       const logged = log?.trim()
         ? campaign.addLogEntry(`[${result.view.formatted}] ${log.trim()}`)
         : undefined
@@ -3476,6 +3502,7 @@ server.registerTool(
         elapsedMinutes: result.elapsedMinutes,
         daysPassed: result.daysPassed,
         crossedFestivals: result.crossedFestivals,
+        ...(expiredEffects.length ? { expiredEffects } : {}),
         ...(result.seasonChanged ? { seasonChanged: result.seasonChanged } : {}),
         ...(result.yearChanged ? { yearChanged: result.yearChanged } : {}),
         ...(logged ? { logged } : {}),
