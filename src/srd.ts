@@ -15,11 +15,13 @@ const srdDir = path.join(
 /** Player-added stat blocks (see homebrew.ts), saved in the 2014 SRD shape under the same category folder names. Runtime state, so it lives under dataDir, not next to srd/. */
 export const homebrewDir = path.join(dataDir, "homebrew")
 
+/** Optional local edition/stat-block overrides (e.g. 2025 Monster Manual updates to 2014 SRD monsters). Takes precedence over cached SRD files when present; empty by default. */
+export const overridesDir = path.join(dataDir, "overrides")
+
 type HomebrewEntry = { name: string; homebrew?: boolean; equipment_category?: { name: string } }
 
-/** Every homebrew entry in one category folder; none if the folder doesn't exist yet. */
-export function readHomebrew<T = HomebrewEntry>(category: string): T[] {
-  const dir = path.join(homebrewDir, category)
+function readDynamicDir<T = HomebrewEntry>(baseDir: string, category: string, label: string): T[] {
+  const dir = path.join(baseDir, category)
   if (!fs.existsSync(dir)) return []
   const items: T[] = []
   for (const file of fs.readdirSync(dir).filter(f => f.endsWith(".json"))) {
@@ -34,7 +36,7 @@ export function readHomebrew<T = HomebrewEntry>(category: string): T[] {
       } catch (err) {
         // One hand-edited or sync-damaged file must not break every lookup and list in the category.
         cached = { ino: stat.ino, mtimeMs: stat.mtimeMs, size: stat.size }
-        console.error(`Skipping homebrew file: ${err instanceof Error ? err.message : String(err)}`)
+        console.error(`Skipping ${label} file: ${err instanceof Error ? err.message : String(err)}`)
       }
       homebrewFiles.set(full, cached)
     }
@@ -42,6 +44,16 @@ export function readHomebrew<T = HomebrewEntry>(category: string): T[] {
     if (cached.entry) items.push(structuredClone(cached.entry) as T)
   }
   return items
+}
+
+/** Every homebrew entry in one category folder; none if the folder doesn't exist yet. */
+export function readHomebrew<T = HomebrewEntry>(category: string): T[] {
+  return readDynamicDir<T>(homebrewDir, category, "homebrew")
+}
+
+/** Every local override entry in one category folder (takes precedence over SRD); none if the folder doesn't exist yet. */
+export function readOverrides<T = HomebrewEntry>(category: string): T[] {
+  return readDynamicDir<T>(overridesDir, category, "override")
 }
 
 /** Parsed homebrew files by path: item lookups read a whole folder (hundreds of files) each time, so only changed files are parsed again. */
@@ -146,7 +158,19 @@ function withHomebrew<T>(category: string): T[] {
 }
 
 export function findMonster(name: string): unknown {
-  return findResource("monsters", name)
+  const slug = srdSlugify(name)
+  const overrides = readOverrides<{ name: string }>("monsters")
+  if (overrides.length > 0) {
+    const exactOverride = overrides.find(m => srdSlugify(m.name) === slug)
+    if (exactOverride) return exactOverride
+  }
+  const found = findResource("monsters", name) as { name: string }
+  if (overrides.length > 0) {
+    const foundSlug = srdSlugify(found.name)
+    const overrideForFound = overrides.find(m => srdSlugify(m.name) === foundSlug)
+    if (overrideForFound) return overrideForFound
+  }
+  return found
 }
 
 /** Throws unless a typo-tolerant lookup landed on the name asked for: a tool that acts on the entry must not act on a near miss ("Mind Sliver" is not "Mind Spike"). */
@@ -328,18 +352,26 @@ export function listEquipment(): { name: string; homebrew?: true }[] {
   return withHomebrew<{ name: string; homebrew?: boolean }>("equipment").map(d => ({ name: d.name, ...homebrewMark(d) })).sort(byName)
 }
 
-/** Every cached 2014 monster's name and challenge rating, for srd_list. */
+/** Every cached monster's name and challenge rating (with local overrides applied and homebrew included), for srd_list. */
 export function listMonsters(): { name: string; cr: number; homebrew?: true }[] {
-  return withHomebrew<{ name: string; challenge_rating: number; homebrew?: boolean }>("monsters")
+  const overrides = new Map(
+    readOverrides<{ name: string; challenge_rating: number; homebrew?: boolean }>("monsters").map(m => [srdSlugify(m.name), m]),
+  )
+  const base = readCategory<{ name: string; challenge_rating: number; homebrew?: boolean }>(srdDir, "monsters").map(
+    m => overrides.get(srdSlugify(m.name)) ?? m,
+  )
+  return [...base, ...readHomebrew<{ name: string; challenge_rating: number; homebrew?: boolean }>("monsters")]
     .map(d => ({ name: d.name, cr: d.challenge_rating, ...homebrewMark(d) }))
     .sort(byName)
 }
 
-/** Every cached 2014 monster's name, type and XP, for roll_encounter's pool. */
+/** Every cached monster's name, type and XP (with local overrides applied and homebrew included), for roll_encounter's pool. */
 export function listMonsterXP(): { name: string; type: string; xp: number }[] {
-  // The cached SRD never changes while the server runs, so it is read once (every encounter check rolls from it); homebrew is read each time.
+  // The cached SRD never changes while the server runs, so it is read once (every encounter check rolls from it); overrides/homebrew are read each time.
   srdMonsterXP ??= readCategory<MonsterXP>(srdDir, "monsters").map(monsterXP)
-  return [...srdMonsterXP.map(m => ({ ...m })), ...readHomebrew<MonsterXP>("monsters").map(monsterXP)]
+  const overrides = new Map(readOverrides<MonsterXP>("monsters").map(m => [srdSlugify(m.name), monsterXP(m)]))
+  const base = srdMonsterXP.map(m => ({ ...(overrides.get(srdSlugify(m.name)) ?? m) }))
+  return [...base, ...readHomebrew<MonsterXP>("monsters").map(monsterXP)]
 }
 type MonsterXP = { name: string; type: string; xp: number }
 const monsterXP = ({ name, type, xp }: MonsterXP): MonsterXP => ({ name, type, xp })

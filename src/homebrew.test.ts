@@ -837,4 +837,25 @@ describe("homebrew feats and spells", () => {
     removeHomebrew("spell", "Frostbolt Volley")
     assert.ok(!srd2024.listSpells2024().includes("Frostbolt Volley"))
   })
+
+  test("local overrides/monsters takes precedence over 2014 SRD monsters without duplicating lists", () => {
+    const ovDir = path.join(srd.overridesDir, "monsters")
+    fs.mkdirSync(ovDir, { recursive: true })
+    try {
+      const baseCount = srd.listMonsters().length
+      const aboleth2025 = {
+        ...(srd.findMonsterExact("Aboleth") as Record<string, unknown>),
+        hit_points: 150,
+        challenge_rating: 10,
+        xp: 5900,
+      }
+      fs.writeFileSync(path.join(ovDir, "aboleth.json"), JSON.stringify(aboleth2025, null, 2))
+      assert.equal(srd.monsterStatBlock(srd.findMonsterExact("Aboleth")).hp, 150)
+      assert.equal(srd.monsterStatBlock(srd.findMonster("aboleth")).hp, 150)
+      assert.equal(srd.listMonsters().length, baseCount)
+      assert.equal(srd.listMonsterXP().filter(m => m.name === "Aboleth").length, 1)
+    } finally {
+      fs.rmSync(srd.overridesDir, { recursive: true, force: true })
+    }
+  })
 })
