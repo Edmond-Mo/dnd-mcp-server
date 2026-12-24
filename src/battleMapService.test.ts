@@ -6,6 +6,7 @@ import { deleteCharacter, exists as characterExists, save as saveCharacter } fro
 import { Encounter } from "./encounter.js"
 import {
   buildBattleMapAppPayload,
+  castSpell,
   changeCondition,
   encounterAttack,
   endTurn,
@@ -262,5 +263,52 @@ describe("encounter battle-map service integration", () => {
     endTurn(enc) // -> Sneaky Goblin
     endTurn(enc) // -> Hero (fresh turn)
     assert.equal(enc.combatantNamed("Hero").turnState?.movementUsedFt, undefined)
+  })
+
+  test("cast_spell auto-applies known buff spells (Shield of Faith) with AC bonus onto targets", () => {
+    const casterName = "BuffClericTest"
+    const allyName = "BuffRogueTest"
+    const cleric = new Character({
+      name: casterName,
+      characterClass: "Cleric",
+      level: 1,
+      abilityScores: { str: 10, dex: 10, con: 12, int: 10, wis: 16, cha: 10 },
+      maxHP: 9,
+      ac: 16,
+      spells: [{ name: "Shield of Faith", source: "class" }],
+    })
+    const rogue = new Character({
+      name: allyName,
+      characterClass: "Rogue",
+      level: 1,
+      abilityScores: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 10 },
+      maxHP: 10,
+      ac: 14,
+    })
+    saveCharacter(cleric)
+    saveCharacter(rogue)
+    try {
+      const enc = startEncounter(null, [
+        { name: casterName, modifier: 10, team: "party" },
+        { name: allyName, modifier: 0, team: "party" },
+      ])
+      // Put caster on turn
+      while (enc.getCurrentTurn().name !== casterName) enc.nextTurn()
+
+      const res = castSpell(enc, { caster: casterName, spell: "Shield of Faith", targets: [allyName] })
+      assert.match(res.line, /gains ▲ Shield of Faith \(\+2 AC\)/)
+      assert.equal(enc.combatantNamed(casterName).concentratingOn, "Shield of Faith")
+      assert.equal(enc.combatantNamed(allyName).ac, 16)
+      assert.equal(enc.combatantNamed(allyName).conditions?.[0]?.name, "Shield of Faith")
+      assert.equal(enc.combatantNamed(allyName).conditions?.[0]?.kind, "buff")
+      assert.equal(enc.combatantNamed(allyName).conditions?.[0]?.acBonus, 2)
+
+      // Removing the buff drops AC back to 14
+      changeCondition(enc, allyName, "Shield of Faith", { add: false })
+      assert.equal(enc.combatantNamed(allyName).ac, 14)
+    } finally {
+      if (characterExists(casterName)) deleteCharacter(casterName)
+      if (characterExists(allyName)) deleteCharacter(allyName)
+    }
   })
 })

@@ -38,20 +38,22 @@ export interface Condition {
   kind?: "buff" | "debuff"
   /** Optional short mechanical reminder shown in Battle Map tooltips (e.g. "+1d4 to attacks & saves", "+2 AC"). */
   note?: string
+  /** Optional temporary AC modifier applied by this active condition/buff (e.g. Shield of Faith +2, Shield +5, Slowed -2). */
+  acBonus?: number
 }
 
 /**
  * Adds a condition or combat effect (buff/debuff) to a condition list, per 5e's rules. "Exhaustion"
  * stacks: re-adding it increases the existing level by `options.level` (default 1), capped at 6,
  * rather than duplicating. Any other condition dedupes by name (case-insensitively); re-adding one
- * refreshes `roundsRemaining`, `kind`, or `note` when passed, otherwise no-ops. Pure and
+ * refreshes `roundsRemaining`, `kind`, `note`, or `acBonus` when passed, otherwise no-ops. Pure and
  * Character-independent so it can also back an ad-hoc/monster `Combatant`'s conditions
  * (`Encounter.addCondition`, encounter.ts) -- `Character` delegates to this for its own `addCondition`.
  */
 export function addConditionToList(
   conditions: Condition[],
   name: string,
-  options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string },
+  options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number },
 ): Condition[] {
   if ((options?.level ?? 1) < 1) throw new Error(`Condition level must be at least 1, got ${options?.level}.`)
   if ((options?.roundsRemaining ?? 1) < 1) throw new Error(`roundsRemaining must be at least 1, got ${options?.roundsRemaining}.`)
@@ -69,6 +71,7 @@ export function addConditionToList(
     ...(options?.roundsRemaining !== undefined ? { roundsRemaining: options.roundsRemaining } : {}),
     ...(options?.kind !== undefined ? { kind: options.kind } : {}),
     ...(options?.note?.trim() ? { note: options.note.trim() } : {}),
+    ...(options?.acBonus !== undefined && options.acBonus !== 0 ? { acBonus: options.acBonus } : {}),
   }
   if (existing) {
     return Object.keys(extra).length > 0
@@ -1136,7 +1139,7 @@ export class Character {
   /** Adds an active condition by name -- see `addConditionToList` for the stacking/dedupe rules. */
   addCondition(
     name: string,
-    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string },
+    options?: { level?: number; roundsRemaining?: number; kind?: "buff" | "debuff"; note?: string; acBonus?: number },
   ): void {
     this.conditions = addConditionToList(this.conditions, name, options)
     // 5e: concentration ends when the caster is Incapacitated (or worse).
@@ -1198,9 +1201,10 @@ export class Character {
     return this.traits.filter(t => !t.appliesTo || t.appliesTo === weaponKind).reduce((sum, t) => sum + (t[field] ?? 0), 0)
   }
 
-  /** `ac` plus the acBonus of every currently-equipped inventory item and every trait. */
+  /** `ac` plus the acBonus of every currently-equipped inventory item, trait, and active condition/buff (e.g. Shield of Faith +2). */
   effectiveAC(): number {
-    return this.ac + this.equippedBonusSum("acBonus") + this.traitBonusSum("acBonus")
+    const condBonus = this.conditions.reduce((sum, c) => sum + (c.acBonus ?? 0), 0)
+    return this.ac + this.equippedBonusSum("acBonus") + this.traitBonusSum("acBonus") + condBonus
   }
 
   /** Sum of attackBonus across every currently-equipped non-weapon item and every trait: bonuses for every attack. A weapon's own bonus counts only when attacking with it (weaponAttack). */

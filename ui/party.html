@@ -1075,7 +1075,20 @@
                   <span class="badge pill">${s.isPlayerCharacter ? "Player Character" : "Companion"}</span>
                   ${s.hasInspiration ? `<span class="badge pill primary has-tip" ${regTip({ title: "Heroic Inspiration", subtitle: "Active", body: "Expend to reroll any d20 Test immediately after rolling." })}>★ Heroic Inspiration</span>` : ""}
                   ${m.readyToLevel ? `<span class="badge pill good">▲ Ready to Level</span>` : ""}
-                  ${s.concentratingOn ? `<span class="badge pill">◎ ${esc(s.concentratingOn)}</span>` : ""}
+                  ${(s.concentration || s.concentratingOn) ? `<span class="badge pill has-tip" ${regTip({ title: `Concentrating: ${s.concentration || s.concentratingOn}`, subtitle: "Active Concentration", body: "Taking damage forces a CON saving throw (DC 10 or half damage taken)." })}>◎ ${esc(s.concentration || s.concentratingOn)}</span>` : ""}
+                  ${(s.conditions || []).map(c => {
+                    const isBuff = c.kind === "buff" || /^invisible$/i.test(c.name)
+                    const label = `${isBuff ? "▲" : "▼"} ${c.name}${c.level ? ` ${c.level}` : ""}${c.roundsRemaining ? ` (${c.roundsRemaining}r)` : ""}`
+                    const style = isBuff
+                      ? "background:color-mix(in srgb,var(--good) 18%,transparent);border-color:color-mix(in srgb,var(--good) 55%,transparent);color:var(--good);"
+                      : "background:color-mix(in srgb,var(--danger) 18%,transparent);border-color:color-mix(in srgb,var(--danger) 55%,transparent);color:var(--danger);"
+                    const cTip = regTip({
+                      title: c.name,
+                      subtitle: `${isBuff ? "Active Buff" : "Active Condition / Debuff"}${c.roundsRemaining ? ` · ${c.roundsRemaining}r left` : ""}`,
+                      body: c.note || (c.acBonus ? `${c.acBonus > 0 ? "+" : ""}${c.acBonus} AC while active.` : undefined),
+                    })
+                    return `<span class="badge pill has-tip" style="${style}" ${cTip}>${esc(label)}</span>`
+                  }).join("")}
                 </div>
                 <div class="hero-sub">${esc(subtitle)}</div>
               </div>

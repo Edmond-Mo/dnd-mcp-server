@@ -1060,6 +1060,7 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
     caster.concentration = spell.name
   }
   save(caster)
+  if (inFight && encounter) syncEncounterCombatant(encounter, caster)
   if (commitTurn) {
     commitTurn()
     if (spell.level > 0 && !free && !input.asReaction && spell.castingTime !== "reaction") {
@@ -1070,19 +1071,34 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
     logRuling(`${caster.name} cast ${spell.name} outside the rules: ${input.dmOverride}`)
   }
 
-  for (const target of targets) {
-    if (spell.healing) {
-      const full = spell.healing === "all"
-      const amount = full ? (inFight ? encounter!.combatantNamed(target).maxHp : loadOrThrow(target).maxHP) : rollDamage(spell.healing).total
-      const after = inFight ? healInEncounter(encounter!, target, amount) : healSaved(target, amount)
-      lines.push(`${target} regains ${full ? "all its HP" : `${amount} (${spell.healing})`} → ${hpText(after.name, after.hp, after.maxHp)}`)
-    } else if (spell.action.toHit !== undefined || spell.action.dc) {
-      lines.push(encounterAttack(encounter!, { attacker: caster.name, target, spellAction: spell.action }).line)
-    } else if (spell.action.damage.length) {
-      const [dice, ...type] = spell.action.damage[0].split(" ")
-      const rolled = rollDamage(dice)
-      const after = applyEncounterDamage(encounter!, target, rolled.total, { damageType: type.join(" ") })
-      lines.push(`${target} takes ${damageText(rolled)} ${type.join(" ")} → ${hpText(after.name, after.hp, after.maxHp)}${concentrationText(after)}`)
+  const knownSpellEffect = !spell.healing && spell.action.toHit === undefined && !spell.action.dc && spell.action.damage.length === 0
+    ? KNOWN_COMBAT_EFFECTS.find(e => e.name.toLowerCase() === spell.name.toLowerCase())
+    : undefined
+
+  if (knownSpellEffect) {
+    const effectTargets = targets.length > 0 ? targets : (knownSpellEffect.selfDefault ? [caster.name] : [])
+    for (const target of effectTargets) {
+      changeCondition(inFight ? encounter : null, target, knownSpellEffect.name, { add: true })
+      const acTag = knownSpellEffect.acBonus
+        ? ` (${knownSpellEffect.acBonus > 0 ? "+" : ""}${knownSpellEffect.acBonus} AC)`
+        : ""
+      lines.push(`${target} gains ${knownSpellEffect.kind === "buff" ? "▲" : "▼"} ${knownSpellEffect.name}${acTag}`)
+    }
+  } else {
+    for (const target of targets) {
+      if (spell.healing) {
+        const full = spell.healing === "all"
+        const amount = full ? (inFight ? encounter!.combatantNamed(target).maxHp : loadOrThrow(target).maxHP) : rollDamage(spell.healing).total
+        const after = inFight ? healInEncounter(encounter!, target, amount) : healSaved(target, amount)
+        lines.push(`${target} regains ${full ? "all its HP" : `${amount} (${spell.healing})`} → ${hpText(after.name, after.hp, after.maxHp)}`)
+      } else if (spell.action.toHit !== undefined || spell.action.dc) {
+        lines.push(encounterAttack(encounter!, { attacker: caster.name, target, spellAction: spell.action }).line)
+      } else if (spell.action.damage.length) {
+        const [dice, ...type] = spell.action.damage[0].split(" ")
+        const rolled = rollDamage(dice)
+        const after = applyEncounterDamage(encounter!, target, rolled.total, { damageType: type.join(" ") })
+        lines.push(`${target} takes ${damageText(rolled)} ${type.join(" ")} → ${hpText(after.name, after.hp, after.maxHp)}${concentrationText(after)}`)
+      }
     }
   }
   if (targets.length === 0 && (spell.action.damage.length || spell.healing)) {
@@ -1220,11 +1236,11 @@ export function adjustHpInEncounter(encounter: Encounter, name: string, delta: n
 }
 
 /** Common 5e spell buffs, tactical stances, and combat debuffs recognized alongside the 15 SRD conditions. */
-const KNOWN_COMBAT_EFFECTS: readonly { name: string; kind: "buff" | "debuff"; note: string }[] = [
+const KNOWN_COMBAT_EFFECTS: readonly { name: string; kind: "buff" | "debuff"; note: string; acBonus?: number; selfDefault?: boolean }[] = [
   { name: "Bless", kind: "buff", note: "+1d4 to attack rolls and saving throws." },
-  { name: "Shield of Faith", kind: "buff", note: "+2 bonus to AC." },
-  { name: "Mage Armor", kind: "buff", note: "Base AC becomes 13 + DEX modifier." },
-  { name: "Haste", kind: "buff", note: "+2 AC, doubled speed, Adv on DEX saves, extra action." },
+  { name: "Shield of Faith", kind: "buff", note: "+2 bonus to AC.", acBonus: 2 },
+  { name: "Mage Armor", kind: "buff", note: "Base AC becomes 13 + DEX modifier.", selfDefault: true },
+  { name: "Haste", kind: "buff", note: "+2 AC, doubled speed, Adv on DEX saves, extra action.", acBonus: 2 },
   { name: "Guidance", kind: "buff", note: "+1d4 to one ability check." },
   { name: "Dodging", kind: "buff", note: "Attacks against you have Disadvantage; Adv on DEX saves." },
   { name: "Rage", kind: "buff", note: "Resistance to B/P/S damage, bonus melee damage, Adv on STR checks/saves." },
@@ -1233,17 +1249,17 @@ const KNOWN_COMBAT_EFFECTS: readonly { name: string; kind: "buff" | "debuff"; no
   { name: "Barkskin", kind: "buff", note: "AC cannot be less than 17." },
   { name: "Aid", kind: "buff", note: "Hit point maximum and current HP increased." },
   { name: "Bardic Inspiration", kind: "buff", note: "Add inspiration die to one d20 Test." },
-  { name: "Blur", kind: "buff", note: "Attacks against you have Disadvantage." },
-  { name: "Mirror Image", kind: "buff", note: "Illusory duplicates may intercept incoming attacks." },
+  { name: "Blur", kind: "buff", note: "Attacks against you have Disadvantage.", selfDefault: true },
+  { name: "Mirror Image", kind: "buff", note: "Illusory duplicates may intercept incoming attacks.", selfDefault: true },
   { name: "Protection from Evil and Good", kind: "buff", note: "Aberrations, celestials, elementals, fey, fiends, undead have Disadvantage on attacks." },
-  { name: "Warding Bond", kind: "buff", note: "+1 AC & saves, resistance to all damage (bonded ally shares damage)." },
-  { name: "Spirit Guardians", kind: "buff", note: "Enemies starting turn nearby take radiant/necrotic damage and halved speed." },
-  { name: "Shield", kind: "buff", note: "+5 AC until start of next turn (including triggering attack)." },
+  { name: "Warding Bond", kind: "buff", note: "+1 AC & saves, resistance to all damage (bonded ally shares damage).", acBonus: 1 },
+  { name: "Spirit Guardians", kind: "buff", note: "Enemies starting turn nearby take radiant/necrotic damage and halved speed.", selfDefault: true },
+  { name: "Shield", kind: "buff", note: "+5 AC until start of next turn (including triggering attack).", acBonus: 5, selfDefault: true },
   { name: "Bane", kind: "debuff", note: "-1d4 to attack rolls and saving throws." },
   { name: "Hex", kind: "debuff", note: "+1d6 necrotic damage on caster's hits; Disadvantage on chosen ability checks." },
   { name: "Hunter's Mark", kind: "debuff", note: "+1d6 weapon damage on caster's hits; Adv on checks to track." },
   { name: "Faerie Fire", kind: "debuff", note: "Attacks against target have Advantage; cannot benefit from Invisible." },
-  { name: "Slowed", kind: "debuff", note: "Halved speed, -2 AC and DEX saves, no reactions, limited action." },
+  { name: "Slowed", kind: "debuff", note: "Halved speed, -2 AC and DEX saves, no reactions, limited action.", acBonus: -2 },
   { name: "Vexed", kind: "debuff", note: "Next attack against target by the attacker has Advantage (2024 Mastery)." },
   { name: "Sapped", kind: "debuff", note: "Disadvantage on next attack roll before attacker's next turn (2024 Mastery)." },
   { name: "Cursed", kind: "debuff", note: "Afflicted by an ongoing curse." },
@@ -1254,13 +1270,13 @@ const KNOWN_COMBAT_EFFECTS: readonly { name: string; kind: "buff" | "debuff"; no
 
 /**
  * Resolves an SRD condition (canonicalized via findCondition), a known 5e buff/debuff, or a custom
- * named combat effect (e.g. "Hag's Tether"). Returns canonical name plus inferred kind/note for non-SRD effects.
+ * named combat effect (e.g. "Hag's Tether"). Returns canonical name plus inferred kind/note/acBonus for non-SRD effects.
  */
 export function resolveConditionOrEffect(
   input: string,
   explicitKind?: "buff" | "debuff",
   explicitNote?: string,
-): { name: string; kind?: "buff" | "debuff"; note?: string } {
+): { name: string; kind?: "buff" | "debuff"; note?: string; acBonus?: number } {
   const trimmed = input.trim()
   if (!trimmed) throw new Error("Condition or effect name cannot be empty.")
   if (trimmed.length > 48) throw new Error(`Condition/effect name must be 48 characters or fewer, got "${trimmed}".`)
@@ -1271,6 +1287,7 @@ export function resolveConditionOrEffect(
       name: known.name,
       kind: explicitKind ?? known.kind,
       note: explicitNote?.trim() || known.note,
+      ...(known.acBonus !== undefined ? { acBonus: known.acBonus } : {}),
     }
   }
   try {
@@ -1306,6 +1323,7 @@ export function toggleConditionInEncounter(
           roundsRemaining: options?.roundsRemaining,
           kind: resolved.kind,
           note: resolved.note,
+          acBonus: resolved.acBonus,
         })
   }
   const character = loadOrThrow(name)
@@ -1315,6 +1333,7 @@ export function toggleConditionInEncounter(
       roundsRemaining: options?.roundsRemaining,
       kind: resolved.kind,
       note: resolved.note,
+      acBonus: resolved.acBonus,
     })
   save(character)
   syncEncounterCombatant(encounter, character)
@@ -1412,6 +1431,7 @@ export function changeCondition(
           roundsRemaining: change.roundsRemaining,
           kind: resolved.kind,
           note: resolved.note,
+          acBonus: resolved.acBonus,
         })
       : encounter.removeCondition(name, resolved.name, { levels: change.levels })
     encounter.recordEvent({
@@ -1430,6 +1450,7 @@ export function changeCondition(
       roundsRemaining: change.roundsRemaining,
       kind: resolved.kind,
       note: resolved.note,
+      acBonus: resolved.acBonus,
     })
   } else {
     character.removeCondition(resolved.name, { levels: change.levels })
