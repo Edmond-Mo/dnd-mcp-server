@@ -217,6 +217,21 @@
     font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
     background: rgba(15, 18, 24, 0.78); color: #f6f2e9; border: 1px solid rgba(255, 255, 255, 0.18);
   }
+  .portrait-switch-hint {
+    position: absolute; left: 6px; bottom: 6px; z-index: 2;
+    font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px;
+    background: rgba(15, 18, 24, 0.82); color: #f6e7c8;
+    border: 1px solid color-mix(in srgb, var(--primary) 60%, rgba(255, 255, 255, 0.2));
+    opacity: 0; transform: translateY(2px);
+    transition: opacity 150ms ease, transform 150ms ease;
+    pointer-events: none;
+  }
+  .portrait-frame-shell:hover .portrait-switch-hint,
+  .portrait-frame-shell:focus-visible .portrait-switch-hint,
+  .ragdoll-alcove:hover .portrait-switch-hint,
+  .ragdoll-alcove:focus-visible .portrait-switch-hint {
+    opacity: 1; transform: translateY(0);
+  }
 
   /* Hero dossier layout */
   .hero-flex { display: flex; flex-direction: row; gap: 20px; align-items: flex-start; }
@@ -478,19 +493,93 @@
   .armory-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   @media (max-width: 600px) { .armory-list { grid-template-columns: 1fr; } }
 
-  /* Lightbox */
+  /* Portrait Studio Lightbox & Switcher */
   .lightbox {
     position: fixed; inset: 0; z-index: 100; background: rgba(8, 10, 14, 0.88);
-    display: flex; align-items: center; justify-content: center; padding: 16px;
+    display: flex; align-items: center; justify-content: center; padding: 14px;
   }
-  .lightbox-inner { max-width: 460px; width: 100%; display: flex; flex-direction: column; gap: 10px; text-align: center; }
-  .lightbox-inner img {
-    width: 100%; max-height: 80vh; object-fit: contain; border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.2); box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65); background: #0f1218;
+  .lightbox-inner {
+    max-width: 580px; width: 100%; max-height: 90vh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px; text-align: left;
+    padding: 15px 16px; border-radius: 13px;
+    background: color-mix(in srgb, var(--card) 96%, #0c0f14);
+    border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+    box-shadow: 0 24px 54px rgba(0, 0, 0, 0.7);
   }
-  .lightbox-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: rgba(255, 255, 255, 0.92); font-size: 12px; }
-  .lightbox-btn { padding: 4px 12px; border-radius: 6px; border: 0; background: rgba(255, 255, 255, 0.16); color: #fff; cursor: pointer; }
-  .lightbox-btn:hover { background: rgba(255, 255, 255, 0.26); }
+  .lightbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .portrait-stage {
+    position: relative; width: 100%; border-radius: 10px; overflow: hidden;
+    background: #0d1016; border: 1px solid var(--card-border);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 180px; max-height: 36vh;
+  }
+  .portrait-stage img {
+    max-width: 100%; max-height: 36vh; width: auto; height: auto;
+    object-fit: contain; display: block;
+  }
+  .portrait-stage-empty {
+    padding: 36px 16px; text-align: center; font-size: 12.5px; color: var(--muted-foreground);
+  }
+  .portrait-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding-top: 2px;
+  }
+  .portrait-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .portrait-upload-label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .portrait-upload-label.is-disabled { opacity: 0.45; pointer-events: none; }
+  .portrait-gallery-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 9px;
+  }
+  .portrait-thumb-card {
+    position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden;
+    border-radius: 9px; border: 1.5px solid var(--border);
+    background: color-mix(in srgb, var(--background) 85%, var(--card));
+    color: inherit; text-align: left; cursor: pointer;
+    transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+  }
+  .portrait-thumb-card:hover { border-color: var(--primary); transform: translateY(-1px); }
+  .portrait-thumb-card:disabled { opacity: 0.55; cursor: progress; transform: none; }
+  .portrait-thumb-card.is-active {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent), 0 8px 18px -12px rgba(0, 0, 0, 0.7);
+  }
+  .portrait-thumb-media {
+    position: relative; width: 100%; aspect-ratio: 3 / 4; background: #0e1117;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .portrait-thumb-media img {
+    width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block;
+  }
+  .portrait-thumb-media.is-full img { object-fit: contain; background: #0e1117; }
+  .portrait-thumb-loading { font-size: 10.5px; color: var(--muted-foreground); padding: 8px; text-align: center; }
+  .portrait-thumb-pill {
+    position: absolute; top: 5px; left: 5px; z-index: 2;
+    font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+    background: rgba(15, 18, 24, 0.86); color: #f7e6c4; border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .portrait-thumb-pill.active-slot {
+    background: color-mix(in srgb, var(--primary) 92%, #1a1207); color: #161006; border-color: transparent;
+  }
+  .portrait-thumb-meta {
+    padding: 6px 7px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .portrait-thumb-title {
+    font-size: 11px; font-weight: 600; line-height: 1.25;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .portrait-thumb-sub {
+    font-size: 10px; color: var(--muted-foreground); display: flex; justify-content: space-between; gap: 4px;
+  }
+  .portrait-folder-hint {
+    font-size: 11px; color: var(--muted-foreground); line-height: 1.45;
+    padding-top: 6px; border-top: 1px solid var(--card-border);
+  }
+  .portrait-folder-hint code {
+    font-family: var(--font-mono); font-size: 10.5px;
+    background: color-mix(in srgb, var(--background) 80%, var(--card));
+    padding: 1px 5px; border-radius: 4px; border: 1px solid var(--card-border);
+  }
 
   .empty { text-align: center; padding: 36px 16px; color: var(--muted-foreground); font-size: 13px; }
   .err-banner { padding: 10px 13px; border-radius: 8px; border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); font-size: 12px; }
@@ -555,7 +644,13 @@
   let selectedCharName = null
   let viewMode = "hero" // "hero" | "armory"
   let showAllSkills = false
-  let lightboxState = null
+  let lightboxState = null // { charName, variant: "upper" | "fullbody" }
+  let portraitGallery = null // CharacterPortraitGalleryResult
+  let portraitGalleryChar = null
+  let portraitGalleryLoading = false
+  let portraitGalleryError = null
+  let portraitFilter = "all" // "all" | "upper" | "fullbody"
+  let portraitBusy = false
   let justSynced = false
   let highlightedItemId = null
   let compareTargetChar = null
@@ -674,6 +769,8 @@
 
   const portraitCache = new Map()
   const portraitLoading = new Set()
+  const portraitThumbCache = new Map()
+  const portraitThumbLoading = new Set()
 
   const send = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
   const request = (method, params) =>
@@ -855,6 +952,165 @@
     } finally {
       portraitLoading.delete(key)
     }
+  }
+
+  function portraitThumbKey(campaignName, relativePath) {
+    return `${campaignName}|${relativePath}`
+  }
+
+  async function ensurePortraitThumb(campaignName, charName, relativePath) {
+    const key = portraitThumbKey(campaignName, relativePath)
+    if (portraitThumbCache.has(key) || portraitThumbLoading.has(key)) return
+    portraitThumbLoading.add(key)
+    try {
+      const res = await callTool("ui_get_character_portrait", {
+        characterName: charName,
+        variant: "upper",
+        relativePath,
+      })
+      const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+      if (!res.isError && text) {
+        portraitThumbCache.set(key, JSON.parse(text))
+        if (lightboxState && lightboxState.charName === charName) render()
+      }
+    } catch {
+      // Ignore individual unreadable thumbnails
+    } finally {
+      portraitThumbLoading.delete(key)
+    }
+  }
+
+  async function loadPortraitGallery(charName, clearThumbs = false) {
+    if (!payload || !payload.campaign) return
+    const campName = payload.campaign.name
+    if (clearThumbs) {
+      for (const key of [...portraitThumbCache.keys()]) {
+        if (key.startsWith(`${campName}|`)) portraitThumbCache.delete(key)
+      }
+    }
+    portraitGalleryChar = charName
+    portraitGalleryLoading = true
+    portraitGalleryError = null
+    render()
+    try {
+      const res = await callTool("ui_list_character_portraits", { characterName: charName })
+      const text = res.content && res.content[res.content.length - 1] && res.content[res.content.length - 1].text
+      if (res.isError) throw new Error(text || "Failed to list portraits")
+      const data = JSON.parse(text)
+      if (!lightboxState || lightboxState.charName !== charName) return
+      portraitGallery = data
+      portraitGalleryLoading = false
+      render()
+      // Lazily load gallery thumbnails in small batches so the modal opens instantaneously
+      const items = data.items || []
+      const BATCH = 3
+      for (let i = 0; i < items.length; i += BATCH) {
+        if (!lightboxState || lightboxState.charName !== charName) break
+        const slice = items.slice(i, i + BATCH)
+        await Promise.all(slice.map(it => ensurePortraitThumb(campName, charName, it.relativePath)))
+      }
+    } catch (err) {
+      portraitGalleryError = err && err.message ? err.message : String(err)
+      portraitGalleryLoading = false
+      render()
+    }
+  }
+
+  async function switchCharacterPortrait(args) {
+    if (portraitBusy || !lightboxState) return
+    portraitBusy = true
+    portraitGalleryError = null
+    render()
+    try {
+      const res = await callTool("ui_set_character_portrait", args)
+      const text = res.content && res.content[0] && res.content[0].text
+      if (res.isError) throw new Error(text || "Failed to update portrait")
+      actionToast = text || "Updated portrait."
+      await refresh(true)
+      if (lightboxState) await loadPortraitGallery(lightboxState.charName, false)
+    } catch (err) {
+      portraitGalleryError = err && err.message ? err.message : String(err)
+    } finally {
+      portraitBusy = false
+      render()
+    }
+  }
+
+  function compressImageFileToDataUri(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+        reject(new Error("Please choose a JPG, PNG, or WebP image."))
+        return
+      }
+      const objectUrl = URL.createObjectURL(file)
+      const img = new Image()
+      img.onload = () => {
+        try {
+          const maxDim = 1080
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1))
+          const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale))
+          const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale))
+          const canvas = document.createElement("canvas")
+          canvas.width = w
+          canvas.height = h
+          const ctx = canvas.getContext("2d")
+          if (!ctx) throw new Error("Canvas unavailable")
+          ctx.drawImage(img, 0, 0, w, h)
+          let dataUri = ""
+          if (/png/i.test(file.type)) {
+            const pngUri = canvas.toDataURL("image/png")
+            dataUri = pngUri.length <= 700_000 ? pngUri : canvas.toDataURL("image/jpeg", 0.88)
+          } else {
+            dataUri = canvas.toDataURL("image/jpeg", 0.88)
+          }
+          if (dataUri.length > 1_900_000) dataUri = canvas.toDataURL("image/jpeg", 0.74)
+          resolve(dataUri)
+        } catch (err) {
+          reject(err)
+        } finally {
+          URL.revokeObjectURL(objectUrl)
+        }
+      }
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl)
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ""))
+        reader.onerror = () => reject(new Error("Could not read the selected image file."))
+        reader.readAsDataURL(file)
+      }
+      img.src = objectUrl
+    })
+  }
+
+  async function handlePortraitFileUpload(file) {
+    if (!lightboxState || !file) return
+    portraitBusy = true
+    portraitGalleryError = null
+    render()
+    try {
+      const uploadDataUri = await compressImageFileToDataUri(file)
+      const res = await callTool("ui_set_character_portrait", {
+        characterName: lightboxState.charName,
+        variant: lightboxState.variant,
+        uploadDataUri,
+        fileName: file.name,
+      })
+      const text = res.content && res.content[0] && res.content[0].text
+      if (res.isError) throw new Error(text || "Portrait upload failed")
+      actionToast = text || "Uploaded portrait."
+      await refresh(true)
+      if (lightboxState) await loadPortraitGallery(lightboxState.charName, false)
+    } catch (err) {
+      portraitGalleryError = err && err.message ? err.message : String(err)
+    } finally {
+      portraitBusy = false
+      render()
+    }
+  }
+
+  function formatKb(bytes) {
+    if (!Number.isFinite(bytes)) return ""
+    return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
   }
 
   function preloadVisiblePortraits() {
@@ -1584,12 +1840,15 @@
             <button
               type="button"
               class="portrait-frame-shell"
-              ${upperData ? `data-lightbox-char="${esc(s.name)}" data-lightbox-variant="upper" title="Click to inspect portrait"` : ""}
+              data-lightbox-char="${esc(s.name)}"
+              data-lightbox-variant="upper"
+              title="Click to inspect or switch portrait"
             >
               <div class="portrait-img-clip">
                 ${upperData
                   ? `<img src="${upperData.dataUri}" alt="${esc(s.name)} portrait" />`
                   : `<span class="font-dnd portrait-monogram">${esc(initials || "?")}</span>`}
+                <span class="portrait-switch-hint">Switch</span>
                 ${m.portrait && m.portrait.activeVersion ? `<span class="portrait-ver-badge font-mono">v${m.portrait.activeVersion}</span>` : ""}
               </div>
               ${classFrameOrnament(theme.key)}
@@ -1697,18 +1956,24 @@
           </div>
 
           <div class="loadout-center">
-            ${fullData ? `
-              <button type="button" class="ragdoll-alcove" data-lightbox-char="${esc(s.name)}" data-lightbox-variant="fullbody" title="Click to inspect full-body loadout">
+            <button
+              type="button"
+              class="ragdoll-alcove"
+              data-lightbox-char="${esc(s.name)}"
+              data-lightbox-variant="fullbody"
+              title="Click to inspect or switch full-body portrait"
+              ${fullData ? "" : `style="aspect-ratio:9/16;display:flex;align-items:center;justify-content:center;"`}
+            >
+              ${fullData ? `
                 <img src="${fullData.dataUri}" alt="${esc(s.name)} full-body equipment portrait" />
-                ${m.portrait && m.portrait.activeVersion ? `<span class="portrait-ver-badge font-mono">v${m.portrait.activeVersion}</span>` : ""}
-              </button>
-            ` : `
-              <div class="ragdoll-alcove" style="aspect-ratio:9/16;display:flex;align-items:center;justify-content:center;cursor:default;">
+              ` : `
                 <span class="font-dnd" style="color:var(--muted-foreground);font-size:13px;padding:16px;text-align:center;">
-                  ${m.portrait && m.portrait.hasFullbody ? "Loading full-body portrait…" : "No full-body portrait yet"}
+                  ${m.portrait && m.portrait.hasFullbody ? "Loading full-body portrait…" : "Click to assign or upload full-body portrait"}
                 </span>
-              </div>
-            `}
+              `}
+              <span class="portrait-switch-hint">Switch</span>
+              ${m.portrait && m.portrait.activeVersion ? `<span class="portrait-ver-badge font-mono">v${m.portrait.activeVersion}</span>` : ""}
+            </button>
             ${appearanceNote ? `<p class="ragdoll-caption">${esc(appearanceNote)}</p>` : ""}
           </div>
 
@@ -1844,21 +2109,118 @@
   }
 
   function renderLightbox() {
-    if (!lightboxState) return ""
-    const { title, dataUri, version, equipmentSnapshot } = lightboxState
+    if (!lightboxState || !payload || !payload.campaign) return ""
+    const campName = payload.campaign.name
+    const { charName, variant } = lightboxState
+    const member = (payload.party || []).find(m => m.sheet.name === charName)
+    const pHash = member && member.portrait && member.portrait.portraitHash
+    const activePortrait = portraitCache.get(portraitKey(campName, charName, variant, pHash))
+    const gallery = portraitGallery && portraitGalleryChar === charName ? portraitGallery : null
+    const activeRel = gallery ? (variant === "upper" ? gallery.activeUpper : gallery.activeFullbody) : null
+    const fallbackThumb = activeRel ? portraitThumbCache.get(portraitThumbKey(campName, activeRel)) : null
+    const previewData = activePortrait || fallbackThumb
+    const allItems = gallery && gallery.items ? gallery.items : []
+    const visibleItems = allItems.filter(it => {
+      if (portraitFilter === "all") return true
+      return it.variantHint === portraitFilter || it.variantHint === "any"
+    })
+    const activeMetaItem = activeRel ? allItems.find(it => it.relativePath === activeRel) : null
+    const gearSnap = (activeMetaItem && activeMetaItem.equipmentSnapshot) || (activePortrait && activePortrait.equipmentSnapshot) || null
+
     return `
       <div class="lightbox" data-close-lightbox="1">
         <div class="lightbox-inner" data-stop-prop="1">
-          <img src="${dataUri}" alt="${esc(title)}" />
           <div class="lightbox-bar">
-            <span class="font-dnd" style="font-size:14px;font-weight:700;">${esc(title)}${version ? ` · v${version}` : ""}</span>
-            <button type="button" class="lightbox-btn" data-close-lightbox="1">Close</button>
+            <div>
+              <div class="eyebrow">Portrait Studio · Click Any Image to Switch</div>
+              <div class="font-dnd" style="font-size:17px;font-weight:700;">${esc(charName)}</div>
+            </div>
+            <div class="portrait-toolbar-group">
+              <button type="button" class="btn-ctrl ${variant === "upper" ? "is-active" : ""}" data-portrait-slot="upper">Upper Portrait</button>
+              <button type="button" class="btn-ctrl ${variant === "fullbody" ? "is-active" : ""}" data-portrait-slot="fullbody">Full-Body</button>
+              <button type="button" class="btn-ctrl" data-close-lightbox="1">✕ Close</button>
+            </div>
           </div>
-          ${equipmentSnapshot && equipmentSnapshot.length ? `
-            <div style="font-size:11.5px;color:rgba(255,255,255,0.72);line-height:1.45;">
-              <strong style="color:rgba(255,255,255,0.9);">Visible Gear:</strong> ${esc(equipmentSnapshot.join(" · "))}
+
+          <div class="portrait-stage">
+            ${previewData
+              ? `<img src="${previewData.dataUri}" alt="${esc(charName)} ${esc(variant)} portrait" />`
+              : `<div class="portrait-stage-empty">No ${variant === "fullbody" ? "full-body" : "upper"} portrait assigned yet.<br/>Choose an image below or upload one from your computer.</div>`}
+          </div>
+
+          ${activeRel || (gearSnap && gearSnap.length) ? `
+            <div style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted-foreground);">
+              ${activeRel ? `<div><strong style="color:var(--foreground);">Active file:</strong> <code style="font-family:var(--font-mono);font-size:11px;">${esc(activeRel)}</code></div>` : ""}
+              ${gearSnap && gearSnap.length ? `<div><strong style="color:var(--foreground);">Visible Gear:</strong> ${esc(gearSnap.join(" · "))}</div>` : ""}
             </div>
           ` : ""}
+
+          ${portraitGalleryError ? `<div class="err-banner">${esc(portraitGalleryError)}</div>` : ""}
+
+          <div class="portrait-toolbar">
+            <div class="portrait-toolbar-group">
+              <button type="button" class="btn-ctrl ${portraitFilter === "all" ? "is-active" : ""}" data-portrait-filter="all">All (${allItems.length})</button>
+              <button type="button" class="btn-ctrl ${portraitFilter === "upper" ? "is-active" : ""}" data-portrait-filter="upper">Upper</button>
+              <button type="button" class="btn-ctrl ${portraitFilter === "fullbody" ? "is-active" : ""}" data-portrait-filter="fullbody">Full-Body</button>
+            </div>
+            <div class="portrait-toolbar-group">
+              <button type="button" class="btn-ctrl" data-portrait-rescan="1" ${portraitGalleryLoading || portraitBusy ? "disabled" : ""} title="Rescan portrait folder for newly dropped images">↻ Rescan</button>
+              <label class="btn-ctrl accent portrait-upload-label ${portraitBusy ? "is-disabled" : ""}">
+                <span>⬆ ${portraitBusy ? "Saving…" : `Upload ${variant === "fullbody" ? "Full-Body" : "Upper"}…`}</span>
+                <input type="file" id="portrait-upload-input" accept="image/png,image/jpeg,image/webp" hidden ${portraitBusy ? "disabled" : ""} />
+              </label>
+            </div>
+          </div>
+
+          ${portraitGalleryLoading ? `
+            <div class="empty" style="padding:20px 12px;">Scanning portrait gallery…</div>
+          ` : visibleItems.length ? `
+            <div class="portrait-gallery-grid">
+              ${visibleItems.map(it => {
+                const isSlotActive = variant === "upper" ? it.isActiveUpper : it.isActiveFullbody
+                const isOtherActive = variant === "upper" ? it.isActiveFullbody : it.isActiveUpper
+                const thumb = portraitThumbCache.get(portraitThumbKey(campName, it.relativePath))
+                const pillHtml = isSlotActive
+                  ? `<span class="portrait-thumb-pill active-slot">✓ Active</span>`
+                  : isOtherActive
+                    ? `<span class="portrait-thumb-pill">${variant === "upper" ? "Full-Body" : "Upper"}</span>`
+                    : ""
+                return `
+                  <button
+                    type="button"
+                    class="portrait-thumb-card ${isSlotActive ? "is-active" : ""}"
+                    data-portrait-pick="${esc(it.relativePath)}"
+                    ${portraitBusy ? "disabled" : ""}
+                    title="${isSlotActive ? "Currently active" : `Set as ${variant === "fullbody" ? "Full-Body" : "Upper"} portrait`} (${esc(it.relativePath)})"
+                  >
+                    <div class="portrait-thumb-media ${it.variantHint === "fullbody" ? "is-full" : ""}">
+                      ${pillHtml}
+                      ${thumb
+                        ? `<img src="${thumb.dataUri}" alt="${esc(it.label)}" />`
+                        : `<span class="portrait-thumb-loading">Loading…</span>`}
+                    </div>
+                    <div class="portrait-thumb-meta">
+                      <span class="portrait-thumb-title">${esc(it.label)}</span>
+                      <span class="portrait-thumb-sub">
+                        <span>${esc(it.group)}</span>
+                        <span>${esc(formatKb(it.sizeBytes))}</span>
+                      </span>
+                    </div>
+                  </button>
+                `
+              }).join("")}
+            </div>
+          ` : `
+            <div class="empty" style="padding:18px 12px;">
+              ${allItems.length
+                ? `No images match the "${esc(portraitFilter)}" filter — switch to <strong>All</strong> or upload a new image.`
+                : `No portrait files found in this character's folder yet. Click <strong>Upload</strong> above to add one.`}
+            </div>
+          `}
+
+          <div class="portrait-folder-hint">
+            Folder: <code>${esc(gallery ? gallery.folderHint : `campaigns/.../portraits/`)}</code> · Drop any JPG/PNG/WebP there and click <strong>Rescan</strong>, or upload above. Existing <code>v&lt;N&gt;</code> versions are preserved.
+          </div>
         </div>
       </div>
     `
@@ -1956,6 +2318,12 @@
   document.addEventListener("change", event => {
     const target = event.target instanceof HTMLInputElement ? event.target : null
     if (!target) return
+    if (target.id === "portrait-upload-input") {
+      const file = target.files && target.files[0]
+      target.value = ""
+      if (file) handlePortraitFileUpload(file)
+      return
+    }
     const propId = target.getAttribute("data-opt-check")
     if (propId) {
       if (target.checked) optimizeSelectedIds.add(propId)
@@ -2109,20 +2477,60 @@
       return
     }
 
+    const lbSlot = target.closest("[data-portrait-slot]")
+    if (lbSlot && lightboxState) {
+      const nextVar = lbSlot.getAttribute("data-portrait-slot")
+      if (nextVar === "upper" || nextVar === "fullbody") {
+        lightboxState = { ...lightboxState, variant: nextVar }
+        if (payload && payload.campaign) {
+          const member = (payload.party || []).find(m => m.sheet.name === lightboxState.charName)
+          if (member && member.portrait && (nextVar === "upper" ? member.portrait.hasUpper : member.portrait.hasFullbody)) {
+            ensurePortrait(payload.campaign.name, lightboxState.charName, nextVar, member.portrait.portraitHash)
+          }
+        }
+        render()
+      }
+      return
+    }
+
+    const lbFilter = target.closest("[data-portrait-filter]")
+    if (lbFilter) {
+      portraitFilter = lbFilter.getAttribute("data-portrait-filter") || "all"
+      render()
+      return
+    }
+
+    if (target.closest("[data-portrait-rescan]") && lightboxState) {
+      loadPortraitGallery(lightboxState.charName, true)
+      return
+    }
+
+    const lbPick = target.closest("[data-portrait-pick]")
+    if (lbPick && lightboxState) {
+      const relativePath = lbPick.getAttribute("data-portrait-pick")
+      if (relativePath) {
+        switchCharacterPortrait({
+          characterName: lightboxState.charName,
+          variant: lightboxState.variant,
+          relativePath,
+        })
+      }
+      return
+    }
+
     const lb = target.closest("[data-lightbox-char]")
     if (lb && payload && payload.campaign) {
       const charName = lb.getAttribute("data-lightbox-char")
-      const variant = lb.getAttribute("data-lightbox-variant")
-      const member = (payload.party || []).find(m => m.sheet.name === charName)
-      const pData = portraitCache.get(portraitKey(payload.campaign.name, charName, variant, member && member.portrait && member.portrait.portraitHash))
-      if (pData) {
-        lightboxState = {
-          title: `${charName} — ${variant === "fullbody" ? "Full Loadout" : "Portrait"}`,
-          dataUri: pData.dataUri,
-          version: pData.version,
-          equipmentSnapshot: pData.equipmentSnapshot,
+      const variant = lb.getAttribute("data-lightbox-variant") === "fullbody" ? "fullbody" : "upper"
+      if (charName) {
+        lightboxState = { charName, variant }
+        portraitFilter = "all"
+        portraitGalleryError = null
+        const member = (payload.party || []).find(m => m.sheet.name === charName)
+        if (member && member.portrait && (variant === "upper" ? member.portrait.hasUpper : member.portrait.hasFullbody)) {
+          ensurePortrait(payload.campaign.name, charName, variant, member.portrait.portraitHash)
         }
-        render()
+        loadPortraitGallery(charName, false)
       }
     }
   })

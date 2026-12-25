@@ -23,7 +23,7 @@ import {
   upsertAtlasRoute,
 } from "./atlas.js"
 import { buildAtlasPayload, listAvailableMapImages, loadMapBackgroundImage, travelPartyTo } from "./atlasService.js"
-import { buildPartySheetPayload, loadCharacterPortrait } from "./partySheet.js"
+import { buildPartySheetPayload, listCharacterPortraits, loadCharacterPortrait, setCharacterPortrait } from "./partySheet.js"
 import { applyPartyLoadoutActions, equipPartyItem, transferPartyItem } from "./partyInventory.js"
 import { contentTopics } from "./topics.js"
 
@@ -249,6 +249,8 @@ const NO_ENCOUNTER_QUEUE = new Set([
   "get_party_sheet",
   "ui_get_party_sheet",
   "ui_get_character_portrait",
+  "ui_list_character_portraits",
+  "ui_set_character_portrait",
   "get_world_map",
   "ui_get_world_map",
   "ui_get_map_image",
@@ -3140,13 +3142,50 @@ server.registerTool(
     _meta: PARTY_VIEW_ONLY,
     title: "Fetch character portrait image (party view)",
     description:
-      "App-only portrait loader for ui://dnd/party. Reads the active version's upper or fullbody portrait from campaigns/<campaign-slug>/portraits/ as a base64 data URI.",
+      "App-only portrait loader for ui://dnd/party. Reads the active version's upper or fullbody portrait (or a specific relativePath from ui_list_character_portraits) from campaigns/<campaign-slug>/portraits/ as a base64 data URI.",
     inputSchema: z.object({
       characterName: z.string().describe("Party member name"),
       variant: z.enum(["upper", "fullbody"]).describe("Portrait framing variant"),
+      relativePath: z.string().trim().min(1).optional().describe("Optional relative path inside portraits/ to preview a specific gallery image"),
     }).strict(),
   },
-  async ({ characterName, variant }) => json(loadCharacterPortrait(characterName, variant)),
+  async ({ characterName, variant, relativePath }) => json(loadCharacterPortrait(characterName, variant, relativePath)),
+)
+
+server.registerTool(
+  "ui_list_character_portraits",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "List available portrait images for a character (party view)",
+    description:
+      "App-only portrait gallery lister for ui://dnd/party. Scans campaigns/<campaign-slug>/portraits/<character>/ (v1, v2, reference, custom, etc.) and returns metadata without base64 blobs.",
+    inputSchema: z.object({
+      characterName: z.string().describe("Party member name"),
+    }).strict(),
+  },
+  async ({ characterName }) => json(listCharacterPortraits(characterName)),
+)
+
+server.registerTool(
+  "ui_set_character_portrait",
+  {
+    _meta: PARTY_VIEW_ONLY,
+    title: "Switch or upload a character's portrait (party view)",
+    description:
+      "App-only portrait switcher/uploader for ui://dnd/party. Switches activeUpper/activeFullbody to an existing image (relativePath or version) or saves an uploaded image append-only into <character>/custom/ without overwriting existing v<N> files.",
+    inputSchema: z.object({
+      characterName: z.string().describe("Party member name"),
+      variant: z.enum(["upper", "fullbody"]).describe("Which portrait slot to update"),
+      relativePath: z.string().trim().min(1).optional().describe("Relative path inside portraits/ to activate"),
+      version: z.number().int().min(1).optional().describe("Switch the character to a full version folder (v<N>)"),
+      uploadDataUri: z.string().min(1).optional().describe("Base64 image data URI (JPEG, PNG, or WebP) to save append-only into <character>/custom/ and activate"),
+      fileName: z.string().optional().describe("Original filename hint for uploaded image"),
+    }).strict(),
+  },
+  async input => {
+    const res = setCharacterPortrait(input)
+    return reply(res.line, res)
+  },
 )
 
 server.registerTool(

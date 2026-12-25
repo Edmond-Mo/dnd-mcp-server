@@ -12,6 +12,7 @@
 import crypto from "crypto"
 import fs from "fs"
 import path from "path"
+import { atomicWriteFileSync } from "./atomicWrite.js"
 import { worldClockView, type WorldClockView } from "./calendar.js"
 import { DEFAULT_CHAOS } from "./dice.js"
 import { dataDir } from "./paths.js"
@@ -138,7 +139,48 @@ export interface PortraitVersionEntry {
 export interface PortraitManifestCharacter {
   name?: string
   activeVersion?: number
+  /** Optional relative path inside portraits/ overriding the upper-body portrait independently of activeVersion. */
+  activeUpper?: string
+  /** Optional relative path inside portraits/ overriding the full-body portrait independently of activeVersion. */
+  activeFullbody?: string
   versions?: PortraitVersionEntry[]
+}
+
+export interface PortraitGalleryItem {
+  relativePath: string
+  label: string
+  group: string
+  variantHint: "upper" | "fullbody" | "any"
+  version?: number
+  isActiveUpper: boolean
+  isActiveFullbody: boolean
+  sizeBytes: number
+  equipmentSnapshot?: string[]
+  notes?: string
+}
+
+export interface CharacterPortraitGalleryResult {
+  campaignName: string
+  characterName: string
+  characterSlug: string
+  folderHint: string
+  activeVersion: number | null
+  activeUpper: string | null
+  activeFullbody: string | null
+  items: PortraitGalleryItem[]
+}
+
+export interface SetCharacterPortraitInput {
+  characterName: string
+  variant: "upper" | "fullbody"
+  /** Switch to an existing relative path inside the campaign's portraits/ folder. */
+  relativePath?: string
+  /** Switch both upper and fullbody to a version folder v<N> (clears per-slot overrides). */
+  version?: number
+  /** Upload a new image as a base64 data URI (saved append-only under <character>/custom/). */
+  uploadDataUri?: string
+  /** Optional original file name hint when uploading. */
+  fileName?: string
 }
 
 export interface PortraitManifest {
@@ -275,6 +317,10 @@ function findPortraitEntry(
   return null
 }
 
+function toPosixRel(rootDir: string, fullPath: string): string {
+  return path.relative(rootDir, fullPath).split(path.sep).join("/")
+}
+
 function resolvePortraitFiles(
   campaignName: string,
   characterName: string,
@@ -282,6 +328,8 @@ function resolvePortraitFiles(
 ): {
   upperPath: string | null
   fullbodyPath: string | null
+  upperRel: string | null
+  fullbodyRel: string | null
   activeVersion: number | null
   equipmentSnapshot?: string[]
   notes?: string
@@ -293,15 +341,29 @@ function resolvePortraitFiles(
     const ver =
       matched.entry.versions?.find(v => v.version === activeVerNum) ??
       matched.entry.versions?.[matched.entry.versions.length - 1]
-    const upperRel = ver?.upper ?? `${matched.key}/v${activeVerNum}/upper.jpg`
-    const fullRel = ver?.fullbody ?? `${matched.key}/v${activeVerNum}/fullbody.jpg`
-    const upperCandidate = resolveSafeInside(portraitsDir, upperRel)
-    const fullCandidate = resolveSafeInside(portraitsDir, fullRel)
-    const upperPath = upperCandidate && fs.existsSync(upperCandidate) ? upperCandidate : null
-    const fullbodyPath = fullCandidate && fs.existsSync(fullCandidate) ? fullCandidate : null
+    const defaultUpperRel = ver?.upper ?? `${matched.key}/v${activeVerNum}/upper.jpg`
+    const defaultFullRel = ver?.fullbody ?? `${matched.key}/v${activeVerNum}/fullbody.jpg`
+    const upperOverride = matched.entry.activeUpper ? resolveSafeInside(portraitsDir, matched.entry.activeUpper) : null
+    const fullOverride = matched.entry.activeFullbody ? resolveSafeInside(portraitsDir, matched.entry.activeFullbody) : null
+    const upperDefault = resolveSafeInside(portraitsDir, defaultUpperRel)
+    const fullDefault = resolveSafeInside(portraitsDir, defaultFullRel)
+    const upperPath =
+      upperOverride && fs.existsSync(upperOverride)
+        ? upperOverride
+        : upperDefault && fs.existsSync(upperDefault)
+          ? upperDefault
+          : null
+    const fullbodyPath =
+      fullOverride && fs.existsSync(fullOverride)
+        ? fullOverride
+        : fullDefault && fs.existsSync(fullDefault)
+          ? fullDefault
+          : null
     return {
       upperPath,
       fullbodyPath,
+      upperRel: upperPath ? toPosixRel(portraitsDir, upperPath) : null,
+      fullbodyRel: fullbodyPath ? toPosixRel(portraitsDir, fullbodyPath) : null,
       activeVersion: upperPath || fullbodyPath ? activeVerNum : null,
       equipmentSnapshot: ver?.equipmentSnapshot,
       notes: ver?.notes,
@@ -315,6 +377,8 @@ function resolvePortraitFiles(
   return {
     upperPath,
     fullbodyPath,
+    upperRel: upperPath ? toPosixRel(portraitsDir, upperPath) : null,
+    fullbodyRel: fullbodyPath ? toPosixRel(portraitsDir, fullbodyPath) : null,
     activeVersion: upperPath || fullbodyPath ? 1 : null,
   }
 }
@@ -1074,8 +1138,8 @@ export function computePartySheetHash(): string {
         h.update("|char-invalid:").update(String(member))
       }
       const pFiles = resolvePortraitFiles(activeName, member, manifest)
-      if (pFiles.upperPath) h.update("|pu:").update(statToken(pFiles.upperPath))
-      if (pFiles.fullbodyPath) h.update("|pf:").update(statToken(pFiles.fullbodyPath))
+      if (pFiles.upperPath) h.update("|pu:").update(pFiles.upperRel ?? "").update(":").update(statToken(pFiles.upperPath))
+      if (pFiles.fullbodyPath) h.update("|pf:").update(pFiles.fullbodyRel ?? "").update(":").update(statToken(pFiles.fullbodyPath))
     }
   } catch {
     h.update("|camp-unreadable")
@@ -1156,7 +1220,7 @@ function buildPartyCharacter(
     pFiles.upperPath || pFiles.fullbodyPath
       ? crypto
           .createHash("sha1")
-          .update(`v${pFiles.activeVersion ?? 0}|u:${pFiles.upperPath ? statToken(pFiles.upperPath) : ""}|f:${pFiles.fullbodyPath ? statToken(pFiles.fullbodyPath) : ""}`)
+          .update(`v${pFiles.activeVersion ?? 0}|u:${pFiles.upperRel ?? ""}:${pFiles.upperPath ? statToken(pFiles.upperPath) : ""}|f:${pFiles.fullbodyRel ?? ""}:${pFiles.fullbodyPath ? statToken(pFiles.fullbodyPath) : ""}`)
           .digest("hex")
           .slice(0, 12)
       : null
@@ -1241,18 +1305,36 @@ export function buildPartySheetPayload(options: { sinceHash?: string } = {}): Pa
   }
 }
 
-/** Loads a single character's active portrait image as a data URI for the Party Sheet MCP App. */
+const PORTRAIT_IMAGE_EXT_RE = /\.(?:jpe?g|png|webp)$/i
+const MAX_UPLOAD_PORTRAIT_BYTES = 1_500_000
+
+/** Loads a single character's active portrait (or a specific gallery `relativePath` inside portraits/) as a data URI for the Party Sheet MCP App. */
 export function loadCharacterPortrait(
   characterName: string,
   variant: "upper" | "fullbody",
+  relativePath?: string,
 ): CharacterPortraitResult {
   if (!campaignExists()) {
     throw new Error("No active campaign.")
   }
   const campaign = loadCampaign()
-  const manifest = readPortraitManifest(portraitsDirForCampaign(campaign.name))
+  const portraitsDir = portraitsDirForCampaign(campaign.name)
+  const manifest = readPortraitManifest(portraitsDir)
   const resolved = resolvePortraitFiles(campaign.name, characterName, manifest)
-  const filePath = variant === "upper" ? resolved.upperPath : resolved.fullbodyPath
+
+  let filePath: string | null = null
+  if (relativePath) {
+    if (!PORTRAIT_IMAGE_EXT_RE.test(relativePath)) {
+      throw new Error(`Unsupported portrait image type: "${relativePath}".`)
+    }
+    const candidate = resolveSafeInside(portraitsDir, relativePath)
+    if (!candidate || !fs.existsSync(candidate)) {
+      throw new Error(`Portrait image "${relativePath}" not found for "${characterName}".`)
+    }
+    filePath = candidate
+  } else {
+    filePath = variant === "upper" ? resolved.upperPath : resolved.fullbodyPath
+  }
   if (!filePath) {
     throw new Error(`No ${variant} portrait found for "${characterName}" in campaign "${campaign.name}".`)
   }
@@ -1266,5 +1348,238 @@ export function loadCharacterPortrait(
     dataUri,
     ...(resolved.equipmentSnapshot ? { equipmentSnapshot: resolved.equipmentSnapshot } : {}),
     ...(resolved.notes ? { notes: resolved.notes } : {}),
+  }
+}
+
+function walkPortraitImages(dir: string, out: string[]): void {
+  if (!fs.existsSync(dir)) return
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) walkPortraitImages(full, out)
+    else if (entry.isFile() && PORTRAIT_IMAGE_EXT_RE.test(entry.name)) out.push(full)
+  }
+}
+
+function classifyPortraitFile(
+  relPath: string,
+  charKey: string,
+  manifestEntry: PortraitManifestCharacter | undefined,
+): { label: string; group: string; variantHint: "upper" | "fullbody" | "any"; version?: number; equipmentSnapshot?: string[]; notes?: string } {
+  const norm = relPath.replace(/\\/g, "/")
+  const base = path.posix.basename(norm, path.posix.extname(norm))
+  const lower = norm.toLowerCase()
+  const verMatch = new RegExp(`^${charKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/v(\\d+)/([^/]+)$`, "i").exec(norm)
+  if (verMatch) {
+    const vNum = Number.parseInt(verMatch[1], 10)
+    const verMeta = manifestEntry?.versions?.find(v => v.version === vNum)
+    const isFull = /fullbody|full[-_ ]?body/i.test(base)
+    const isUpper = /upper|portrait|head/i.test(base)
+    return {
+      label: isFull ? `v${vNum} · Full Body` : isUpper ? `v${vNum} · Upper Portrait` : `v${vNum} · ${base}`,
+      group: `v${vNum}`,
+      variantHint: isFull ? "fullbody" : isUpper ? "upper" : "any",
+      version: vNum,
+      ...(verMeta?.equipmentSnapshot ? { equipmentSnapshot: verMeta.equipmentSnapshot } : {}),
+      ...(verMeta?.notes ? { notes: verMeta.notes } : {}),
+    }
+  }
+  if (/\/reference\//i.test(lower)) {
+    return { label: `Reference · ${base}`, group: "Reference", variantHint: "upper" }
+  }
+  if (/\/custom\//i.test(lower)) {
+    const isFull = /fullbody|full[-_ ]?body/i.test(base)
+    const isUpper = /upper/i.test(base)
+    return {
+      label: `Custom · ${base.replace(/^(?:upper|fullbody)-\d+-?/i, "") || base}`,
+      group: "Custom",
+      variantHint: isFull ? "fullbody" : isUpper ? "upper" : "any",
+    }
+  }
+  const isFull = /fullbody|full[-_ ]?body/i.test(base)
+  const isUpper = /upper|portrait|head/i.test(base)
+  return {
+    label: base,
+    group: "Folder",
+    variantHint: isFull ? "fullbody" : isUpper ? "upper" : "any",
+  }
+}
+
+/** Lists every available portrait image for a character in the active campaign's portraits/ folder. */
+export function listCharacterPortraits(characterName: string): CharacterPortraitGalleryResult {
+  if (!campaignExists()) throw new Error("No active campaign.")
+  const campaign = loadCampaign()
+  const portraitsDir = portraitsDirForCampaign(campaign.name)
+  const manifest = readPortraitManifest(portraitsDir)
+  const matched = findPortraitEntry(manifest, characterName)
+  const charSlug = matched?.key ?? toKebabSlug(characterName)
+  const resolved = resolvePortraitFiles(campaign.name, characterName, manifest)
+
+  const foundPaths = new Set<string>()
+  const charDir = resolveSafeInside(portraitsDir, charSlug)
+  if (charDir) {
+    const walked: string[] = []
+    walkPortraitImages(charDir, walked)
+    for (const full of walked) foundPaths.add(toPosixRel(portraitsDir, full))
+  }
+  // Also include any manifest-referenced files for this character (even outside charSlug if safely inside portraitsDir)
+  if (matched?.entry) {
+    const candidates = [
+      matched.entry.activeUpper,
+      matched.entry.activeFullbody,
+      ...(matched.entry.versions ?? []).flatMap(v => [v.upper, v.fullbody]),
+    ]
+    for (const rel of candidates) {
+      if (!rel || !PORTRAIT_IMAGE_EXT_RE.test(rel)) continue
+      const safe = resolveSafeInside(portraitsDir, rel)
+      if (safe && fs.existsSync(safe)) foundPaths.add(toPosixRel(portraitsDir, safe))
+    }
+  }
+
+  const items: PortraitGalleryItem[] = [...foundPaths]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(rel => {
+      const full = resolveSafeInside(portraitsDir, rel)!
+      const sizeBytes = fs.statSync(full).size
+      const meta = classifyPortraitFile(rel, charSlug, matched?.entry)
+      return {
+        relativePath: rel,
+        label: meta.label,
+        group: meta.group,
+        variantHint: meta.variantHint,
+        ...(meta.version !== undefined ? { version: meta.version } : {}),
+        isActiveUpper: resolved.upperRel === rel,
+        isActiveFullbody: resolved.fullbodyRel === rel,
+        sizeBytes,
+        ...(meta.equipmentSnapshot ? { equipmentSnapshot: meta.equipmentSnapshot } : {}),
+        ...(meta.notes ? { notes: meta.notes } : {}),
+      }
+    })
+
+  return {
+    campaignName: campaign.name,
+    characterName,
+    characterSlug: charSlug,
+    folderHint: `campaigns/${toKebabSlug(campaign.name)}/portraits/${charSlug}/`,
+    activeVersion: resolved.activeVersion,
+    activeUpper: resolved.upperRel,
+    activeFullbody: resolved.fullbodyRel,
+    items,
+  }
+}
+
+/**
+ * Switches a character's active upper or full-body portrait in manifest.json (without overwriting or deleting any existing v<N> files),
+ * or saves a newly uploaded image append-only under <character>/custom/ and activates it.
+ */
+export function setCharacterPortrait(input: SetCharacterPortraitInput): {
+  line: string
+  characterName: string
+  variant: "upper" | "fullbody"
+  selectedPath: string
+  activeVersion: number | null
+  activeUpper: string | null
+  activeFullbody: string | null
+} {
+  if (!campaignExists()) throw new Error("No active campaign.")
+  const campaign = loadCampaign()
+  const portraitsDir = portraitsDirForCampaign(campaign.name)
+  fs.mkdirSync(portraitsDir, { recursive: true })
+  const manifestPath = path.join(portraitsDir, "manifest.json")
+  const manifest: PortraitManifest = readPortraitManifest(portraitsDir) ?? {
+    campaign: campaign.name,
+    characters: {},
+  }
+  manifest.characters ??= {}
+  const matched = findPortraitEntry(manifest, input.characterName)
+  const charKey = matched?.key ?? toKebabSlug(input.characterName)
+  const entry: PortraitManifestCharacter = matched?.entry ?? {
+    name: input.characterName,
+    activeVersion: 1,
+    versions: [],
+  }
+  manifest.characters[charKey] = entry
+
+  let selectedRel = ""
+
+  if (input.uploadDataUri) {
+    const m = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(input.uploadDataUri.trim())
+    if (!m) throw new Error("Invalid image data URI (expected JPEG, PNG, or WebP base64).")
+    const ext = m[1].toLowerCase() === "png" ? "png" : m[1].toLowerCase() === "webp" ? "webp" : "jpg"
+    const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64")
+    if (buf.length === 0 || buf.length > MAX_UPLOAD_PORTRAIT_BYTES) {
+      throw new Error(`Uploaded image must be between 1 byte and ${Math.round(MAX_UPLOAD_PORTRAIT_BYTES / 1024)} KB (got ${Math.round(buf.length / 1024)} KB).`)
+    }
+    const cleanBase = input.fileName
+      ? path
+          .basename(input.fileName, path.extname(input.fileName))
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 28)
+      : ""
+    const filename = `${input.variant}-${Date.now()}${cleanBase ? `-${cleanBase}` : ""}.${ext}`
+    const rel = `${charKey}/custom/${filename}`
+    const target = resolveSafeInside(portraitsDir, rel)
+    if (!target) throw new Error("Invalid portrait destination path.")
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, buf)
+    selectedRel = rel
+    if (input.variant === "upper") entry.activeUpper = rel
+    else entry.activeFullbody = rel
+  } else if (input.version !== undefined) {
+    const vNum = input.version
+    const ver = entry.versions?.find(v => v.version === vNum)
+    const upperRel = ver?.upper ?? `${charKey}/v${vNum}/upper.jpg`
+    const fullRel = ver?.fullbody ?? `${charKey}/v${vNum}/fullbody.jpg`
+    const chosenRel = input.variant === "upper" ? upperRel : fullRel
+    const target = resolveSafeInside(portraitsDir, chosenRel)
+    if (!target || !fs.existsSync(target)) {
+      throw new Error(`Portrait version v${vNum} (${input.variant}) not found for "${input.characterName}".`)
+    }
+    entry.activeVersion = vNum
+    delete entry.activeUpper
+    delete entry.activeFullbody
+    selectedRel = toPosixRel(portraitsDir, target)
+  } else if (input.relativePath) {
+    if (!PORTRAIT_IMAGE_EXT_RE.test(input.relativePath)) {
+      throw new Error(`Unsupported portrait image type: "${input.relativePath}".`)
+    }
+    const target = resolveSafeInside(portraitsDir, input.relativePath)
+    if (!target || !fs.existsSync(target)) {
+      throw new Error(`Portrait image "${input.relativePath}" not found.`)
+    }
+    selectedRel = toPosixRel(portraitsDir, target)
+    if (input.variant === "upper") entry.activeUpper = selectedRel
+    else entry.activeFullbody = selectedRel
+
+    // If this matches a standard version path and the other slot also resolves to that same version, keep activeVersion in sync cleanly
+    const verHit = (entry.versions ?? []).find(v =>
+      input.variant === "upper" ? v.upper === selectedRel : v.fullbody === selectedRel,
+    )
+    if (verHit) {
+      const otherResolved = resolvePortraitFiles(campaign.name, input.characterName, manifest)
+      const otherExpected = input.variant === "upper" ? verHit.fullbody : verHit.upper
+      const otherActual = input.variant === "upper" ? otherResolved.fullbodyRel : otherResolved.upperRel
+      if (otherExpected && otherActual === otherExpected) {
+        entry.activeVersion = verHit.version
+        delete entry.activeUpper
+        delete entry.activeFullbody
+      }
+    }
+  } else {
+    throw new Error("Pass relativePath, version, or uploadDataUri to switch portrait.")
+  }
+
+  atomicWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2))
+  const finalResolved = resolvePortraitFiles(campaign.name, input.characterName, manifest)
+  const slotLabel = input.variant === "upper" ? "upper portrait" : "full-body portrait"
+  return {
+    line: `Updated ${input.characterName}'s ${slotLabel} → ${selectedRel}`,
+    characterName: input.characterName,
+    variant: input.variant,
+    selectedPath: selectedRel,
+    activeVersion: finalResolved.activeVersion,
+    activeUpper: finalResolved.upperRel,
+    activeFullbody: finalResolved.fullbodyRel,
   }
 }

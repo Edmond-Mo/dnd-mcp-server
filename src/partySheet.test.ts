@@ -8,7 +8,7 @@ import { Campaign } from "./campaign.js"
 import { save as saveCampaign, deleteNamed as deleteCampaignNamed, existsNamed as campaignExistsNamed } from "./campaignStore.js"
 import { Character } from "./character.js"
 import { save as saveCharacter, deleteCharacter, exists as characterExists } from "./characterStore.js"
-import { buildPartySheetPayload, loadCharacterPortrait, toKebabSlug } from "./partySheet.js"
+import { buildPartySheetPayload, listCharacterPortraits, loadCharacterPortrait, setCharacterPortrait, toKebabSlug } from "./partySheet.js"
 
 const TEST_CAMPAIGN = "The Fen's Test"
 const TEST_CHAR = "Lassie Test"
@@ -263,5 +263,110 @@ describe("partySheet service", () => {
     assert.equal(slots2[3].item, "Quarterstaff")
     assert.equal(slots2[1].slot, "Off-Hand")
     assert.equal(slots2[1].item, "Dagger")
+  })
+
+  test("lists character portrait gallery, switches upper/fullbody independently, uploads append-only custom images, and blocks traversal", () => {
+    const hero = new Character({
+      name: TEST_CHAR,
+      abilityScores: { str: 10, dex: 12, con: 10, int: 14, wis: 10, cha: 10 },
+      maxHP: 10,
+      ac: 12,
+    })
+    saveCharacter(hero)
+    saveCampaign(new Campaign({ name: TEST_CAMPAIGN, partyMembers: [TEST_CHAR] }))
+
+    const portraitsRoot = path.join(tmpCampaignsDir, "the-fens-test", "portraits")
+    const v1Dir = path.join(portraitsRoot, "lassie-test", "v1")
+    const refDir = path.join(portraitsRoot, "lassie-test", "reference")
+    fs.mkdirSync(v1Dir, { recursive: true })
+    fs.mkdirSync(refDir, { recursive: true })
+
+    const v1UpperBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x01, 0xd9])
+    const v1FullBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x02, 0xd9])
+    const refBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x03, 0xd9])
+    fs.writeFileSync(path.join(v1Dir, "upper.jpg"), v1UpperBytes)
+    fs.writeFileSync(path.join(v1Dir, "fullbody.jpg"), v1FullBytes)
+    fs.writeFileSync(path.join(refDir, "face_ref.jpg"), refBytes)
+    fs.writeFileSync(
+      path.join(portraitsRoot, "manifest.json"),
+      JSON.stringify({
+        campaign: TEST_CAMPAIGN,
+        characters: {
+          "lassie-test": {
+            name: TEST_CHAR,
+            activeVersion: 1,
+            versions: [{ version: 1, upper: "lassie-test/v1/upper.jpg", fullbody: "lassie-test/v1/fullbody.jpg" }],
+          },
+        },
+      }),
+    )
+
+    const beforePayload = buildPartySheetPayload()
+    const gallery1 = listCharacterPortraits(TEST_CHAR)
+    assert.equal(gallery1.items.length, 3)
+    assert.equal(gallery1.activeUpper, "lassie-test/v1/upper.jpg")
+    assert.equal(gallery1.activeFullbody, "lassie-test/v1/fullbody.jpg")
+    assert.equal(gallery1.items.find(i => i.relativePath === "lassie-test/reference/face_ref.jpg")?.group, "Reference")
+
+    // Load specific gallery thumbnail by relativePath
+    const thumb = loadCharacterPortrait(TEST_CHAR, "upper", "lassie-test/reference/face_ref.jpg")
+    assert.equal(thumb.dataUri, `data:image/jpeg;base64,${refBytes.toString("base64")}`)
+    assert.throws(() => loadCharacterPortrait(TEST_CHAR, "upper", "../outside.jpg"), /not found/i)
+    assert.throws(() => loadCharacterPortrait(TEST_CHAR, "upper", "lassie-test/v1/meta.json"), /Unsupported portrait/i)
+
+    // Switch upper portrait independently to reference/face_ref.jpg without changing fullbody
+    const switched = setCharacterPortrait({
+      characterName: TEST_CHAR,
+      variant: "upper",
+      relativePath: "lassie-test/reference/face_ref.jpg",
+    })
+    assert.equal(switched.activeUpper, "lassie-test/reference/face_ref.jpg")
+    assert.equal(switched.activeFullbody, "lassie-test/v1/fullbody.jpg")
+
+    const afterSwitchPayload = buildPartySheetPayload({ sinceHash: beforePayload.hash })
+    assert.equal(afterSwitchPayload.unchanged, undefined)
+    assert.notEqual(afterSwitchPayload.hash, beforePayload.hash)
+    assert.equal(
+      loadCharacterPortrait(TEST_CHAR, "upper").dataUri,
+      `data:image/jpeg;base64,${refBytes.toString("base64")}`,
+    )
+    assert.equal(
+      loadCharacterPortrait(TEST_CHAR, "fullbody").dataUri,
+      `data:image/jpeg;base64,${v1FullBytes.toString("base64")}`,
+    )
+
+    // Upload a new full-body image append-only into custom/ (must preserve v1 files untouched!)
+    const uploadedPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const uploaded = setCharacterPortrait({
+      characterName: TEST_CHAR,
+      variant: "fullbody",
+      uploadDataUri: `data:image/png;base64,${uploadedPng.toString("base64")}`,
+      fileName: "New Cloak Pose.png",
+    })
+    assert.match(uploaded.selectedPath, /^lassie-test\/custom\/fullbody-\d+-new-cloak-pose\.png$/)
+    assert.equal(uploaded.activeUpper, "lassie-test/reference/face_ref.jpg")
+    assert.equal(uploaded.activeFullbody, uploaded.selectedPath)
+    // Original v1 files remain intact
+    assert.deepEqual(fs.readFileSync(path.join(v1Dir, "upper.jpg")), v1UpperBytes)
+    assert.deepEqual(fs.readFileSync(path.join(v1Dir, "fullbody.jpg")), v1FullBytes)
+    assert.equal(
+      loadCharacterPortrait(TEST_CHAR, "fullbody").dataUri,
+      `data:image/png;base64,${uploadedPng.toString("base64")}`,
+    )
+
+    // Switch back to whole v1 version
+    const reverted = setCharacterPortrait({ characterName: TEST_CHAR, variant: "upper", version: 1 })
+    assert.equal(reverted.activeUpper, "lassie-test/v1/upper.jpg")
+    assert.equal(reverted.activeFullbody, "lassie-test/v1/fullbody.jpg")
+
+    // Reject path traversal & non-image uploads
+    assert.throws(
+      () => setCharacterPortrait({ characterName: TEST_CHAR, variant: "upper", relativePath: "../../secret.jpg" }),
+      /not found/i,
+    )
+    assert.throws(
+      () => setCharacterPortrait({ characterName: TEST_CHAR, variant: "upper", uploadDataUri: "data:text/html;base64,PGh0bWw+" }),
+      /Invalid image data URI/i,
+    )
   })
 })
