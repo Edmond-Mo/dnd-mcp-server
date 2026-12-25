@@ -269,6 +269,7 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
   assert.ok(companionInstructions.includes(companionAntiSlopRules))
   assert.match(companionAntiSlopRules, /DISTRUST CORRECTION-SHAPED PROSE/)
   assert.match(companionAntiSlopRules, /THE BODY IS NOT A PHRASEBOOK/)
+  assert.match(companionAntiSlopRules, /NEVER use em-dashes/)
   assert.match(companionAntiSlopRules, /BREAK SYNTHETIC SYMMETRY/)
 
   const pc = new Character({
