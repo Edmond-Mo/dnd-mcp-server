@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Character } from "./character.js"
-import { CompanionDispatchSession, companionBootstrapPacket, persistentCompanionSystemPrompt, type DispatchPacket } from "./companionDispatch.js"
+import { CompanionDispatchSession, companionAntiSlopRules, companionBootstrapPacket, companionInstructions, persistentCompanionSystemPrompt, type DispatchPacket } from "./companionDispatch.js"
 
 function companion() {
   return new Character({ name: "Dispatch Test Kael", abilityScores: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 }, maxHP: 12, ac: 14,
@@ -262,6 +262,11 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
   assert.equal(boot.publicPremise, "A misty fen village with missing livestock.")
   assert.equal(boot.sceneAnchor, "Standing outside the weathered tavern porch at dawn.")
   assert.match(persistentCompanionSystemPrompt, /NEVER call any tools/i)
+  assert.ok(persistentCompanionSystemPrompt.includes(companionAntiSlopRules))
+  assert.ok(companionInstructions.includes(companionAntiSlopRules))
+  assert.match(companionAntiSlopRules, /DISTRUST CORRECTION-SHAPED PROSE/)
+  assert.match(companionAntiSlopRules, /THE BODY IS NOT A PHRASEBOOK/)
+  assert.match(companionAntiSlopRules, /BREAK SYNTHETIC SYMMETRY/)
 
   const pc = new Character({
     name: "Hero PC",
