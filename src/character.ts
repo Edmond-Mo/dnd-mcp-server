@@ -285,6 +285,14 @@ export type WeaponKind = "melee weapon" | "ranged weapon"
  * lets the DM dispatch a subagent to voice this character distinctly rather than generically.
  * A companion Character carries one; the human player's own Character simply omits it.
  */
+/** One directional relationship stance owned privately by a companion toward another person. */
+export interface CompanionBond {
+  /** Short stance label, e.g. "hate", "resentful", "wary", "indifferent", "respectful", "warm", "fond", "loyal", "infatuated", "in love". */
+  stance: string
+  /** Optional short private reason or nuance behind this stance. */
+  note?: string
+}
+
 export interface CharacterPersona {
   /** How they talk -- cadence, vocabulary, verbal tics. */
   voice: string
@@ -294,6 +302,12 @@ export interface CharacterPersona {
   motivation?: string
   /** Their read on / relationship to the human player's character. */
   bondToPlayer?: string
+  /**
+   * Private directional feelings toward specific people (PC, fellow companions, recurring NPCs),
+   * keyed by person name. Asymmetric by design, kept hidden from the player-facing Party Sheet
+   * and isolated exclusively to this companion's own subagent.
+   */
+  bonds?: Record<string, CompanionBond>
   /**
    * Private first-person subjective memory (what this companion personally witnessed, suspects,
    * trusts, or fears — including mistaken theories). Saved at checkpoints and fed ONLY back to
@@ -1598,11 +1612,34 @@ export class Character {
    * A freshly-created persona needs `voice` supplied in `updates` (it has no sensible default);
    * omitting it on first creation just leaves it as an empty string rather than throwing.
    */
-  setPersona(updates: Partial<CharacterPersona>): CharacterPersona {
+  setPersona(
+    updates: Partial<Omit<CharacterPersona, "bonds">> & { bonds?: Record<string, CompanionBond | null> },
+  ): CharacterPersona {
+    const { bonds: bondUpdates, ...rest } = updates
     const defined = Object.fromEntries(
-      Object.entries(updates).filter(([, v]) => v !== undefined),
+      Object.entries(rest).filter(([, v]) => v !== undefined),
     )
-    this.persona = { voice: "", ...this.persona, ...defined } as CharacterPersona
+    const next: CharacterPersona = { voice: "", ...this.persona, ...defined }
+    if (bondUpdates !== undefined) {
+      const merged: Record<string, CompanionBond> = { ...(this.persona?.bonds ?? {}) }
+      for (const [rawKey, rawVal] of Object.entries(bondUpdates)) {
+        const key = rawKey.trim()
+        if (!key) continue
+        // Remove any existing entry that matches case-insensitively to prevent duplicate keys.
+        const keyLower = key.toLowerCase()
+        for (const existingKey of Object.keys(merged)) {
+          if (existingKey.toLowerCase() === keyLower) delete merged[existingKey]
+        }
+        if (rawVal === null || !rawVal.stance?.trim()) continue
+        merged[key] = {
+          stance: rawVal.stance.trim(),
+          ...(rawVal.note?.trim() ? { note: rawVal.note.trim() } : {}),
+        }
+      }
+      if (Object.keys(merged).length > 0) next.bonds = merged
+      else delete next.bonds
+    }
+    this.persona = next
     return this.persona
   }
 

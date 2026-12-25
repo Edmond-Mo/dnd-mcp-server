@@ -61,7 +61,11 @@ describe("partySheet service", () => {
       ],
       weaponMasteries: ["Shortbow"],
       traits: [{ name: "Alert", source: "feat" }],
-      persona: { voice: "Quiet and wry", journal: "Private suspicion: I don't trust the tavernkeeper." },
+      persona: {
+        voice: "Quiet and wry",
+        journal: "Private suspicion: I don't trust the tavernkeeper.",
+        bonds: { "Milo Corvus": { stance: "infatuated", note: "Secretly hopes he notices." } },
+      },
       gold: 25,
       isPlayerCharacter: true,
     })
@@ -82,9 +86,11 @@ describe("partySheet service", () => {
     assert.equal(first.campaign?.setting, "Forgotten Realms — Sword Coast")
     assert.equal(first.campaign?.worldClock?.month, "Marpenoth")
     assert.equal(first.campaign?.worldClock?.weather, "Fen fog")
-    // Must never leak DM secrets or private companion subjective journals
+    // Must never leak DM secrets or private companion subjective journals/bonds
     assert.equal(JSON.stringify(first).includes("Secret villain identity"), false)
     assert.equal(JSON.stringify(first).includes("Private suspicion"), false)
+    assert.equal(JSON.stringify(first).includes("infatuated"), false)
+    assert.equal(JSON.stringify(first).includes("Secretly hopes"), false)
 
     const member = first.party![0]
     assert.equal(member.sheet.name, TEST_CHAR)

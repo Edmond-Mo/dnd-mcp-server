@@ -226,16 +226,18 @@ const server = new McpServer(
       "their own isolated subagents instead of playing them inside the DM's context window. At session start (right after get_campaign), define a " +
       "`companion` subagent once via define_subagent (EnableWriteTools: false, EnableMCPTools: false, EnableSubagentTools: false) with the full, " +
       "unabridged no-tools & anti-slop prompt from dm-persona.md, then launch ONE persistent subagent per active companion via invoke_subagent with " +
-      "TypeName: \"companion\" and Model: \"Gemini Helium (High)\", seeded ONLY with their own character sheet (get_character), persona + subjective " +
-      "journal, fellow party members traveling with them, publicly known premise, and current visible scene (ZERO DM secrets, ZERO unlearned NPC " +
-      "names, ZERO hidden motives/stat blocks). During play, skip companion_dispatch_probe/conversation_* boilerplate and message only relevant " +
-      "companions via send_message using SEQUENTIAL RELAY when two react (Speaker 1 first, then pass Speaker 1's exact spoken line and visible " +
-      "action into Speaker 2's update—never blind parallel—with at most 1 optional cross-talk bounce if Speaker 2 directly challenges Speaker 1). " +
-      "Always include a brief catch-up of what fellow companions in earshot publicly said/did since this companion's last message (and in combat, " +
-      "what teammates just did on their turns), strictly obeying DM quarantine (only witnessed public facts, qualitative enemy wounds, never " +
-      "unrolled hints or off-screen events). Resolve any companion [INTENT] through normal MCP mechanics tools, never invent player actions, and at " +
-      "checkpoint/close_session ask each companion subagent for a 3-5 bullet first-person private journal and save it via character_set_persona " +
-      "(journal) so they resume next session with their own fallible perspective. Only fall back to direct DM roleplay if subagent spawning errors " +
+      "TypeName: \"companion\" and Model: \"Gemini Helium (High)\", seeded ONLY with their own character sheet (get_character), persona + private " +
+      "directional bonds + subjective journal (never another companion's bonds or journal), fellow party members traveling with them, publicly known " +
+      "premise, and current visible scene (ZERO DM secrets, ZERO unlearned NPC names, ZERO hidden motives/stat blocks). During play, skip " +
+      "companion_dispatch_probe/conversation_* boilerplate and message only relevant companions via send_message using SEQUENTIAL RELAY when two " +
+      "react (Speaker 1 first, then pass Speaker 1's exact spoken line and visible action into Speaker 2's update—never blind parallel—with at most " +
+      "1 optional cross-talk bounce if Speaker 2 directly challenges Speaker 1). Always include a brief catch-up of what fellow companions in " +
+      "earshot publicly said/did since this companion's last message (and in combat, what teammates just did on their turns), strictly obeying DM " +
+      "quarantine (only witnessed public facts, qualitative enemy wounds, never unrolled hints or off-screen events). Resolve any companion " +
+      "[INTENT] through normal MCP mechanics tools, silently persist any companion [BOND_SHIFT] via character_set_persona (bonds) without printing " +
+      "it to the player, never invent player actions, and at checkpoint/close_session ask each companion subagent for a 3-5 bullet first-person " +
+      "private journal plus their current directional bonds toward each party member and save both via character_set_persona (journal, bonds) so " +
+      "they resume next session with their own private perspective and feelings. Only fall back to direct DM roleplay if subagent spawning errors " +
       "out; external headless harnesses (e.g. Claude Code's scripts/play.ts) continue using companion_dispatch_probe / conversation_begin / " +
       "companion_dispatch_prepare / complete.",
     ].join("\n"),
@@ -933,12 +935,31 @@ server.registerTool(
       quirks: z.string().optional().describe("Habits, mannerisms, running jokes"),
       motivation: z.string().optional().describe("What they personally want, independent of the party's current quest"),
       bondToPlayer: z.string().optional().describe("Their read on / relationship to the human player's character"),
+      bonds: z
+        .record(
+          z.string().trim().min(1),
+          z.union([
+            z
+              .object({
+                stance: z
+                  .string()
+                  .trim()
+                  .max(40)
+                  .describe('Directional stance toward this person, e.g. "hate", "resentful", "wary", "indifferent", "respectful", "warm", "fond", "loyal", "infatuated", "in love" (empty string removes)'),
+                note: z.string().trim().max(240).optional().describe("Short private reason or nuance behind this stance"),
+              })
+              .strict(),
+            z.null(),
+          ]),
+        )
+        .optional()
+        .describe("Private directional feelings toward specific people (PC, fellow companions, recurring NPCs), merged with existing bonds. Pass null or empty stance to remove an entry. Kept hidden from the player-facing Party Sheet and isolated to this companion's own subagent."),
       journal: z.string().max(4000).optional().describe("Private first-person subjective memory (what this companion witnessed, suspects, trusts, or fears — even mistaken theories). Saved at checkpoints and fed ONLY back to this companion's isolated subagent."),
     }).strict(),
   },
-  async ({ name, voice, quirks, motivation, bondToPlayer, journal }) => {
+  async ({ name, voice, quirks, motivation, bondToPlayer, bonds, journal }) => {
     const character = loadOrThrow(name)
-    const persona = character.setPersona({ voice, quirks, motivation, bondToPlayer, journal })
+    const persona = character.setPersona({ voice, quirks, motivation, bondToPlayer, bonds, journal })
     saveAndSync(character)
     let warning: string | undefined
     if (campaignExists()) {
@@ -3891,7 +3912,7 @@ server.registerPrompt(
   () =>
     userMessage(
       "Save a clean checkpoint so I can continue this campaign in a fresh conversation:\n" +
-        "1. If active companion subagents are running, message each one in parallel asking for a brief 3–5 bullet first-person private journal (what they personally witnessed, who they trust or suspect, what they think is going on — right or wrong — and what worries them next) and save each reply with character_set_persona (journal).\n" +
+        "1. If active companion subagents are running, message each one in parallel asking for (a) a brief 3–5 bullet first-person private journal (what they personally witnessed, who they trust or suspect, what they think is going on, right or wrong, and what worries them next) and (b) their current private directional bonds toward each party member and notable NPC (stance such as hate/resentful/wary/indifferent/respectful/warm/fond/loyal/infatuated/in love plus a short private note), and save both privately with character_set_persona (journal, bonds). Never reveal private bonds or journals to the player.\n" +
         "2. Sync any changed NPCs (upsert_npc, keeping nameKnown: false for unintroduced strangers), quests (upsert_quest), locations (upsert_location), secrets (add_secret/reveal_secret), companion personas (character_set_persona), Harptos time/weather (set_time/advance_time), and World Map party position or new pins (upsert_map_pin/travel_to).\n" +
         "3. Call close_session with: a crisp recap, an updated summary, sceneAnchor (exact current spot, time of day, hidden gear, active constraints), voiceNotes (new or refined speech quirks for NPCs/companions), relationships (evolving party & NPC dynamics), openPromises (active informal promises/standing orders), and chaosDelta if the session shifted control.\n" +
         "4. Confirm in a few lines what was saved (no DM secrets) so I know it's safe to start a fresh chat.",

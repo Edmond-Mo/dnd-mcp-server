@@ -252,7 +252,29 @@ test("complete render: true renders once nobody else is left, and only then", ()
 
 test("companionBootstrapPacket includes subjective persona.journal, blocks player characters, and exports strict no-tools prompt", () => {
   const c = companion()
-  c.setPersona({ journal: "- I think the ferryman is lying about the fog.\n- Kai took a hard hit last night." })
+  c.setPersona({
+    journal: "- I think the ferryman is lying about the fog.\n- Kai took a hard hit last night.",
+    bonds: {
+      Kai: { stance: "loyal", note: "Kept his word at the dock." },
+      "Lassie Vale": { stance: "wary", note: "Hides too much about her past." },
+    },
+  })
+  // Partial update merges case-insensitively without clobbering other bonds, and null removes an entry.
+  c.setPersona({
+    bonds: {
+      "lassie vale": { stance: "warm", note: "Pulled me clear of the mire." },
+      "Old Ferryman": { stance: "resentful" },
+    },
+  })
+  assert.deepEqual(c.persona?.bonds, {
+    Kai: { stance: "loyal", note: "Kept his word at the dock." },
+    "lassie vale": { stance: "warm", note: "Pulled me clear of the mire." },
+    "Old Ferryman": { stance: "resentful" },
+  })
+  c.setPersona({ bonds: { "old ferryman": null } })
+  assert.equal(c.persona?.bonds?.["Old Ferryman"], undefined)
+  assert.equal(c.persona?.bonds?.Kai?.stance, "loyal")
+
   const boot = companionBootstrapPacket(c, {
     partyRoster: [{ name: "Kai", role: "Player Character" }, { name: "Lassie Vale", role: "Wizard companion" }],
     publicPremise: "A misty fen village with missing livestock.",
@@ -260,11 +282,13 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
   })
   assert.equal(boot.character.name, c.name)
   assert.deepEqual(boot.partyRoster, [{ name: "Kai", role: "Player Character" }, { name: "Lassie Vale", role: "Wizard companion" }])
+  assert.equal(boot.character.persona?.bonds?.["lassie vale"]?.stance, "warm")
   assert.match(boot.character.persona?.journal ?? "", /ferryman is lying/)
   assert.equal(boot.publicPremise, "A misty fen village with missing livestock.")
   assert.equal(boot.sceneAnchor, "Standing outside the weathered tavern porch at dawn.")
   assert.match(persistentCompanionSystemPrompt, /NEVER call any tools/i)
   assert.match(persistentCompanionSystemPrompt, /fellow party companions publicly say and do/i)
+  assert.match(persistentCompanionSystemPrompt, /\[BOND_SHIFT:/)
   assert.ok(persistentCompanionSystemPrompt.includes(companionAntiSlopRules))
   assert.ok(companionInstructions.includes(companionAntiSlopRules))
   assert.match(companionAntiSlopRules, /DISTRUST CORRECTION-SHAPED PROSE/)

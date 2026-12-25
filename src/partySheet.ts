@@ -1154,9 +1154,9 @@ function buildPartyCharacter(
   manifest: PortraitManifest | null,
 ): PartySheetCharacter {
   const rawSheet = characterView(character)
-  // Keep a companion's private subjective journal out of the player-facing Party Sheet payload.
+  // Keep a companion's private subjective journal and directional bonds out of the player-facing Party Sheet payload.
   const sheet = rawSheet.persona
-    ? { ...rawSheet, persona: { ...rawSheet.persona, journal: undefined } }
+    ? { ...rawSheet, persona: { ...rawSheet.persona, journal: undefined, bonds: undefined } }
     : rawSheet
   const effectiveScores = character.effectiveAbilityScores()
   const abilityModifiers = Object.fromEntries(
