@@ -23,22 +23,26 @@ import {
   findClass2024,
   findEquipment2024,
   findFeat2024,
+  findHazard2024,
   findMagicItem2024,
   findSpecies2024,
   findSpell2024,
   findSubclass2024,
+  findTrap2024,
   findWeapon2024,
   listBackgrounds2024,
   listClasses2024,
   listEquipment2024,
   listFeats2024,
+  listHazards2024,
   listMagicItems2024,
   listSpecies2024,
   listSpells2024,
   listSubclasses2024,
+  listTraps2024,
   listWeapons2024,
 } from "./srd2024.js"
-import { findBBEG, findLocation, findNPC, findQuestHook, listBBEGs, listLocations, listNPCs, listQuestHooks } from "./lore.js"
+import { findBBEG, findGlossary, findLocation, findNPC, findQuestHook, listBBEGs, listGlossary, listLocations, listNPCs, listQuestHooks } from "./lore.js"
 import { findSeedPreview, listCampaignSeeds } from "./campaignSeed.js"
 
 export type Ruleset = "2014" | "2024"
@@ -68,6 +72,8 @@ const SRD: Record<string, Partial<Record<Ruleset, CategorySource>>> = {
   weapon: { "2024": { find: findWeapon2024, list: listWeapons2024 } },
   armor: { "2024": { find: findArmor2024, list: listArmorNames2024 } },
   spell: { "2024": { find: findSpell2024, list: listSpells2024 } },
+  trap: { "2024": { find: findTrap2024, list: listTraps2024 } },
+  hazard: { "2024": { find: findHazard2024, list: listHazards2024 } },
 }
 
 export const SRD_CATEGORIES = Object.keys(SRD) as [string, ...string[]]
@@ -97,8 +103,8 @@ export function srdList(category: string, ruleset?: Ruleset, limit = 100, offset
   return { ruleset: chosen, total: all.length, offset, entries: all.slice(offset, offset + limit) }
 }
 
-/** Lore kinds; campaign_seed is the premise gallery start_campaign seeds from. */
-export const LORE_KINDS = ["npc", "location", "quest_hook", "bbeg", "campaign_seed"] as const
+/** Lore kinds; campaign_seed is the premise gallery start_campaign seeds from; glossary holds local setting/canon reference entries. */
+export const LORE_KINDS = ["npc", "location", "quest_hook", "bbeg", "campaign_seed", "glossary"] as const
 export type LoreKind = (typeof LORE_KINDS)[number]
 
 const LORE: Record<LoreKind, { list: () => Array<{ name?: string; id?: string; description?: string; teaser?: string }>; find: (name: string) => unknown }> = {
@@ -107,6 +113,7 @@ const LORE: Record<LoreKind, { list: () => Array<{ name?: string; id?: string; d
   quest_hook: { list: listQuestHooks, find: findQuestHook },
   bbeg: { list: listBBEGs, find: findBBEG },
   campaign_seed: { list: listCampaignSeeds, find: findSeedPreview },
+  glossary: { list: listGlossary, find: findGlossary },
 }
 
 const firstSentence = (text: string) => (text.match(/^.*?[.!?](\s|$)/)?.[0] ?? text).trim()

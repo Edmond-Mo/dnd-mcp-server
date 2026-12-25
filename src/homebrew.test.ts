@@ -858,4 +858,37 @@ describe("homebrew feats and spells", () => {
       fs.rmSync(srd.overridesDir, { recursive: true, force: true })
     }
   })
+
+  test("homebrew traps, hazards, and lore glossary integrate with srd_lookup/srd_list and lore_list/lore_find", async () => {
+    const { loreFind, loreList, srdList } = await import("./catalog.js")
+    addHomebrew("trap", {
+      name: "Spiked Pit",
+      severity: "Deadly Trap (Levels 1–4)",
+      trigger: "A creature moves onto the pit cover",
+      duration: "Instantaneous",
+      desc: "The cover gives way and the target falls 10 feet onto iron spikes.",
+      detect_and_disarm: "DC 15 Perception to spot; wedge open with an Iron Spike.",
+    })
+    addHomebrew("hazard", {
+      name: "Green Slime",
+      severity: "Deadly Hazard (Levels 1–4)",
+      desc: "Acidic slime clings to walls and ceilings, dealing 1d10 Acid damage.",
+    })
+    addHomebrew("glossary", {
+      name: "Elminster",
+      description: "The Sage of Shadowdale and Chosen of Mystra.",
+      source: "DMG 2024",
+    })
+    assert.equal((srdLookup("trap", "spiked pit") as { name: string }).name, "Spiked Pit")
+    assert.ok((srdList("trap").entries as string[]).includes("Spiked Pit"))
+    assert.equal((srdLookup("hazard", "green slime") as { name: string }).name, "Green Slime")
+    assert.ok((srdList("hazard").entries as string[]).includes("Green Slime"))
+    assert.equal((loreFind("glossary", "elminstr") as { name: string }).name, "Elminster")
+    assert.equal(loreList("glossary").total, 1)
+    removeHomebrew("trap", "Spiked Pit")
+    removeHomebrew("hazard", "Green Slime")
+    removeHomebrew("glossary", "Elminster")
+    assert.equal(srdList("trap").total, 0)
+    assert.equal(loreList("glossary").total, 0)
+  })
 })

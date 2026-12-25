@@ -128,7 +128,7 @@ import {
 } from "./srd.js"
 import { ALWAYS_LOAD, toolAnnotations } from "./toolMeta.js"
 import { LORE_KINDS, SRD_CATEGORIES, loreFind, loreList, srdList, srdLookup } from "./catalog.js"
-import { HOMEBREW_KINDS, type HomebrewKind, addHomebrew, armorInput, backgroundInput, featInput, isCharacterKind, itemInput, monsterInput, removeHomebrew, speciesInput, spellInput, subclassInput, weaponInput } from "./homebrew.js"
+import { HOMEBREW_KINDS, type HomebrewKind, addHomebrew, armorInput, backgroundInput, featInput, glossaryInput, hazardInput, isCharacterKind, itemInput, monsterInput, removeHomebrew, speciesInput, spellInput, subclassInput, trapInput, weaponInput } from "./homebrew.js"
 import { attackLine, checkLine, conditionsText, d20Text, damageText, deathSaveLine, encounterCheckLine, hoardLine, hpText, lootAllLine, lootLine, oracleLine, rollText, turnLine } from "./summary.js"
 import { assertWanderers, npcPicks, rollEncounter, rollNPC } from "./randomTables.js"
 import { TEMPOS, afterFight, encounterClockView, newClock } from "./encounterClock.js"
@@ -2881,6 +2881,9 @@ const HOMEBREW_TOOLS: Array<{ kind: HomebrewKind; schema: z.AnyZodObject; unlock
   { kind: "background", schema: backgroundInput, unlocks: "create_character_from_srd takes it as background (its ability score choices, skills, tool, origin feat and A/B equipment, like an SRD background); srd_lookup/srd_list background show it (2024 rules only)" },
   { kind: "feat", schema: featInput, unlocks: "level_up_character and create_character_from_srd recognize it (including half-feat +1 ability increases parsed from benefits); srd_lookup/srd_list feat and Party Sheet tooltips show it (2024 rules only)" },
   { kind: "spell", schema: spellInput, unlocks: "character_spell, cast_spell (attack roll, save DC, damage dice & upcasting), rollSpells, srd_lookup/srd_list spell, and Party Sheet tooltips all use it (2024 rules only)" },
+  { kind: "trap", schema: trapInput, unlocks: "srd_lookup/srd_list trap serves its trigger, effect, detect/disarm DCs, and level scaling for DM dungeon encounters" },
+  { kind: "hazard", schema: hazardInput, unlocks: "srd_lookup/srd_list hazard serves its severity, save DC/effect, and scaling for DM exploration & combat encounters" },
+  { kind: "glossary", schema: glossaryInput, unlocks: "lore_list/lore_find glossary serves canonical setting/lore entries (e.g. Forgotten Realms figures, places, and factions)" },
 ]
 
 server.registerTool(
@@ -2943,7 +2946,7 @@ server.registerTool(
     description:
       "Browse the hand-authored lore library, one page at a time: names plus a one-sentence summary. Kinds: npc, location, quest_hook, " +
       "bbeg (villains and calamities, with GM-only true goals and escalation stages), campaign_seed (premises to start a campaign from -- " +
-      "pass a seed's name as start_campaign's seedId). These are reusable templates, separate from the live campaign: to bring an NPC or " +
+      "pass a seed's name as start_campaign's seedId), glossary (local canonical setting/lore glossary entries). These are reusable templates, separate from the live campaign: to bring an NPC or " +
       "location into the story, add it with upsert_npc/upsert_location.",
     inputSchema: z.object({
       kind: z.enum(LORE_KINDS).describe("Which part of the library"),

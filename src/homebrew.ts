@@ -14,24 +14,34 @@ import { CP_PER_UNIT, MAX_COMBATANT_XP, homebrewDir, srdFileFor, srdSlugify } fr
 import { listCharacters } from "./characterStore.js"
 import { abilityKeyFromName, baseArmor, baseWeaponProfile, findSpeciesHPTrait, itemMechanicsSchema, listClasses2024, parseEquipmentChoice, parseHPIncreaseTrait, parseSizeCategory, parseSpeedFeet } from "./srd2024.js"
 
-export const HOMEBREW_KINDS = ["monster", "weapon", "armor", "item", "subclass", "species", "background", "feat", "spell"] as const
+export const HOMEBREW_KINDS = ["monster", "weapon", "armor", "item", "subclass", "species", "background", "feat", "spell", "trap", "hazard", "glossary"] as const
 export type HomebrewKind = (typeof HOMEBREW_KINDS)[number]
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 /** Every SRD folder (either rulebook) a homebrew name must not collide with. Weapons, armor and items share one list, since weapon/armor lookups read homebrew magic items too. */
 const ITEM_FOLDERS = ["srd/equipment", "srd/magic-items", "srd2024/equipment", "srd2024/weapons", "srd2024/armor", "srd2024/magic-items"]
-/** Kinds saved in the 2024 SRD shape, each in its own homebrew folder named like its srd2024/ folder. */
+/** Kinds saved in the 2024 SRD shape (or dedicated local reference folders), each under homebrew/<folder>/. */
 const SRD2024_KINDS: Partial<Record<HomebrewKind, string>> = {
   subclass: "subclasses",
   species: "species",
   background: "backgrounds",
   feat: "feats",
   spell: "spells",
+  trap: "traps",
+  hazard: "hazards",
+  glossary: "glossary",
 }
 /** Subclasses, species and backgrounds: sheet-identity kinds refused for removal while a character uses them. */
 const CHARACTER_KINDS: Partial<Record<HomebrewKind, string>> = { subclass: "subclasses", species: "species", background: "backgrounds" }
 export const isCharacterKind = (kind: HomebrewKind) => Boolean(CHARACTER_KINDS[kind])
-const srdFolders = (kind: HomebrewKind) => (kind === "monster" ? ["srd/monsters"] : SRD2024_KINDS[kind] ? [`srd2024/${SRD2024_KINDS[kind]}`] : ITEM_FOLDERS)
+const srdFolders = (kind: HomebrewKind) =>
+  kind === "monster"
+    ? ["srd/monsters"]
+    : kind === "trap" || kind === "hazard" || kind === "glossary"
+      ? []
+      : SRD2024_KINDS[kind]
+        ? [`srd2024/${SRD2024_KINDS[kind]}`]
+        : ITEM_FOLDERS
 /** Homebrew folders (the names srd/ uses, so srd.ts reads both alike). A weapon, armor or item with a rarity is a magic item. */
 const ITEM_HOMEBREW_FOLDERS = ["equipment", "magic-items"]
 
@@ -276,6 +286,38 @@ export const spellInput = z
   })
   .passthrough()
 
+/** A dungeon trap reference entry (srd_lookup trap / srd_list trap). */
+export const trapInput = z
+  .object({
+    name: z.string().trim().min(1),
+    severity: z.string().default(""),
+    trigger: z.string().default(""),
+    duration: z.string().default(""),
+    desc: z.string().trim().min(1),
+    detect_and_disarm: z.string().default(""),
+    higher_levels: z.string().default(""),
+  })
+  .passthrough()
+
+/** An environmental hazard reference entry (srd_lookup hazard / srd_list hazard). */
+export const hazardInput = z
+  .object({
+    name: z.string().trim().min(1),
+    severity: z.string().default(""),
+    desc: z.string().trim().min(1),
+    higher_levels: z.string().default(""),
+  })
+  .passthrough()
+
+/** A canonical lore glossary entry (lore_list glossary / lore_find glossary). */
+export const glossaryInput = z
+  .object({
+    name: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    source: z.string().optional(),
+  })
+  .passthrough()
+
 const INPUT: Record<HomebrewKind, z.AnyZodObject> = {
   monster: monsterInput,
   weapon: weaponInput,
@@ -286,6 +328,9 @@ const INPUT: Record<HomebrewKind, z.AnyZodObject> = {
   background: backgroundInput,
   feat: featInput,
   spell: spellInput,
+  trap: trapInput,
+  hazard: hazardInput,
+  glossary: glossaryInput,
 }
 
 /** Passthrough keeps unknown keys, and weapon/armor readers act on these ones, so they must come in through the tool that checks them. */

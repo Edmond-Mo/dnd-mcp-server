@@ -4,6 +4,7 @@ import path from "path"
 import { readJson } from "./atomicWrite.js"
 import { fileURLToPath } from "url"
 import { fuzzyMatch } from "./fuzzyMatch.js"
+import { byName, readHomebrew } from "./srd.js"
 import type { CampaignTone } from "./campaignTone.js"
 
 const loreDir = path.join(
@@ -131,6 +132,20 @@ export function findQuestHook(name: string): LoreQuestHook {
 
 export function listBBEGs(): LoreBBEG[] {
   return readCategory<LoreBBEG>("bbegs.json")
+}
+
+export interface LoreGlossaryEntry {
+  name: string
+  description: string
+  source?: string
+}
+
+export function listGlossary(): LoreGlossaryEntry[] {
+  return readHomebrew<LoreGlossaryEntry>("glossary").sort(byName)
+}
+
+export function findGlossary(name: string): LoreGlossaryEntry {
+  return findByName(listGlossary(), name, "glossary entry")
 }
 
 export function findBBEG(name: string): LoreBBEG {

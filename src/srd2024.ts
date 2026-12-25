@@ -11,6 +11,7 @@ import { fileURLToPath } from "url"
 import { z } from "zod"
 import type { Ability } from "./character.js"
 import { readJson } from "./atomicWrite.js"
+import { fuzzyMatch } from "./fuzzyMatch.js"
 import { byName, findResourceIn, homebrewMark, isWeapon, nameAndRarity, readCategory, readHomebrew, srdFileFor, srdSlugify, type RarityEntry } from "./srd.js"
 
 const srd2024Dir = path.join(
@@ -511,6 +512,34 @@ export function listBackgrounds2024(): string[] {
 /** Names only, so homebrew weapons are listed but unmarked here; their lookup carries the mark. */
 export function listWeapons2024(): string[] {
   return [...listResourceNames("weapons"), ...homebrewWeapons().map(w => w.name)].sort()
+}
+
+/** Looks up a local/homebrew-only 2024 category (such as traps or hazards) by exact slug or fuzzy match. */
+function findHomebrewOnly(category: string, label: string, name: string): unknown {
+  const entries = readHomebrew<{ name: string }>(category)
+  const slug = srdSlugify(name)
+  const bySlug = new Map(entries.map(e => [srdSlugify(e.name), e]))
+  const exact = bySlug.get(slug)
+  if (exact) return exact
+  const match = fuzzyMatch(slug, [...bySlug.keys()])
+  if (match) return bySlug.get(match)!
+  throw new Error(`${label} "${name}" not found`)
+}
+
+export function findTrap2024(name: string): unknown {
+  return findHomebrewOnly("traps", "Trap", name)
+}
+
+export function listTraps2024(): string[] {
+  return readHomebrew<{ name: string }>("traps").map(t => t.name).sort()
+}
+
+export function findHazard2024(name: string): unknown {
+  return findHomebrewOnly("hazards", "Hazard", name)
+}
+
+export function listHazards2024(): string[] {
+  return readHomebrew<{ name: string }>("hazards").map(h => h.name).sort()
 }
 
 /** Names only, so homebrew subclasses are listed but unmarked here; their lookup carries the mark. */
