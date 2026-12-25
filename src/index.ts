@@ -42,7 +42,7 @@ import {
   startCampaign,
   switchCampaign,
 } from "./campaignStore.js"
-import { Character, characterSummary, hasSkill, validateExpertise } from "./character.js"
+import { ALIGNMENT_PRESETS, Character, characterSummary, hasSkill, validateExpertise } from "./character.js"
 import { addSheetSpell, syncSpellSlots } from "./spellcasting.js"
 import { buyItem, sellItem } from "./shop.js"
 import { addItemFromCatalog, withArmorRefresh, buildCharacterFromSRD, classFeatureProgressionsAtLevel, levelUpTo, resolveLevelUp, resolveHitDieSize, setWeaponMasteries } from "./characterBuilder.js"
@@ -210,7 +210,7 @@ const server = new McpServer(
       "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight; pass visibleGear for notable observable enemy armor/weapons on ad-hoc foes), then immediately infer kind/size/theme from the scene and call encounter_generate_map yourself so the player's Battle Map opens ready to play (never ask the player to pick a map; use encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog as the fight unfolds, and encounter_reveal_intel when a player succeeds on a Study check or feature like Know Your Enemy to unlock enemy AC, speed, defenses, traits, or notes on the Battle Map), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), add_condition / remove_condition for SRD conditions AND active combat buffs/debuffs (Bless, Shield of Faith, Dodging, Bane, Hex, Vexed, Sapped, etc., with roundsRemaining), next_turn to " +
         "advance, get_encounter for state; a downed hero's turn is character_death_save; loot_creature target: \"all\" searches the bodies; end_encounter awards XP (its chaosDelta and logText replace set_campaign chaos and add_log_entry calls). award_xp pays XP for wins that " +
         "weren't fights (a bypassed fight, a milestone, a hard social win). apply_damage, heal, add_condition and remove_condition take a combatant or a saved character, in a fight or not. Characters -- character_* " +
-        "for checks, saves, rests, items; level_up_character when a reply says readyToLevel. Campaign memory -- " +
+        "for checks, saves, rests, items, and character_alignment for each character's dynamic 2-axis Law/Chaos × Good/Evil compass (seeded from initial sentiments and shifted on meaningful moral/ethical deeds, feeding naturally into companion reactions and private bonds); level_up_character when a reply says readyToLevel. Campaign memory -- " +
         "upsert_quest, upsert_npc (give NPCs a motive) and upsert_location (remove: true deletes); add_log_entry; add_secret/reveal_secret for truths the party hasn't " +
         "found; set_time / advance_time track the Forgotten Realms Calendar of Harptos (year DR, month/festival, day, hour, season, weather; party rests auto-advance when set); upsert_map / upsert_map_pin / upsert_map_route / travel_to / get_world_map manage pointcrawl world/region/local/dungeon exploration maps with optional custom map art in campaigns/<slug>/maps/ and auto-advance Harptos time on travel; close_session when the player stops or says \"checkpoint\" (update NPCs/quests/locations/secrets first, then pass recap, summary, sceneAnchor, voiceNotes, relationships, openPromises, and optional chaosDelta so a new conversation resumes seamlessly); set_campaign for session zero (stakes, lines, veils, setting) and pacing. Rules -- srd_lookup/srd_list. Story material -- lore_list/lore_find; roll_npc for a stranger and roll_encounter for a fight, instead of inventing them; generate_companion makes a party companion (fromNpc for a campaign NPC joining); encounter_check (pass type or location only when the place calls for something other than the campaign's wanderers) at each travel watch, exploration turn or rest decides whether a wandering encounter happens. A yes/no " +
         "question about the world that no rule answers -- oracle, instead of choosing yourself; set_campaign chaos at scene ends (+1 if the " +
@@ -973,6 +973,69 @@ server.registerTool(
       }
     }
     return json({ name, persona, ...(warning ? { warning } : {}) })
+  },
+)
+
+server.registerTool(
+  "character_alignment",
+  {
+    title: "Set or shift a character's 2-axis alignment",
+    description:
+      "Track a character's dynamic 2-axis alignment (-100..+100 on Law/Chaos and Good/Evil, deriving the classic 9-alignment label). " +
+      "Use `preset` and/or exact `lawChaos`/`goodEvil` to initialize a baseline from initial sentiments, OR pass `lawDelta`/`goodDelta` with `reason` to shift dynamically after meaningful in-play deeds (minor ±3..6, notable ±8..15, defining ±18..25). " +
+      "Updates the live Party Sheet compass automatically and feeds into companion reactions and private directional bonds. Do not mix baseline set fields with delta shift fields in one call.",
+    inputSchema: z.object({
+      name: z.string().describe("Name of the character"),
+      preset: z.enum(ALIGNMENT_PRESETS).optional().describe("Initialize baseline from a classic 9-alignment preset (sets ±55 / 0)"),
+      lawChaos: z.number().int().min(-100).max(100).optional().describe("Set exact Law/Chaos coordinate (-100 Pure Chaos .. 0 Neutral .. +100 Pure Law)"),
+      goodEvil: z.number().int().min(-100).max(100).optional().describe("Set exact Good/Evil coordinate (-100 Pure Evil .. 0 Neutral .. +100 Pure Good)"),
+      lawDelta: z.number().int().min(-50).max(50).optional().describe("Dynamic shift along Law/Chaos (+ toward Lawful, - toward Chaotic)"),
+      goodDelta: z.number().int().min(-50).max(50).optional().describe("Dynamic shift along Good/Evil (+ toward Good, - toward Evil)"),
+      reason: z.string().trim().min(3).max(200).optional().describe("Short description of the deed or sentiment (required when shifting)"),
+    }).strict(),
+  },
+  async ({ name, preset, lawChaos, goodEvil, lawDelta, goodDelta, reason }) => {
+    const isSet = preset !== undefined || lawChaos !== undefined || goodEvil !== undefined
+    const isShift = lawDelta !== undefined || goodDelta !== undefined
+    if (isSet && isShift) throw new Error("Pass either baseline fields (preset/lawChaos/goodEvil) OR shift deltas (lawDelta/goodDelta), not both.")
+    if (!isSet && !isShift) throw new Error("Pass preset/lawChaos/goodEvil to set alignment, or lawDelta/goodDelta with reason to shift it.")
+
+    const character = loadOrThrow(name)
+    let at: string | undefined
+    if (campaignExists()) {
+      const clock = loadCampaign().worldClock
+      if (clock) {
+        const wc = worldClockView(clock)
+        at = wc.festival ? `${wc.festival}, ${wc.year} ${wc.era}` : `${wc.day} ${wc.month}, ${wc.year} ${wc.era}`
+      }
+    }
+
+    if (isSet) {
+      const summary = character.setAlignment({ preset, lawChaos, goodEvil, reason, at })
+      saveAndSync(character)
+      return reply(
+        `${character.name} alignment set to ${summary.label} (Law/Chaos ${summary.lawChaos >= 0 ? "+" : ""}${summary.lawChaos}, Good/Evil ${summary.goodEvil >= 0 ? "+" : ""}${summary.goodEvil})`,
+        { name: character.name, alignment: summary },
+      )
+    }
+
+    if (!reason) throw new Error("reason is required when shifting alignment.")
+    const result = character.shiftAlignment({ lawDelta, goodDelta, reason, at })
+    saveAndSync(character)
+    const parts: string[] = []
+    if (result.after.lawChaos !== result.before.lawChaos) {
+      const d = result.after.lawChaos - result.before.lawChaos
+      parts.push(`Law/Chaos ${d > 0 ? "+" : ""}${d}`)
+    }
+    if (result.after.goodEvil !== result.before.goodEvil) {
+      const d = result.after.goodEvil - result.before.goodEvil
+      parts.push(`Good/Evil ${d > 0 ? "+" : ""}${d}`)
+    }
+    const boundaryNote = result.crossedBoundary ? ` (shifted from ${result.before.label} to ${result.after.label})` : ""
+    return reply(
+      `${character.name} alignment: ${parts.join(", ")} -> ${result.after.label}${boundaryNote}`,
+      { name: character.name, ...result },
+    )
   },
 )
 

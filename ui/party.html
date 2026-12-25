@@ -236,6 +236,48 @@
   /* Hero dossier layout */
   .hero-flex { display: flex; flex-direction: row; gap: 20px; align-items: flex-start; }
   .hero-portrait-col { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .align-compass-card {
+    width: 176px; padding: 7px 9px; display: flex; flex-direction: column; gap: 5px;
+    border-radius: 9px;
+  }
+  .align-compass-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+  }
+  .align-compass-label {
+    font-size: 12px; font-weight: 700; color: var(--primary); line-height: 1.2;
+  }
+  .align-grid-wrap {
+    position: relative; width: 100%; height: 66px; border-radius: 6px; overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+    background: color-mix(in srgb, var(--background) 88%, var(--card));
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  }
+  .align-cell {
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+    border-right: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+    user-select: none;
+  }
+  .align-cell:nth-child(3n) { border-right: 0; }
+  .align-cell:nth-child(n+7) { border-bottom: 0; }
+  .align-cell.is-active {
+    background: color-mix(in srgb, var(--primary) 20%, transparent);
+    color: var(--primary); font-weight: 700;
+  }
+  .align-dot {
+    position: absolute; width: 9px; height: 9px; border-radius: 999px;
+    transform: translate(-50%, -50%);
+    background: var(--primary);
+    border: 1.5px solid #fff7e6;
+    box-shadow: 0 0 0 2px rgba(15, 18, 24, 0.72), 0 0 8px var(--primary);
+    pointer-events: none;
+    transition: left 260ms ease, top 260ms ease;
+  }
+  .align-axes-foot {
+    display: flex; justify-content: space-between; font-size: 9.5px; color: var(--muted-foreground);
+  }
   .hero-bio-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   @media (max-width: 660px) {
     .hero-flex { flex-direction: column; align-items: center; }
@@ -619,7 +661,7 @@
     background: color-mix(in srgb, var(--background) 85%, var(--card));
     border: 1px solid var(--border); color: var(--muted-foreground);
   }
-  .tip-body { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--card-border); color: var(--foreground); font-size: 11.5px; line-height: 1.5; }
+  .tip-body { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--card-border); color: var(--foreground); font-size: 11.5px; line-height: 1.5; white-space: pre-line; }
 </style>
 </head>
 <body>
@@ -1831,6 +1873,55 @@
       meta: [`${Math.floor((s.effectiveSpeed ?? 30) / 5)} squares per turn`, `Passive Perception ${m.passivePerception}`],
     })
     const itemTooltips = m.itemTooltips || {}
+    const align = s.alignmentSummary || null
+    const alignTip = align
+      ? regTip({
+          title: `Alignment: ${align.label}`,
+          subtitle: `Law/Chaos ${fmtMod(align.lawChaos)} (${align.lawLabel}) · Good/Evil ${fmtMod(align.goodEvil)} (${align.moralLabel})`,
+          meta: [
+            "Law (+100) ↔ Chaos (-100)",
+            "Good (+100) ↔ Evil (-100)",
+          ],
+          body: align.history && align.history.length
+            ? "Recent shifts:\n" + align.history.slice(-4).reverse().map(h => {
+                const deltas = [
+                  h.lawDelta ? `L ${fmtMod(h.lawDelta)}` : "",
+                  h.goodDelta ? `G ${fmtMod(h.goodDelta)}` : "",
+                ].filter(Boolean).join(", ")
+                return `• ${h.at ? `${h.at}: ` : ""}${h.reason}${deltas ? ` (${deltas})` : ""}`
+              }).join("\n")
+            : "Shifts dynamically based on meaningful moral and ethical choices.",
+        })
+      : ""
+
+    const alignCompassHtml = align
+      ? (() => {
+          const cells = [
+            ["LG", "Lawful Good"], ["NG", "Neutral Good"], ["CG", "Chaotic Good"],
+            ["LN", "Lawful Neutral"], ["TN", "True Neutral"], ["CN", "Chaotic Neutral"],
+            ["LE", "Lawful Evil"], ["NE", "Neutral Evil"], ["CE", "Chaotic Evil"],
+          ]
+          // Classic 3x3 D&D layout: Lawful (+100) left -> Chaotic (-100) right; Good (+100) top -> Evil (-100) bottom
+          const xPct = Math.max(6, Math.min(94, Math.round(((100 - align.lawChaos) / 200) * 100)))
+          const yPct = Math.max(8, Math.min(92, Math.round(((100 - align.goodEvil) / 200) * 100)))
+          return `
+            <div class="dnd-inset align-compass-card has-tip" ${alignTip}>
+              <div class="align-compass-head">
+                <span class="eyebrow" style="font-size:9px;">Alignment</span>
+                <span class="font-dnd align-compass-label">${esc(align.label)}</span>
+              </div>
+              <div class="align-grid-wrap" aria-label="2-axis alignment compass: ${esc(align.label)}">
+                ${cells.map(([abbr, full]) => `<span class="align-cell ${align.label === full ? "is-active" : ""}">${abbr}</span>`).join("")}
+                <span class="align-dot" style="left:${xPct}%;top:${yPct}%;"></span>
+              </div>
+              <div class="align-axes-foot font-mono">
+                <span>L/C ${fmtMod(align.lawChaos)}</span>
+                <span>G/E ${fmtMod(align.goodEvil)}</span>
+              </div>
+            </div>
+          `
+        })()
+      : ""
 
     return `
       <!-- Hero Dossier: Class-Framed Upper Portrait + Vitals -->
@@ -1854,6 +1945,7 @@
               ${classFrameOrnament(theme.key)}
             </button>
             <div class="eyebrow" style="text-align:center;">${esc(theme.crest)}</div>
+            ${alignCompassHtml}
           </div>
 
           <div class="hero-bio-col">
@@ -1862,6 +1954,7 @@
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;">
                   <h2 class="font-dnd hero-name">${esc(s.name)}</h2>
                   <span class="badge pill">${s.isPlayerCharacter ? "Player Character" : "Companion"}</span>
+                  ${align ? `<span class="badge pill has-tip" ${alignTip}>${esc(align.label)}</span>` : ""}
                   ${s.hasInspiration ? `<span class="badge pill primary has-tip" ${regTip({ title: "Heroic Inspiration", subtitle: "Active", body: "Expend to reroll any d20 Test immediately after rolling." })}>★ Heroic Inspiration</span>` : ""}
                   ${m.readyToLevel ? `<span class="badge pill good">▲ Ready to Level</span>` : ""}
                   ${(s.concentration || s.concentratingOn) ? `<span class="badge pill has-tip" ${regTip({ title: `Concentrating: ${s.concentration || s.concentratingOn}`, subtitle: "Active Concentration", body: "Taking damage forces a CON saving throw (DC 10 or half damage taken)." })}>◎ ${esc(s.concentration || s.concentratingOn)}</span>` : ""}

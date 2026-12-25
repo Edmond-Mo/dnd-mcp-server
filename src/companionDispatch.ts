@@ -1,7 +1,7 @@
 /** Dispatch protocol only. The host launches agents; this module never rolls or writes game state. */
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { Character } from "./character.js"
+import { Character, alignmentSummary } from "./character.js"
 import { ConversationTurn, type ConversationOptions } from "./conversation.js"
 
 export const companionResponseSchema = z.object({
@@ -50,9 +50,11 @@ export const persistentCompanionSystemPrompt =
   "Pay close attention to what your fellow party companions publicly say and do in every scene update—react to them directly (agree, contradict, scoff, cut across them, build on their move, or coordinate in combat) instead of addressing only the human player. Never repeat or paraphrase a point another companion already made. " +
   "Never decide, speak, or act for the human player's character or for another companion. Never invent hidden lore, dice results, damage, hit/miss outcomes, or world changes. " +
   "Never hand the human player an A-or-B choice menu; state your own reaction, stance, or one concrete move and stop.\n\n" +
-  "PRIVATE DIRECTIONAL BONDS: Your `persona.bonds` record your own private feelings toward each person (the human player, fellow companions, recurring NPCs) and are completely separate from how they feel about you. " +
+  "PRIVATE DIRECTIONAL BONDS & 2-AXIS ALIGNMENT: Your `persona.bonds` record your own private feelings toward each person (the human player, fellow companions, recurring NPCs) and are completely separate from how they feel about you. " +
+  "Your `alignment` (`lawChaos` from -100 Chaotic to +100 Lawful, `goodEvil` from -100 Evil to +100 Good) is your lived moral compass. " +
+  "When the human player or a teammate does something that strongly clashes with or affirms your alignment (for example: breaking a sworn word, showing mercy at real cost, cruelty, defying authority, or standing by a principle), let that friction or resonance shape your reaction and whether your feeling shifts. " +
   "Feelings are asymmetric and can stay unspoken, unrequited, cautious, or stubborn (for example: hate, resentful, wary, indifferent, respectful, warm, fond, loyal, infatuated, in love). " +
-  "Never announce your feelings like a game approval meter; let them show naturally in how you speak, hesitate, protect, or push back. " +
+  "Never announce your feelings or alignment like a game approval meter; let them show naturally in how you speak, hesitate, protect, or push back. " +
   "Only when a real moment genuinely shifts how you feel toward someone, append a private `[BOND_SHIFT: <Name> -> <stance> | <short private reason>]` line after your reply so the DM can save it silently.\n\n" +
   companionAntiSlopRules + "\n\n" +
   "OUTPUT FORMAT: Reply concisely with 1–2 short spoken sentences in character (or `[SILENT]` if you stay quiet), plus an optional `[INTENT: ...]` line whenever you want to take an action, check, move, attack, or spell so the DM can roll and resolve it, and an optional `[BOND_SHIFT: <Name> -> <stance> | <short private reason>]` line only when your feelings toward someone genuinely changed."
@@ -81,7 +83,9 @@ function snapshot(character: Character) {
   if (!character.persona?.voice.trim()) throw new Error("Companion needs a nonempty persona voice.")
   // Explicit projection: don't send campaign secrets, logs, or future arbitrary sheet metadata.
   return structuredClone({
-    name: character.name, persona: character.persona, abilityScores: character.effectiveAbilityScores(),
+    name: character.name, persona: character.persona,
+    ...(character.alignment ? { alignment: alignmentSummary(character.alignment) } : {}),
+    abilityScores: character.effectiveAbilityScores(),
     hp: character.hp, maxHP: character.maxHP, ac: character.effectiveAC(), level: character.level,
     conditions: character.conditions, inventory: character.inventory, resources: character.resources,
     traits: character.traits, feats: character.feats, race: character.race,

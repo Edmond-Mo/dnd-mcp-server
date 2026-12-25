@@ -274,6 +274,7 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
   c.setPersona({ bonds: { "old ferryman": null } })
   assert.equal(c.persona?.bonds?.["Old Ferryman"], undefined)
   assert.equal(c.persona?.bonds?.Kai?.stance, "loyal")
+  c.setAlignment({ lawChaos: -42, goodEvil: 48, reason: "Fiercely independent but soft-hearted" })
 
   const boot = companionBootstrapPacket(c, {
     partyRoster: [{ name: "Kai", role: "Player Character" }, { name: "Lassie Vale", role: "Wizard companion" }],
@@ -281,6 +282,9 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
     sceneAnchor: "Standing outside the weathered tavern porch at dawn.",
   })
   assert.equal(boot.character.name, c.name)
+  assert.equal(boot.character.alignment?.label, "Chaotic Good")
+  assert.equal(boot.character.alignment?.lawChaos, -42)
+  assert.equal(boot.character.alignment?.goodEvil, 48)
   assert.deepEqual(boot.partyRoster, [{ name: "Kai", role: "Player Character" }, { name: "Lassie Vale", role: "Wizard companion" }])
   assert.equal(boot.character.persona?.bonds?.["lassie vale"]?.stance, "warm")
   assert.match(boot.character.persona?.journal ?? "", /ferryman is lying/)
@@ -289,6 +293,7 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
   assert.match(persistentCompanionSystemPrompt, /NEVER call any tools/i)
   assert.match(persistentCompanionSystemPrompt, /fellow party companions publicly say and do/i)
   assert.match(persistentCompanionSystemPrompt, /\[BOND_SHIFT:/)
+  assert.match(persistentCompanionSystemPrompt, /lived moral compass/i)
   assert.ok(persistentCompanionSystemPrompt.includes(companionAntiSlopRules))
   assert.ok(companionInstructions.includes(companionAntiSlopRules))
   assert.match(companionAntiSlopRules, /DISTRUST CORRECTION-SHAPED PROSE/)

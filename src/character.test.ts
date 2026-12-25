@@ -2426,3 +2426,37 @@ describe("level-up bookkeeping", () => {
     assert.equal(c.resources[0].current, 1);
   });
 });
+
+describe("2-axis dynamic alignment", () => {
+  test("initializes from preset or custom coordinates, shifts dynamically across quadrant boundaries, caps history, and round-trips JSON", () => {
+    const c = new Character({ name: "Compass Hero", abilityScores: { str: 10, dex: 12, con: 10, int: 12, wis: 14, cha: 10 }, maxHP: 10, ac: 12 });
+    assert.equal(c.alignment, undefined);
+
+    const init = c.setAlignment({ preset: "Lawful Good", reason: "Swore to protect the fen folk" });
+    assert.equal(init.label, "Lawful Good");
+    assert.equal(init.lawChaos, 55);
+    assert.equal(init.goodEvil, 55);
+    assert.equal(init.history.length, 1);
+
+    // Shift Law down by 30 (55 -> 25): crosses from Lawful Good into Neutral Good
+    const s1 = c.shiftAlignment({ lawDelta: -30, reason: "Bribed the watch to slip past curfew", at: "15 Uktar, 1492 DR" });
+    assert.equal(s1.crossedBoundary, true);
+    assert.equal(s1.before.label, "Lawful Good");
+    assert.equal(s1.after.label, "Neutral Good");
+    assert.equal(s1.after.lawChaos, 25);
+    assert.equal(s1.after.goodEvil, 55);
+
+    // Clamping at ±100 and capping history at 10
+    for (let i = 0; i < 12; i++) {
+      c.shiftAlignment({ lawDelta: -20, goodDelta: -20, reason: `Dark turn ${i}` });
+    }
+    assert.equal(c.alignment?.lawChaos, -100);
+    assert.equal(c.alignment?.goodEvil, -100);
+    assert.equal(c.alignment?.history?.length, 10);
+
+    // Validation & JSON round-trip
+    assert.throws(() => c.shiftAlignment({ reason: "No delta" }), /non-zero/);
+    const reloaded = Character.fromJSON(JSON.parse(JSON.stringify(c.toJSON())));
+    assert.deepEqual(reloaded.alignment, c.alignment);
+  });
+});

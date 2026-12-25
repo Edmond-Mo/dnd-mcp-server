@@ -285,6 +285,87 @@ export type WeaponKind = "melee weapon" | "ranged weapon"
  * lets the DM dispatch a subagent to voice this character distinctly rather than generically.
  * A companion Character carries one; the human player's own Character simply omits it.
  */
+/** The nine classic D&D alignments derived from the 2-axis Law/Chaos × Good/Evil tracker. */
+export const ALIGNMENT_PRESETS = [
+  "Lawful Good",
+  "Neutral Good",
+  "Chaotic Good",
+  "Lawful Neutral",
+  "True Neutral",
+  "Chaotic Neutral",
+  "Lawful Evil",
+  "Neutral Evil",
+  "Chaotic Evil",
+] as const
+export type AlignmentPreset = (typeof ALIGNMENT_PRESETS)[number]
+
+/** Threshold (out of ±100) separating Lawful/Chaotic and Good/Evil bands from Neutral. */
+export const ALIGNMENT_BAND_THRESHOLD = 34
+const MAX_ALIGNMENT_HISTORY = 10
+
+export interface AlignmentShift {
+  lawDelta: number
+  goodDelta: number
+  reason: string
+  /** Optional in-game Harptos timestamp or session stamp. */
+  at?: string
+}
+
+/**
+ * Dynamic 2-axis alignment tracker (-100..+100 on each axis):
+ * - `lawChaos`: +100 = Pure Law, 0 = Neutral, -100 = Pure Chaos
+ * - `goodEvil`: +100 = Pure Good, 0 = Neutral, -100 = Pure Evil
+ */
+export interface CharacterAlignment {
+  lawChaos: number
+  goodEvil: number
+  history?: AlignmentShift[]
+}
+
+export interface AlignmentSummary {
+  label: AlignmentPreset
+  lawChaos: number
+  goodEvil: number
+  lawLabel: "Lawful" | "Neutral" | "Chaotic"
+  moralLabel: "Good" | "Neutral" | "Evil"
+  history: AlignmentShift[]
+}
+
+export function clampAlignmentAxis(value: number): number {
+  if (!Number.isFinite(value)) throw new Error(`Alignment axis must be a finite number, got ${value}.`)
+  return Math.max(-100, Math.min(100, Math.round(value)))
+}
+
+/** Maps a classic 9-alignment preset to balanced starting coordinates (±55 / 0) with room to drift. */
+export function alignmentFromPreset(preset: AlignmentPreset): { lawChaos: number; goodEvil: number } {
+  const lawChaos = preset.startsWith("Lawful") ? 55 : preset.startsWith("Chaotic") ? -55 : 0
+  const goodEvil = preset.endsWith("Good") ? 55 : preset.endsWith("Evil") ? -55 : 0
+  return { lawChaos, goodEvil }
+}
+
+/** Derives the classic 9-alignment label from 2-axis coordinates. */
+export function alignmentLabel(alignment: Pick<CharacterAlignment, "lawChaos" | "goodEvil">): AlignmentPreset {
+  const law = alignment.lawChaos >= ALIGNMENT_BAND_THRESHOLD ? "Lawful" : alignment.lawChaos <= -ALIGNMENT_BAND_THRESHOLD ? "Chaotic" : "Neutral"
+  const moral = alignment.goodEvil >= ALIGNMENT_BAND_THRESHOLD ? "Good" : alignment.goodEvil <= -ALIGNMENT_BAND_THRESHOLD ? "Evil" : "Neutral"
+  if (law === "Neutral" && moral === "Neutral") return "True Neutral"
+  return `${law} ${moral}` as AlignmentPreset
+}
+
+export function alignmentSummary(alignment: CharacterAlignment): AlignmentSummary {
+  const lawChaos = clampAlignmentAxis(alignment.lawChaos)
+  const goodEvil = clampAlignmentAxis(alignment.goodEvil)
+  const lawLabel = lawChaos >= ALIGNMENT_BAND_THRESHOLD ? "Lawful" : lawChaos <= -ALIGNMENT_BAND_THRESHOLD ? "Chaotic" : "Neutral"
+  const moralLabel = goodEvil >= ALIGNMENT_BAND_THRESHOLD ? "Good" : goodEvil <= -ALIGNMENT_BAND_THRESHOLD ? "Evil" : "Neutral"
+  return {
+    label: alignmentLabel({ lawChaos, goodEvil }),
+    lawChaos,
+    goodEvil,
+    lawLabel,
+    moralLabel,
+    history: alignment.history ? alignment.history.slice(-MAX_ALIGNMENT_HISTORY) : [],
+  }
+}
+
 /** One directional relationship stance owned privately by a companion toward another person. */
 export interface CompanionBond {
   /** Short stance label, e.g. "hate", "resentful", "wary", "indifferent", "respectful", "warm", "fond", "loyal", "infatuated", "in love". */
@@ -467,6 +548,8 @@ export interface CharacterOptions {
   gold?: number
   /** Companion voice profile -- see CharacterPersona. Undefined for the human player's own Character (see isPlayerCharacter). */
   persona?: CharacterPersona
+  /** Dynamic 2-axis alignment track (-100..+100 on Law/Chaos and Good/Evil). */
+  alignment?: CharacterAlignment
   /**
    * True for the human player's own Character, false for a companion/NPC-turned-Character.
    * Purely descriptive, like `persona` -- never read by any mechanic, and not enforced to be
@@ -625,6 +708,7 @@ export class Character {
   hasInspiration: boolean
   gold: number
   persona?: CharacterPersona
+  alignment?: CharacterAlignment
   isPlayerCharacter: boolean
   concentration?: string
   /** The last takeDamage call's concentration save, as a readable line; not saved. */
@@ -685,6 +769,13 @@ export class Character {
     this.hasInspiration = params.hasInspiration ?? false
     this.gold = params.gold ?? 0
     this.persona = params.persona
+    this.alignment = params.alignment
+      ? {
+          lawChaos: clampAlignmentAxis(params.alignment.lawChaos),
+          goodEvil: clampAlignmentAxis(params.alignment.goodEvil),
+          ...(params.alignment.history?.length ? { history: params.alignment.history.slice(-MAX_ALIGNMENT_HISTORY) } : {}),
+        }
+      : undefined
     this.isPlayerCharacter = params.isPlayerCharacter ?? false
     this.equipCounter = Math.max(0, ...(params.inventory?.map(i => i.equippedAt ?? 0) ?? [0]))
   }
@@ -1643,6 +1734,77 @@ export class Character {
     return this.persona
   }
 
+  /** Initializes or sets a character's 2-axis alignment baseline from a preset and/or exact coordinates. */
+  setAlignment(input: {
+    preset?: AlignmentPreset
+    lawChaos?: number
+    goodEvil?: number
+    reason?: string
+    at?: string
+  }): AlignmentSummary {
+    const base = input.preset
+      ? alignmentFromPreset(input.preset)
+      : {
+          lawChaos: this.alignment?.lawChaos ?? 0,
+          goodEvil: this.alignment?.goodEvil ?? 0,
+        }
+    const lawChaos = clampAlignmentAxis(input.lawChaos ?? base.lawChaos)
+    const goodEvil = clampAlignmentAxis(input.goodEvil ?? base.goodEvil)
+    const history: AlignmentShift[] = this.alignment?.history ? [...this.alignment.history] : []
+    if (input.reason?.trim()) {
+      history.push({
+        lawDelta: 0,
+        goodDelta: 0,
+        reason: input.reason.trim(),
+        ...(input.at ? { at: input.at } : {}),
+      })
+    }
+    this.alignment = {
+      lawChaos,
+      goodEvil,
+      ...(history.length > 0 ? { history: history.slice(-MAX_ALIGNMENT_HISTORY) } : {}),
+    }
+    return alignmentSummary(this.alignment)
+  }
+
+  /** Shifts a character's 2-axis alignment dynamically based on an in-play deed or choice. */
+  shiftAlignment(input: {
+    lawDelta?: number
+    goodDelta?: number
+    reason: string
+    at?: string
+  }): {
+    before: { lawChaos: number; goodEvil: number; label: AlignmentPreset }
+    after: AlignmentSummary
+    crossedBoundary: boolean
+  } {
+    const lawDelta = Math.round(input.lawDelta ?? 0)
+    const goodDelta = Math.round(input.goodDelta ?? 0)
+    if (lawDelta === 0 && goodDelta === 0) {
+      throw new Error("Alignment shift requires a non-zero lawDelta or goodDelta.")
+    }
+    const reason = input.reason.trim()
+    if (!reason) throw new Error("Alignment shift requires a short reason.")
+    const prevLaw = this.alignment?.lawChaos ?? 0
+    const prevGood = this.alignment?.goodEvil ?? 0
+    const before = {
+      lawChaos: prevLaw,
+      goodEvil: prevGood,
+      label: alignmentLabel({ lawChaos: prevLaw, goodEvil: prevGood }),
+    }
+    const nextLaw = clampAlignmentAxis(prevLaw + lawDelta)
+    const nextGood = clampAlignmentAxis(prevGood + goodDelta)
+    const history = [...(this.alignment?.history ?? []), {
+      lawDelta: nextLaw - prevLaw,
+      goodDelta: nextGood - prevGood,
+      reason,
+      ...(input.at ? { at: input.at } : {}),
+    }].slice(-MAX_ALIGNMENT_HISTORY)
+    this.alignment = { lawChaos: nextLaw, goodEvil: nextGood, history }
+    const after = alignmentSummary(this.alignment)
+    return { before, after, crossedBoundary: before.label !== after.label }
+  }
+
   /** Records a gained feat by name. Unlike addCondition, this never dedupes -- 5e explicitly allows retaking "Ability Score Improvement" multiple times. */
   addFeat(name: string): void {
     this.feats.push(name)
@@ -1715,6 +1877,7 @@ export class Character {
       hasInspiration: this.hasInspiration,
       gold: this.gold,
       persona: this.persona,
+      ...(this.alignment ? { alignment: this.alignment } : {}),
       isPlayerCharacter: this.isPlayerCharacter,
       concentration: this.concentration,
     }

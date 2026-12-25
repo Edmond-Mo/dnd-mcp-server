@@ -3,7 +3,7 @@
  * get_campaign) and the dnd:// resources so both always return the same shape. No MCP imports.
  */
 import { campaignBrief, type Campaign } from "./campaign.js"
-import { characterSummary, type Character } from "./character.js"
+import { alignmentSummary, characterSummary, type Character } from "./character.js"
 import type { Encounter } from "./encounter.js"
 import { resolvePartyCharacters } from "./party.js"
 
@@ -11,6 +11,7 @@ import { resolvePartyCharacters } from "./party.js"
 export function characterView(character: Character) {
   return {
     ...character.toJSON(),
+    ...(character.alignment ? { alignmentSummary: alignmentSummary(character.alignment) } : {}),
     isDead: character.isDead(),
     isUnconscious: character.isUnconscious(),
     isIncapacitated: character.isIncapacitated(),

@@ -12,6 +12,7 @@
     "character_ability_check",
     "character_add_temp_hp",
     "character_adjust_gold",
+    "character_alignment",
     "character_attack",
     "character_death_save",
     "character_end_concentration",
