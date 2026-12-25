@@ -294,6 +294,12 @@ export interface CharacterPersona {
   motivation?: string
   /** Their read on / relationship to the human player's character. */
   bondToPlayer?: string
+  /**
+   * Private first-person subjective memory (what this companion personally witnessed, suspects,
+   * trusts, or fears — including mistaken theories). Saved at checkpoints and fed ONLY back to
+   * this companion's isolated subagent so they never inherit DM omniscience or secrets.
+   */
+  journal?: string
 }
 
 /**

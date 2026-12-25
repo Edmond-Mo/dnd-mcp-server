@@ -222,18 +222,18 @@ const server = new McpServer(
         "refer to them by observable appearance or role and record them with upsert_npc nameKnown: false and alias. Never use narration, an NPC, " +
         "or a companion to present an A-or-B choice menu at the end of a turn; end on a concrete moment and let the player decide freely.",
       "",
-      "COMPANION DISPATCH: after get_campaign, before play, call companion_dispatch_probe once per host session " +
-      "(also after reconnecting or switching campaigns/hosts). Use a real fresh isolated host agent with all tools disabled, " +
-      "then companion_dispatch_complete with its response. MCP does not spawn agents " +
-      "or verify that one ran. If unavailable, unsafe to isolate, timed out, or invalid, report the failure and " +
-      "offer direct DM roleplay or waiting; obtain the player's choice. Never pretend a dispatch occurred. " +
-      "For each player message call conversation_begin to choose at most two relevant speakers (direct address wins). " +
-      "Use companion_dispatch_prepare (or conversation_begin's scene/task for the first speaker), dispatch, then companion_dispatch_complete in that order for each chosen speaker. " +
-      "Review dialogue for agency and secrets BEFORE completing; accepted public lines enter the next speaker's packet. " +
-      "Use conversation_render (or companion_dispatch_complete render: true after the last speaker) for a short scene with DM narration, named companion dialogue and actual roll results. " +
-      "Relay its markdown and stop for player input. Use second-person narration; never invent the player's words/actions. " +
-      "No automatic round-robin chorus or repeated 'What do you do?' prompt. Rules questions get direct rules answers. " +
-      "Agents return intent only; the DM checks player agency and resolves all mechanics. Never dispatch a player character.",
+      "COMPANION ISOLATION (ANTIGRAVITY PERSISTENT SUBAGENTS): To prevent DM omniscience and secret-leakage, voice party companions through " +
+      "their own isolated subagents instead of playing them inside the DM's context window. At session start (right after get_campaign), define a " +
+      "`companion` subagent once via define_subagent (EnableWriteTools: false, EnableMCPTools: false, EnableSubagentTools: false) with a strict " +
+      "no-tools roleplay prompt, then launch ONE persistent subagent per active companion via invoke_subagent with TypeName: \"companion\" and " +
+      "Model: \"Gemini Helium (High)\", seeded ONLY with their own character sheet (get_character), persona + subjective journal, publicly known " +
+      "premise, and current visible scene (ZERO DM secrets, ZERO unlearned NPC names, ZERO hidden motives/stat blocks). During play, skip " +
+      "companion_dispatch_probe/conversation_* boilerplate and message only relevant companions via send_message (in parallel if two react) with " +
+      "strictly public-only scene updates (what they saw/heard/witnessed, qualitative enemy wounds, never unrolled hints or off-screen events). " +
+      "Resolve any companion [INTENT] through normal MCP mechanics tools, never invent player actions, and at checkpoint/close_session ask each " +
+      "companion subagent for a 3-5 bullet first-person private journal and save it via character_set_persona (journal) so they resume next session " +
+      "with their own fallible perspective. Only fall back to direct DM roleplay if subagent spawning errors out; external headless harnesses " +
+      "(e.g. Claude Code's scripts/play.ts) continue using companion_dispatch_probe / conversation_begin / companion_dispatch_prepare / complete.",
     ].join("\n"),
   },
 )
@@ -929,11 +929,12 @@ server.registerTool(
       quirks: z.string().optional().describe("Habits, mannerisms, running jokes"),
       motivation: z.string().optional().describe("What they personally want, independent of the party's current quest"),
       bondToPlayer: z.string().optional().describe("Their read on / relationship to the human player's character"),
+      journal: z.string().max(4000).optional().describe("Private first-person subjective memory (what this companion witnessed, suspects, trusts, or fears — even mistaken theories). Saved at checkpoints and fed ONLY back to this companion's isolated subagent."),
     }).strict(),
   },
-  async ({ name, voice, quirks, motivation, bondToPlayer }) => {
+  async ({ name, voice, quirks, motivation, bondToPlayer, journal }) => {
     const character = loadOrThrow(name)
-    const persona = character.setPersona({ voice, quirks, motivation, bondToPlayer })
+    const persona = character.setPersona({ voice, quirks, motivation, bondToPlayer, journal })
     saveAndSync(character)
     let warning: string | undefined
     if (campaignExists()) {
@@ -3886,9 +3887,10 @@ server.registerPrompt(
   () =>
     userMessage(
       "Save a clean checkpoint so I can continue this campaign in a fresh conversation:\n" +
-        "1. Sync any changed NPCs (upsert_npc, keeping nameKnown: false for unintroduced strangers), quests (upsert_quest), locations (upsert_location), secrets (add_secret/reveal_secret), companion personas (character_set_persona), Harptos time/weather (set_time/advance_time), and World Map party position or new pins (upsert_map_pin/travel_to).\n" +
-        "2. Call close_session with: a crisp recap, an updated summary, sceneAnchor (exact current spot, time of day, hidden gear, active constraints), voiceNotes (new or refined speech quirks for NPCs/companions), relationships (evolving party & NPC dynamics), openPromises (active informal promises/standing orders), and chaosDelta if the session shifted control.\n" +
-        "3. Confirm in a few lines what was saved (no DM secrets) so I know it's safe to start a fresh chat.",
+        "1. If active companion subagents are running, message each one in parallel asking for a brief 3–5 bullet first-person private journal (what they personally witnessed, who they trust or suspect, what they think is going on — right or wrong — and what worries them next) and save each reply with character_set_persona (journal).\n" +
+        "2. Sync any changed NPCs (upsert_npc, keeping nameKnown: false for unintroduced strangers), quests (upsert_quest), locations (upsert_location), secrets (add_secret/reveal_secret), companion personas (character_set_persona), Harptos time/weather (set_time/advance_time), and World Map party position or new pins (upsert_map_pin/travel_to).\n" +
+        "3. Call close_session with: a crisp recap, an updated summary, sceneAnchor (exact current spot, time of day, hidden gear, active constraints), voiceNotes (new or refined speech quirks for NPCs/companions), relationships (evolving party & NPC dynamics), openPromises (active informal promises/standing orders), and chaosDelta if the session shifted control.\n" +
+        "4. Confirm in a few lines what was saved (no DM secrets) so I know it's safe to start a fresh chat.",
     ),
 )
 

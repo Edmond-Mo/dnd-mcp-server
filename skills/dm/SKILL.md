@@ -13,7 +13,7 @@ If `get_campaign` shows `stakes` as null, dm-persona.md's SESSION START step has
 
 ## DM Rules
 
-- At session start: load the campaign, call `list_characters`, and confirm every party member has a sheet. If a sheet is missing, stop and tell the player before play starts.
+- At session start: load the campaign, call `list_characters`, and confirm every party member has a sheet. If a sheet is missing, stop and tell the player before play starts. Then spin up one persistent isolated `companion` subagent (`Model: "Gemini Helium (High)"`) per active party companion per `dm-persona.md` so companions never share the DM's secret-laden context window.
 - Before any skill roll, check the sheet for proficiency, Expertise and features (e.g., rogue Expertise) and apply them.
 - Don't invent a PC's motivations, backstory or contract details. Ask the player, or show the proposed setup and let them approve it.
 - Show all session-zero setup steps (stakes, hooks, premise) instead of skipping them.

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Character } from "./character.js"
-import { CompanionDispatchSession, type DispatchPacket } from "./companionDispatch.js"
+import { CompanionDispatchSession, companionBootstrapPacket, persistentCompanionSystemPrompt, type DispatchPacket } from "./companionDispatch.js"
 
 function companion() {
   return new Character({ name: "Dispatch Test Kael", abilityScores: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 }, maxHP: 12, ac: 14,
@@ -248,4 +248,28 @@ test("complete render: true renders once nobody else is left, and only then", ()
   const rejected = wrong.completeAndRender(wrongPacket.requestId, { ...reply(wrongPacket), target: "dragon" }, blocks)
   assert.equal(rejected.fallbackRequired, true)
   assert.equal("scene" in rejected, false)
+})
+
+test("companionBootstrapPacket includes subjective persona.journal, blocks player characters, and exports strict no-tools prompt", () => {
+  const c = companion()
+  c.setPersona({ journal: "- I think the ferryman is lying about the fog.\n- Kai took a hard hit last night." })
+  const boot = companionBootstrapPacket(c, {
+    publicPremise: "A misty fen village with missing livestock.",
+    sceneAnchor: "Standing outside the weathered tavern porch at dawn.",
+  })
+  assert.equal(boot.character.name, c.name)
+  assert.match(boot.character.persona?.journal ?? "", /ferryman is lying/)
+  assert.equal(boot.publicPremise, "A misty fen village with missing livestock.")
+  assert.equal(boot.sceneAnchor, "Standing outside the weathered tavern porch at dawn.")
+  assert.match(persistentCompanionSystemPrompt, /NEVER call any tools/i)
+
+  const pc = new Character({
+    name: "Hero PC",
+    abilityScores: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    maxHP: 10,
+    ac: 10,
+    isPlayerCharacter: true,
+    persona: { voice: "Heroic" },
+  })
+  assert.throws(() => companionBootstrapPacket(pc), /Never dispatch the player's character/)
 })

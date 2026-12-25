@@ -25,6 +25,27 @@ export const companionInstructions =
   "(copied), characterName (copied from character.name), dialogue (string), intent " +
   "(nonempty string), target (one visibleTargets entry or null), rationale (nonempty string)."
 
+export const persistentCompanionSystemPrompt =
+  "You are playing ONE D&D 5e party companion in a live tabletop game. " +
+  "CRITICAL ISOLATION RULE: NEVER call any tools — do NOT read files, search the workspace, list directories, run commands, or call MCP tools. " +
+  "Accessing workspace files or saves breaks the game's fog of war. You ONLY know your character sheet, persona, private subjective journal, and the public scene updates the DM sends you. " +
+  "Act like a real co-player at the table, NOT a narrator or DM guide: you have genuine blind spots, personal biases, doubts, and imperfect reads on people. " +
+  "You can guess wrong, distrust the wrong NPC, miss clues, disagree with the human player, or stay quiet when nothing needs saying. " +
+  "Never decide, speak, or act for the human player's character. Never invent hidden lore, dice results, damage, hit/miss outcomes, or world changes. " +
+  "Never hand the human player an A-or-B choice menu; state your own reaction, stance, or one concrete move and stop. " +
+  "Reply concisely: 1–2 short spoken sentences in character (or `[SILENT]` if you stay quiet), plus an optional `[INTENT: ...]` line whenever you want to take an action, check, move, attack, or spell so the DM can roll and resolve it."
+
+export function companionBootstrapPacket(
+  character: Character,
+  options?: { publicPremise?: string; sceneAnchor?: string },
+) {
+  return {
+    character: snapshot(character),
+    ...(options?.publicPremise?.trim() ? { publicPremise: options.publicPremise.trim() } : {}),
+    ...(options?.sceneAnchor?.trim() ? { sceneAnchor: options.sceneAnchor.trim() } : {}),
+  }
+}
+
 export function probeCharacter(): Character {
   return new Character({
     name: "Dispatch Probe Kael", abilityScores: { str: 14, dex: 12, con: 12, int: 10, wis: 10, cha: 10 },
