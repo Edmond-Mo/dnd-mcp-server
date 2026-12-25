@@ -328,6 +328,8 @@
   let inFlight = false
   let autoSync = true
   let justSynced = false
+  let lastNotice = null
+  let lastNoticeRoundTurn = null
   let pollTimer = null
   let isDragging = false
   let pendingRefresh = false
@@ -542,6 +544,19 @@
       const result = await callTool(name, args)
       if (result.isError) throw new Error(result.content && result.content[0] ? result.content[0].text : "Tool error")
       lastError = null
+      lastNotice = null
+      if (name === "ui_move_token" && result.content) {
+        const jsonBlock = result.content[result.content.length - 1]
+        if (jsonBlock && jsonBlock.text) {
+          try {
+            const data = JSON.parse(jsonBlock.text)
+            if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+              lastNotice = `${args.name}: ${data.warnings.join(" · ")}`
+              lastNoticeRoundTurn = state && state.currentTurn ? `${state.round}:${state.currentTurn.name}` : null
+            }
+          } catch {}
+        }
+      }
     } catch (error) {
       lastError = error.message
     }
@@ -1653,6 +1668,19 @@
       headControls,
     ))
     if (lastError) root.append(el("div", { className: "banner error-banner", textContent: lastError }))
+    const curTurnKey = state && state.currentTurn ? `${state.round}:${state.currentTurn.name}` : null
+    if (lastNotice && lastNoticeRoundTurn && curTurnKey && lastNoticeRoundTurn !== curTurnKey) {
+      lastNotice = null
+    }
+    if (lastNotice && !isRecap) {
+      root.append(el("div", {
+        className: "banner",
+        style: "cursor:pointer;border-color:rgba(245,158,11,0.55);color:#fcd34d;",
+        title: "Click to dismiss",
+        textContent: `⚠ ${lastNotice}`,
+        onclick: () => { lastNotice = null; render(null) },
+      }))
+    }
     if (isRecap) {
       const recapSummary = meta.partyDefeated
         ? "Battle ended — the party fell. Final positions, movement trails, and last-round actions are preserved below."
@@ -1696,7 +1724,10 @@
       const moveCls = knownSpeed !== null
         ? (moved > knownSpeed ? "over" : (knownSpeed > 0 && moved === knownSpeed) ? "partial" : "avail")
         : (moved > 0 ? "partial" : "avail")
-      const moveLabel = knownSpeed !== null ? `Move ${moved}/${knownSpeed} ft` : `Moved ${moved} ft`
+      const moveLeft = knownSpeed !== null ? Math.max(0, knownSpeed - moved) : null
+      const moveLabel = knownSpeed !== null
+        ? (moved === 0 ? `Move ${knownSpeed} ft` : moved > knownSpeed ? `Move ${moved}/${knownSpeed} ft!` : `Move ${moveLeft}/${knownSpeed} ft left`)
+        : `Moved ${moved} ft`
       const movePill = makeEconPill(moveCls, moveLabel, knownSpeed !== null
         ? {
             title: `Turn Movement (${moved} / ${knownSpeed} ft)`,

@@ -35,7 +35,19 @@ import { prepareSpell, slotResourceName, spellSlotsFor, syncSpellSlots } from ".
 import { MAX_COMBATANT_XP, exactName, findCondition, findMonsterExact, monsterStatBlock, srdSlugify, type MonsterAction, type MonsterStatBlock } from "./srd.js"
 import { attackLine, checkLine, conditionsText, d20Text, damageText, hpText } from "./summary.js"
 import { MASTERY_EFFECTS, findClass2024, findSpecies2024, parseSizeCategory, weaponProfile, type WeaponProfile } from "./srd2024.js"
-import { combatantsInAoe, moveDistanceFeet, normalizeTokenSize, tokenDistanceFeet, tokenOccupiedSpan, zoneFromDistanceFeet } from "./map/geometry.js"
+import {
+  combatantsInAoe,
+  lineOfSightAndCover,
+  moveDistanceFeet,
+  normalizeTokenSize,
+  opportunityAttackThreats,
+  pathMovementCostFt,
+  tokenCenter,
+  tokenDistanceFeet,
+  tokenOccupiedSpan,
+  zoneFromDistanceFeet,
+  type CoverGrade,
+} from "./map/geometry.js"
 import { autoPlaceCombatants, generateBattleMap, getMapCell, renderBattleMapSvg, type GenerateMapInput } from "./map/mapGenerator.js"
 import type { AoeShape, AoeTemplate, BattleMapState, FogRect, MapObject, MapObjectKind } from "./map/types.js"
 import { encounterView } from "./views.js"
@@ -491,6 +503,15 @@ export interface EncounterAttackInput {
 
 const COVER_BONUS = { half: 2, "three-quarters": 5 } as const
 
+export interface TacticalAttackContext {
+  distanceFt: number
+  cover: CoverGrade
+  coverReasons?: string[]
+  blockedByWall?: boolean
+  autoDisadvantageReasons?: string[]
+  warnings?: string[]
+}
+
 export interface EncounterAttackOutcome {
   line: string
   /** Tabletop-faithful player-facing summary: keeps party rolls & HP exact, hides unlearned enemy AC/HP/modifiers/dice. */
@@ -505,6 +526,8 @@ export interface EncounterAttackOutcome {
   conditionalDefenses?: string[]
   /** The attacker's mastered weapon property and what to apply; see WeaponAttackResult. */
   mastery?: string
+  /** Grid-derived spatial context (distance, auto-cover, line of sight, range/melee-crowding penalties) when a Battle Map is active. */
+  tactical?: TacticalAttackContext
   damageTotal: number
   target: Combatant
   combatOver: boolean
@@ -688,16 +711,158 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
   if (attacker.isDead) throw new Error(`${attacker.name} is dead and can't attack.`) // e.g. Exhaustion 6: dead with hp > 0, no Unconscious
   if (!attacker.isPersistedCharacter && attacker.hp <= 0) throw new Error(`${attacker.name} is at 0 HP and can't attack.`)
   const gridScale = encounter.battleMap?.config.gridScale ?? 5
-  const mappedWithinFiveFeet =
+  const mappedDistanceFt =
     attacker.position && target.position
-      ? tokenDistanceFeet(attacker.position, attacker.sizeCategory, target.position, target.sizeCategory, gridScale) <= 5
+      ? tokenDistanceFeet(attacker.position, attacker.sizeCategory, target.position, target.sizeCategory, gridScale)
       : undefined
+  const mappedWithinFiveFeet = mappedDistanceFt !== undefined ? mappedDistanceFt <= 5 : undefined
   const withinFiveFeet = input.withinFiveFeet ?? mappedWithinFiveFeet ?? target.zone === "melee"
-  const cover = input.cover ? COVER_BONUS[input.cover] : 0
+
+  // Grid-connected tactical physics (auto-cover, line of sight, range, ranged-in-melee disadvantage)
+  let effectiveCoverGrade: "half" | "three-quarters" | undefined = input.cover
+  let tactical: TacticalAttackContext | undefined
+  let autoDisadvantage = false
+  const tacticalTags: string[] = []
+  const attackerChar = attacker.isPersistedCharacter ? loadOrThrow(attacker.name) : undefined
+
+  if (encounter.battleMap && attacker.position && target.position && mappedDistanceFt !== undefined) {
+    const grid = generateBattleMap(encounter.battleMap.config).grid
+    const interveningTokens =
+      mappedDistanceFt > 5
+        ? encounter.combatants
+            .filter(c => c.name !== attacker.name && c.name !== target.name && c.position && !c.isDead && c.hp > 0)
+            .map(c => ({ name: c.name, position: c.position!, sizeCategory: c.sizeCategory }))
+        : []
+    const los = lineOfSightAndCover(
+      grid,
+      encounter.battleMap.objects,
+      tokenCenter(attacker.position, attacker.sizeCategory),
+      tokenCenter(target.position, target.sizeCategory),
+      {
+        fromPos: attacker.position,
+        fromSize: attacker.sizeCategory,
+        toPos: target.position,
+        toSize: target.sizeCategory,
+        interveningTokens,
+      },
+    )
+
+    const autoDisadvReasons: string[] = []
+    const tacWarnings: string[] = []
+
+    if (!effectiveCoverGrade && !los.blocked && (los.cover === "half" || los.cover === "three-quarters")) {
+      effectiveCoverGrade = los.cover
+      const coverLabel = los.cover === "half" ? "Half Cover (+2)" : "Three-Quarters Cover (+5)"
+      tacticalTags.push(los.reasons.length ? `${coverLabel}: ${los.reasons[0]}` : coverLabel)
+    }
+    if (los.blocked) {
+      const reason = los.reasons[0] ?? "wall"
+      tacWarnings.push(`blocked line of sight (total cover: ${reason})`)
+      tacticalTags.push(`Blocked LOS (${reason})`)
+    }
+
+    // Resolve attack range/reach profile for weapon, spell, or monster action
+    let isRangedAttack = false
+    let normalRange: number | undefined
+    let longRange: number | undefined
+    let reachFt: number | undefined
+    let isPureMelee = false
+
+    if (attackerChar && input.weapon) {
+      const invCopy = attackerChar.inventory.find(i => i.name.toLowerCase() === input.weapon!.toLowerCase())
+      try {
+        const wp = weaponProfile(input.weapon, { baseWeapon: invCopy?.baseWeapon })
+        if (wp.ranged) {
+          isRangedAttack = true
+          normalRange = wp.range
+          longRange = wp.longRange
+        } else if (wp.thrown && mappedDistanceFt > (wp.reachFt ?? 5)) {
+          isRangedAttack = true
+          normalRange = wp.range
+          longRange = wp.longRange
+        } else {
+          isPureMelee = true
+          reachFt = wp.reachFt ?? 5
+        }
+      } catch {
+        // non-SRD/custom weapon name: let weaponAttack report its own error
+      }
+    } else if (input.spellAction && input.spellAction.toHit !== undefined) {
+      isRangedAttack = /ranged\s+spell attack/i.test(input.spellAction.desc)
+    } else if (!attacker.isPersistedCharacter && !input.spellAction && input.action) {
+      const blk = statBlockFor(attacker)
+      if (blk) {
+        try {
+          const ma = monsterAction(blk, input.action)
+          if (ma.toHit !== undefined) {
+            const hasMelee = /\bmelee\b/i.test(ma.desc)
+            const hasRanged = /\branged\b/i.test(ma.desc)
+            const rangeM = /range\s+(\d+)(?:\/(\d+))?\s*ft/i.exec(ma.desc)
+            const reachM = /reach\s+(\d+)\s*ft/i.exec(ma.desc)
+            const mReach = reachM ? Number(reachM[1]) : 5
+            if (hasRanged && (!hasMelee || mappedDistanceFt > mReach)) {
+              isRangedAttack = true
+              if (rangeM) {
+                normalRange = Number(rangeM[1])
+                if (rangeM[2]) longRange = Number(rangeM[2])
+              }
+            } else if (hasMelee) {
+              isPureMelee = true
+              reachFt = mReach
+            }
+          }
+        } catch {
+          // unknown action: monsterAction will throw below
+        }
+      }
+    }
+
+    if (isRangedAttack) {
+      if (longRange !== undefined && mappedDistanceFt > longRange) {
+        autoDisadvantage = true
+        autoDisadvReasons.push(`out of max range (${mappedDistanceFt}/${longRange} ft)`)
+        tacWarnings.push(`out of range (${mappedDistanceFt} ft > max ${longRange} ft)`)
+        tacticalTags.push(`Out of Range (${mappedDistanceFt} ft)`)
+      } else if (normalRange !== undefined && mappedDistanceFt > normalRange) {
+        autoDisadvantage = true
+        autoDisadvReasons.push(`long range (${mappedDistanceFt}/${normalRange} ft)`)
+        tacticalTags.push(`Long Range disadv. (${mappedDistanceFt} ft)`)
+      }
+      // 5e rule: making a ranged attack while an enemy (non-incapacitated) is within 5 ft imposes Disadvantage
+      const crowdingFoe = attacker.team
+        ? encounter.combatants.find(c => {
+            if (c.name === attacker.name || !c.position || c.isDead || c.hp <= 0) return false
+            if (!c.team || c.team === attacker.team) return false
+            const conds = (c.conditions ?? []).map(x => x.name.toLowerCase())
+            if (conds.some(x => x === "incapacitated" || x === "paralyzed" || x === "stunned" || x === "unconscious" || x === "petrified")) return false
+            return tokenDistanceFeet(attacker.position!, attacker.sizeCategory, c.position, c.sizeCategory, gridScale) <= 5
+          })
+        : undefined
+      if (crowdingFoe) {
+        autoDisadvantage = true
+        autoDisadvReasons.push(`hostile within 5 ft (${crowdingFoe.name})`)
+        tacticalTags.push("Ranged in Melee disadv.")
+      }
+    } else if (isPureMelee && reachFt !== undefined && mappedDistanceFt > reachFt) {
+      tacWarnings.push(`out of melee reach (${mappedDistanceFt} ft > ${reachFt} ft)`)
+      tacticalTags.push(`Out of Reach (${mappedDistanceFt} ft)`)
+    }
+
+    tactical = {
+      distanceFt: mappedDistanceFt,
+      cover: los.blocked ? "total" : (effectiveCoverGrade ?? "none"),
+      ...(los.reasons.length ? { coverReasons: los.reasons } : {}),
+      ...(los.blocked ? { blockedByWall: true } : {}),
+      ...(autoDisadvReasons.length ? { autoDisadvantageReasons: autoDisadvReasons } : {}),
+      ...(tacWarnings.length ? { warnings: tacWarnings } : {}),
+    }
+  }
+
+  const cover = effectiveCoverGrade ? COVER_BONUS[effectiveCoverGrade] : 0
   const targetAC = target.ac + cover
   const flags = {
     advantage: input.advantage,
-    disadvantage: input.disadvantage,
+    disadvantage: input.disadvantage || autoDisadvantage,
     vulnerable: input.vulnerable,
     resistant: input.resistant,
     immune: input.immune,
@@ -924,15 +1089,18 @@ export function encounterAttack(encounter: Encounter, input: EncounterAttackInpu
     playerLine = `${attacker.name} acts against ${target.name} → ${playerTargetStatus}`
   }
 
+  const tacticalSuffix = tacticalTags.length ? ` [${tacticalTags.join(" · ")}]` : ""
+
   return {
-    line: `${line} → ${hpText(updated.name, updated.hp, updated.maxHp)}` + concentrationText(updated) + conditional.map(c => ` (not applied, DM's call: ${target.name} has "${c}")`).join(""),
-    playerLine,
+    line: `${line}${tacticalSuffix} → ${hpText(updated.name, updated.hp, updated.maxHp)}` + concentrationText(updated) + conditional.map(c => ` (not applied, DM's call: ${target.name} has "${c}")`).join(""),
+    playerLine: `${playerLine}${tacticalSuffix}`,
     ...(conditional.length ? { conditionalDefenses: conditional } : {}),
     ...(attack ? { attack } : {}),
     ...(save ? { save } : {}),
     ...(attacker.isPersistedCharacter ? {} : { actionText: monsterActionText }),
     ...(skippedExtras ? { skippedExtras } : {}),
     ...(mastery ? { mastery } : {}),
+    ...(tactical ? { tactical } : {}),
     damageTotal,
     target: updated,
     combatOver: encounter.isCombatOver(),
@@ -1075,6 +1243,17 @@ function turnCostOf(encounter: Encounter, input: EncounterAttackInput & { asReac
   return action && action.toHit === undefined && action.dc ? ["action", action.name] : ["attack"]
 }
 
+export interface CastSpellAoeInput {
+  shape?: AoeShape
+  x: number
+  y: number
+  sizeFt?: number
+  angleDeg?: number
+  widthFt?: number
+  excludeCaster?: boolean
+  excludeAllies?: boolean
+}
+
 export interface CastSpellInput {
   caster: string
   spell: string
@@ -1082,6 +1261,8 @@ export interface CastSpellInput {
   /** The damage type picked for a spell that offers a choice (Spirit Guardians). */
   damageType?: string
   targets?: string[]
+  /** Optional Battle Map AoE placement: auto-places the spell template on the map and resolves every living creature inside it (excluding targets behind Total Cover / walls). */
+  aoe?: CastSpellAoeInput
   asReaction?: boolean
   dmOverride?: string
   /** Spend the spell's free-cast resource (a species or feat grant) instead of a slot; cast at the spell's own level. */
@@ -1094,7 +1275,18 @@ export interface CastSpellInput {
  * in the fight -- a spell attack or save through encounterAttack, auto-hit damage or healing directly.
  * Everything is checked before anything is spent; dmOverride waives the list and turn checks and logs why.
  */
-export function castSpell(encounter: Encounter | null, input: CastSpellInput): { line: string; playerLine: string; lines: string[]; slotsLeft?: number; concentration?: string } {
+export function castSpell(
+  encounter: Encounter | null,
+  input: CastSpellInput,
+): {
+  line: string
+  playerLine: string
+  lines: string[]
+  slotsLeft?: number
+  concentration?: string
+  aoeTargets?: string[]
+  aoeBlockedByCover?: string[]
+} {
   const caster = loadOrThrow(input.caster)
   if (caster.isDead() || caster.hp === 0 || caster.isIncapacitated()) throw new Error(`${caster.name} can't cast: dead, at 0 HP, or incapacitated.`)
   syncSpellSlots(caster)
@@ -1109,8 +1301,67 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
   if (spell.offList && !input.dmOverride) {
     throw new Error(`${spell.name} isn't on the ${caster.characterClass} spell list. Pass dmOverride with the reason if a feature grants it (e.g. "Life Domain spell").`)
   }
-  const targets = input.targets ?? []
   const inFight = encounter?.combatants.some(c => c.name === caster.name) ?? false
+  const aoeCoverByTarget = new Map<string, "half" | "three-quarters">()
+  let aoeTargets: string[] | undefined
+  let aoeBlockedByCover: string[] | undefined
+  let resolvedAoeTemplate: AoeTemplate | undefined
+  let targets = [...(input.targets ?? [])]
+
+  if (input.aoe) {
+    if (!inFight || !encounter?.battleMap) {
+      throw new Error(`cast_spell with aoe requires an active encounter with a battle map containing ${caster.name}.`)
+    }
+    const map = encounter.battleMap
+    const shape: AoeShape = input.aoe.shape ?? spell.aoeShape ?? "circle"
+    const sizeFt = input.aoe.sizeFt ?? spell.aoeSizeFt ?? 15
+    const gridScale = map.config.gridScale
+    const grid = generateBattleMap(map.config).grid
+    const casterCombatant = encounter.combatantNamed(caster.name)
+    const excludeCaster = input.aoe.excludeCaster ?? (shape === "cone" || shape === "line")
+    const excludeAllies = input.aoe.excludeAllies ?? false
+    const previewTemplate: AoeTemplate = {
+      id: `spell-${srdSlugify(spell.name)}`,
+      shape,
+      label: spell.name,
+      x: Math.max(0, Math.min(map.config.widthCells, input.aoe.x)),
+      y: Math.max(0, Math.min(map.config.heightCells, input.aoe.y)),
+      sizeFt,
+      angleDeg: input.aoe.angleDeg ?? 0,
+      ...(input.aoe.widthFt !== undefined ? { widthFt: input.aoe.widthFt } : {}),
+    }
+    resolvedAoeTemplate = previewTemplate
+    const candidates = combatantsInAoe(
+      encounter.combatants.filter(c => !c.isDead && c.hp > 0),
+      previewTemplate,
+      gridScale,
+    )
+    aoeTargets = []
+    aoeBlockedByCover = []
+    for (const c of candidates) {
+      if (excludeCaster && c.name === caster.name) continue
+      if (excludeAllies && casterCombatant.team && c.team === casterCombatant.team) continue
+      const los = lineOfSightAndCover(
+        grid,
+        map.objects,
+        { x: previewTemplate.x, y: previewTemplate.y },
+        tokenCenter(c.position!, c.sizeCategory),
+        { toPos: c.position, toSize: c.sizeCategory },
+      )
+      if (los.blocked) {
+        aoeBlockedByCover.push(c.name)
+        continue
+      }
+      aoeTargets.push(c.name)
+      if (los.cover === "half" || los.cover === "three-quarters") {
+        aoeCoverByTarget.set(c.name, los.cover)
+      }
+    }
+    for (const name of aoeTargets) {
+      if (!targets.includes(name)) targets.push(name)
+    }
+  }
+
   const resolvesAgainstTargets = spell.action.toHit !== undefined || spell.action.dc !== undefined || spell.action.damage.length > 0
   if (targets.length > 0 && resolvesAgainstTargets && !inFight) {
     throw new Error(`${spell.name} resolves against combatants: cast it in an encounter that includes ${caster.name}, or roll its dice with roll and apply them yourself.`)
@@ -1171,6 +1422,15 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
     logRuling(`${caster.name} cast ${spell.name} outside the rules: ${input.dmOverride}`)
   }
 
+  if (resolvedAoeTemplate && inFight && encounter) {
+    encounter.upsertAoe(resolvedAoeTemplate)
+    if (aoeBlockedByCover && aoeBlockedByCover.length > 0) {
+      const blockMsg = `Blocked by total cover: ${aoeBlockedByCover.join(", ")}`
+      lines.push(blockMsg)
+      playerLines.push(blockMsg)
+    }
+  }
+
   const knownSpellEffect = !spell.healing && spell.action.toHit === undefined && !spell.action.dc && spell.action.damage.length === 0
     ? KNOWN_COMBAT_EFFECTS.find(e => e.name.toLowerCase() === spell.name.toLowerCase())
     : undefined
@@ -1204,7 +1464,12 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
             : `${target} regains vitality → ${after.name} (${combatantWoundState(after)})`,
         )
       } else if (spell.action.toHit !== undefined || spell.action.dc) {
-        const res = encounterAttack(encounter!, { attacker: caster.name, target, spellAction: spell.action })
+        const res = encounterAttack(encounter!, {
+          attacker: caster.name,
+          target,
+          spellAction: spell.action,
+          ...(aoeCoverByTarget.has(target) ? { cover: aoeCoverByTarget.get(target) } : {}),
+        })
         lines.push(res.line)
         playerLines.push(res.playerLine)
       } else if (spell.action.damage.length) {
@@ -1246,7 +1511,15 @@ export function castSpell(encounter: Encounter | null, input: CastSpellInput): {
     lines.push(msg)
     playerLines.push(msg)
   }
-  return { line: lines.join("; "), playerLine: playerLines.join("; "), lines, slotsLeft, concentration: spell.concentration ? spell.name : undefined }
+  return {
+    line: lines.join("; "),
+    playerLine: playerLines.join("; "),
+    lines,
+    slotsLeft,
+    concentration: spell.concentration ? spell.name : undefined,
+    ...(aoeTargets ? { aoeTargets } : {}),
+    ...(aoeBlockedByCover && aoeBlockedByCover.length ? { aoeBlockedByCover } : {}),
+  }
 }
 
 /** Heals a saved character outside a fight. */
@@ -1983,36 +2256,49 @@ export function revealFogAroundParty(encounter: Encounter, radiusFt = 30): FogRe
   return revealed
 }
 
-/** Place or move a combatant on the active battle map, reporting feet moved, distances, overlapping AoEs, and non-blocking terrain/overlap warnings. */
+/** Place or move a combatant on the active battle map, reporting feet moved, Difficult Terrain cost, Opportunity Attack triggers, distances, overlapping AoEs, and non-blocking terrain/overlap warnings. */
 export function moveTokenInEncounter(encounter: Encounter, name: string, x: number, y: number) {
   const map = encounter.battleMap
   if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
   const before = encounter.combatantNamed(name).position
   const combatant = encounter.setTokenPosition(name, x, y)
   const gridScale = map.config.gridScale
-  const movedFt = before ? moveDistanceFeet(before, combatant.position!, gridScale) : undefined
+  const pathCost = before ? pathMovementCostFt(map.objects, before, combatant.position!, gridScale) : undefined
+  const movedFt = pathCost?.baseFt
+  const effectiveCostFt = pathCost?.effectiveFt
+  const difficultCells = pathCost?.difficultCells ?? 0
   let movementUsedFt: number | undefined
-  if (before && movedFt && movedFt > 0) {
-    encounter.recordMovement(combatant.name, before, combatant.position!, movedFt)
+  if (before && effectiveCostFt && effectiveCostFt > 0) {
+    encounter.recordMovement(combatant.name, before, combatant.position!, effectiveCostFt)
     if (encounter.getCurrentTurn().name === combatant.name) {
-      movementUsedFt = (combatant.turnState?.movementUsedFt ?? 0) + movedFt
+      movementUsedFt = (combatant.turnState?.movementUsedFt ?? 0) + effectiveCostFt
       combatant.turnState = { ...combatant.turnState, movementUsedFt }
       if (!combatant.isPersistedCharacter) recordObservedMovement(combatant, movementUsedFt)
     } else if (!combatant.isPersistedCharacter) {
-      recordObservedMovement(combatant, movedFt)
+      recordObservedMovement(combatant, effectiveCostFt)
     }
     encounter.recordEvent({
       actor: combatant.name,
       kind: "move",
-      summary: `moved ${movedFt} ft → (${combatant.position!.x},${combatant.position!.y})`,
+      summary: `moved ${effectiveCostFt} ft${difficultCells > 0 ? " (difficult terrain)" : ""} → (${combatant.position!.x},${combatant.position!.y})`,
     })
   }
   syncZonesFromBattleMap(encounter)
 
   const warnings: string[] = []
   const speed = combatant.speed
+  const remainingSpeedFt = speed !== undefined && movementUsedFt !== undefined ? Math.max(0, speed - movementUsedFt) : undefined
   if (movementUsedFt !== undefined && speed !== undefined && movementUsedFt > speed) {
     warnings.push(`exceeded speed (${movementUsedFt}/${speed} ft — Dash?)`)
+  }
+  if (difficultCells > 0) {
+    warnings.push(`crossed ${difficultCells} difficult terrain cell${difficultCells === 1 ? "" : "s"} (${effectiveCostFt} ft cost)`)
+  }
+  const opportunityAttacks = before
+    ? opportunityAttackThreats(combatant, before, combatant.position!, encounter.combatants, gridScale)
+    : []
+  if (opportunityAttacks.length > 0) {
+    warnings.push(`provokes Opportunity Attack from ${opportunityAttacks.join(", ")}`)
   }
   const grid = generateBattleMap(map.config).grid
   const span = tokenOccupiedSpan(normalizeTokenSize(combatant.sizeCategory))
@@ -2046,9 +2332,16 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
     .filter(aoe => combatantsInAoe([combatant], aoe, gridScale).length > 0)
     .map(aoe => aoe.label ? `${aoe.label} (${aoe.id})` : aoe.id)
 
+  const moveLabel =
+    effectiveCostFt !== undefined
+      ? difficultCells > 0
+        ? ` [${movedFt} ft / ${effectiveCostFt} ft cost]`
+        : ` [${effectiveCostFt} ft]`
+      : " [placed]"
+
   const line =
     `${combatant.name} → (${combatant.position!.x}, ${combatant.position!.y})` +
-    (movedFt !== undefined ? ` [${movedFt} ft]` : " [placed]") +
+    moveLabel +
     (insideAoes.length ? ` — inside AoE: ${insideAoes.join(", ")}` : "") +
     (warnings.length ? ` (warning: ${warnings.join("; ")})` : "")
 
@@ -2056,8 +2349,12 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
     line,
     combatant,
     movedFt: movedFt ?? null,
+    ...(effectiveCostFt !== undefined ? { effectiveCostFt } : {}),
+    ...(difficultCells > 0 ? { difficultCells } : {}),
     ...(movementUsedFt !== undefined ? { movementUsedFt } : {}),
+    ...(remainingSpeedFt !== undefined ? { remainingSpeedFt } : {}),
     ...(speed !== undefined ? { speed } : {}),
+    ...(opportunityAttacks.length > 0 ? { opportunityAttacks } : {}),
     distancesFt,
     insideAoes,
     ...(warnings.length ? { warnings } : {}),

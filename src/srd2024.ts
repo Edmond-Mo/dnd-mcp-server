@@ -210,6 +210,8 @@ type WeaponEntry = {
   /** A homebrew weapon's 2024 Weapon Mastery. */
   mastery?: { name: string }
   weapon_range?: string
+  range?: number | { normal: number; long?: number }
+  long_range?: number
   bonus?: number
   base_weapon?: string
   /** SRD 2024 weapons say is_simple; homebrew (2014 shape) says weapon_category "Simple"/"Martial". */
@@ -225,6 +227,14 @@ export interface WeaponProfile {
   damage: Array<{ dice: string; type: string; vs?: string }>
   finesse: boolean
   ranged: boolean
+  /** Normal range in feet for ranged or thrown weapons (undefined for non-thrown melee). */
+  range?: number
+  /** Long range in feet for ranged or thrown weapons (disadvantage beyond normal range). */
+  longRange?: number
+  /** Melee reach in feet (10 for Reach weapons, 5 otherwise). */
+  reachFt?: number
+  /** True when the weapon has the Thrown property (melee weapon usable at range). */
+  thrown?: boolean
   /** The catalog's +N to attack and damage rolls (0 when none). */
   bonus: number
   /** The 2024 Weapon Mastery property, and the base weapon a character must have mastered to use it. */
@@ -351,11 +361,25 @@ function profile(name: string, weapon: WeaponEntry, bonus: number, extra?: Extra
   const base = ownDice(weapon)!
   const type = base.damage_type.name.toLowerCase()
   const properties = (weapon.properties ?? []).map(p => (p.property?.name ?? p.name ?? "").toLowerCase())
+  const normalRange = typeof weapon.range === "number" ? (weapon.range > 0 ? weapon.range : undefined) : weapon.range?.normal
+  const longRange =
+    typeof weapon.long_range === "number"
+      ? (weapon.long_range > 0 ? weapon.long_range : undefined)
+      : typeof weapon.range === "object"
+        ? weapon.range?.long
+        : undefined
+  const ranged = properties.includes("ammunition") || weapon.weapon_range === "Ranged"
+  const thrown = properties.includes("thrown")
+  const reachFt = !ranged && properties.includes("reach") ? 10 : undefined
   return {
     name,
     damage: [{ dice: base.damage_dice, type }, ...extras(extra, type)],
     finesse: properties.includes("finesse"),
-    ranged: properties.includes("ammunition") || weapon.weapon_range === "Ranged",
+    ranged,
+    ...(normalRange ? { range: normalRange } : {}),
+    ...(longRange ? { longRange } : {}),
+    ...(reachFt ? { reachFt } : {}),
+    ...(thrown ? { thrown: true } : {}),
     bonus,
     ...(masteryOf(weapon) ? { mastery: { name: masteryOf(weapon)!, weapon: weapon.name } } : {}),
   }

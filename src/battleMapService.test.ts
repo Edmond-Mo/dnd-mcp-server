@@ -508,6 +508,7 @@ describe("encounter battle-map service integration", () => {
       assert.match(pAtk.playerLine, /^RecapHeroTest attacks Bog Guard: d20 /)
 
       // Enemy attacking party: playerLine omits enemy d20+mod & weapon dice, keeps Hero exact HP if hit
+      enc.combatantNamed("Bog Guard").hp = enc.combatantNamed("Bog Guard").maxHp
       const eAtk = encounterAttack(enc, { attacker: "Bog Guard", target: heroName, action: "Spear" })
       assert.doesNotMatch(eAtk.playerLine, /d20 /)
       assert.doesNotMatch(eAtk.playerLine, /1d6/)
@@ -549,6 +550,163 @@ describe("encounter battle-map service integration", () => {
     } finally {
       clearLastEncounterRecap(recapFile)
       if (characterExists(heroName)) deleteCharacter(heroName)
+    }
+  })
+
+  test("grid-connected combat: Difficult Terrain 2x cost, Opportunity Attacks, auto-cover, LOS, range/ranged-in-melee disadv, and grid-resolved AoE castSpell", async () => {
+    const archerName = "GridArcherTest"
+    const wizardName = "GridWizardTest"
+    const archer = new Character({
+      name: archerName,
+      characterClass: "Fighter",
+      level: 3,
+      abilityScores: { str: 14, dex: 16, con: 14, int: 10, wis: 10, cha: 10 },
+      maxHP: 28,
+      ac: 16,
+      speed: 30,
+      proficiencies: ["Weapon Proficiencies: Simple and Martial weapons"],
+      inventory: [
+        { name: "Shortbow", equipped: true, slot: "weapon" },
+        { name: "Longsword", equipped: true, slot: "weapon" },
+      ],
+    })
+    const wizard = new Character({
+      name: wizardName,
+      characterClass: "Wizard",
+      level: 5,
+      abilityScores: { str: 8, dex: 14, con: 12, int: 18, wis: 10, cha: 10 },
+      maxHP: 30,
+      ac: 12,
+      speed: 30,
+      spells: [{ name: "Fireball", source: "class" }],
+    })
+    saveCharacter(archer)
+    saveCharacter(wizard)
+
+    try {
+      const enc = startEncounter(null, [
+        { name: archerName, modifier: 3, team: "party" },
+        { name: wizardName, modifier: 2, team: "party" },
+        { name: "Bandit A", hp: 100, maxHp: 100, ac: 12, modifier: 1, team: "enemies", monster: "Bandit" },
+        { name: "Bandit B", hp: 100, maxHp: 100, ac: 12, modifier: 1, team: "enemies", monster: "Bandit" },
+        { name: "Bandit C", hp: 100, maxHp: 100, ac: 12, modifier: 1, team: "enemies", monster: "Bandit" },
+      ])
+      // Force deterministic turn order: Archer -> Wizard -> Bandits
+      enc.combatants = [
+        enc.combatantNamed(archerName),
+        enc.combatantNamed(wizardName),
+        enc.combatantNamed("Bandit A"),
+        enc.combatantNamed("Bandit B"),
+        enc.combatantNamed("Bandit C"),
+      ]
+      enc.turnIndex = 0
+
+      // Use a large wilderness map and pick a row with clear open floor across x=5..26 for controlled obstacle testing
+      generateEncounterMap(enc, { kind: "wilderness", size: "large", complexity: 0, seed: "open-tactics" })
+      const openGrid = (await import("./map/mapGenerator.js")).generateBattleMap(enc.battleMap!.config).grid
+      const getCell = (x: number, y: number) => openGrid.cells[y * openGrid.w + x]
+      let clearY = 12
+      for (let y = 3; y < openGrid.h - 4; y++) {
+        let ok = true
+        for (let x = 5; x <= 26; x++) {
+          if (getCell(x, y) !== 1) { ok = false; break }
+        }
+        if (ok) { clearY = y; break }
+      }
+
+      // 1. Difficult Terrain (2x movement cost) + Opportunity Attack trigger
+      updateEncounterMapObject(enc, { id: "mud-1", kind: "difficult_terrain", label: "Deep Mud", x: 11, y: clearY, widthCells: 2, heightCells: 1 })
+      moveTokenInEncounter(enc, archerName, 10, clearY)
+      enc.combatantNamed(archerName).turnState = undefined // reset setup placement cost before testing turn movement
+      moveTokenInEncounter(enc, "Bandit A", 10, clearY + 1) // adjacent (5 ft) to Archer
+      // Move Archer 3 cells east across 2 mud cells: base 15 ft + 2*5 ft difficult = 25 ft cost, and leaves Bandit A's 5 ft reach!
+      const moveRes = moveTokenInEncounter(enc, archerName, 13, clearY)
+      assert.equal(moveRes.movedFt, 15)
+      assert.equal(moveRes.effectiveCostFt, 25)
+      assert.equal(moveRes.difficultCells, 2)
+      assert.equal(moveRes.remainingSpeedFt, 5)
+      assert.deepEqual(moveRes.opportunityAttacks, ["Bandit A"])
+      assert.ok(moveRes.warnings?.some(w => /Opportunity Attack/i.test(w)))
+
+      // Disengaging suppresses Opportunity Attacks
+      moveTokenInEncounter(enc, archerName, 10, clearY)
+      changeCondition(enc, archerName, "Disengaging", { add: true })
+      const disengageMove = moveTokenInEncounter(enc, archerName, 13, clearY)
+      assert.equal(disengageMove.opportunityAttacks, undefined)
+      changeCondition(enc, archerName, "Disengaging", { add: false })
+
+      // 2. Auto Half Cover (+2 AC) via pillar object
+      moveTokenInEncounter(enc, archerName, 5, clearY)
+      moveTokenInEncounter(enc, "Bandit A", 9, clearY) // 20 ft east
+      moveTokenInEncounter(enc, "Bandit B", 25, clearY) // 100 ft east (> 80 ft Shortbow normal range -> Long Range disadv)
+      moveTokenInEncounter(enc, "Bandit C", 25, clearY + 2)
+      moveTokenInEncounter(enc, wizardName, 5, clearY + 2)
+
+      updateEncounterMapObject(enc, { id: "pillar-1", kind: "pillar", label: "Stone Pillar", x: 7, y: clearY, widthCells: 1, heightCells: 1 })
+      const coverAtk = encounterAttack(enc, { attacker: archerName, target: "Bandit A", weapon: "Shortbow" })
+      assert.equal(coverAtk.tactical?.cover, "half")
+      assert.equal(coverAtk.attack?.targetAC, 14) // Bandit AC 12 + 2 Half Cover!
+      assert.match(coverAtk.playerLine, /Half Cover/)
+
+      // 3. Auto Three-Quarters Cover (+5 AC) via 2 pillars
+      updateEncounterMapObject(enc, { id: "pillar-2", kind: "pillar", label: "Fallen Column", x: 8, y: clearY, widthCells: 1, heightCells: 1 })
+      const cover34Atk = encounterAttack(enc, { attacker: archerName, target: "Bandit A", weapon: "Shortbow" })
+      assert.equal(cover34Atk.tactical?.cover, "three-quarters")
+      assert.equal(cover34Atk.attack?.targetAC, 17) // Bandit AC 12 + 5 Three-Quarters Cover!
+
+      // 4. Wall object blocks Line of Sight (Total Cover)
+      updateEncounterMapObject(enc, { id: "wall-1", kind: "wall", label: "Thick Wall", x: 7, y: clearY - 2, widthCells: 1, heightCells: 5 })
+      const wallAtk = encounterAttack(enc, { attacker: archerName, target: "Bandit A", weapon: "Shortbow" })
+      assert.equal(wallAtk.tactical?.blockedByWall, true)
+      assert.equal(wallAtk.tactical?.cover, "total")
+      assert.ok(wallAtk.tactical?.warnings?.some(w => /blocked line of sight/i.test(w)))
+
+      // Remove wall/pillars for range & melee-crowding tests
+      updateEncounterMapObject(enc, { remove: true, id: "wall-1" })
+      updateEncounterMapObject(enc, { remove: true, id: "pillar-1" })
+      updateEncounterMapObject(enc, { remove: true, id: "pillar-2" })
+
+      // 5. Long Range Disadvantage (Shortbow at 100 ft > 80 ft normal range)
+      const longRangeAtk = encounterAttack(enc, { attacker: archerName, target: "Bandit B", weapon: "Shortbow" })
+      assert.equal(longRangeAtk.attack?.roll.mode, "disadvantage")
+      assert.ok(longRangeAtk.tactical?.autoDisadvantageReasons?.some(r => /long range/i.test(r)))
+
+      // 6. Ranged-in-Melee Disadvantage (hostile within 5 ft of archer)
+      moveTokenInEncounter(enc, "Bandit C", 5, clearY - 1) // 5 ft north of archer
+      const crowdedAtk = encounterAttack(enc, { attacker: archerName, target: "Bandit A", weapon: "Shortbow" })
+      assert.equal(crowdedAtk.attack?.roll.mode, "disadvantage")
+      assert.ok(crowdedAtk.tactical?.autoDisadvantageReasons?.some(r => /hostile within 5 ft/i.test(r)))
+
+      // 7. Out-of-melee-reach warning on Longsword at 20 ft
+      const reachWarn = encounterAttack(enc, { attacker: archerName, target: "Bandit A", weapon: "Longsword" })
+      assert.ok(reachWarn.tactical?.warnings?.some(w => /out of melee reach/i.test(w)))
+
+      // 8. Grid-resolved AoE castSpell (Fireball: auto-infers circle 20 ft, hits Bandit A & B, excludes Bandit C behind wall!)
+      endTurn(enc) // Wizard's turn
+      assert.equal(enc.getCurrentTurn().name, wizardName)
+      for (const n of ["Bandit A", "Bandit B", "Bandit C"]) {
+        const b = enc.combatantNamed(n)
+        b.hp = b.maxHp // ensure all three bandits are alive for the AoE blast test
+      }
+      moveTokenInEncounter(enc, "Bandit A", 20, clearY)
+      moveTokenInEncounter(enc, "Bandit B", 21, clearY)
+      moveTokenInEncounter(enc, "Bandit C", 23, clearY) // inside 20 ft radius from (20.5, clearY+0.5), but put a solid wall between them!
+      updateEncounterMapObject(enc, { id: "blast-wall", kind: "wall", label: "Stone Partition", x: 22, y: clearY - 2, widthCells: 1, heightCells: 5 })
+
+      const castRes = castSpell(enc, {
+        caster: wizardName,
+        spell: "Fireball",
+        aoe: { x: 20.5, y: clearY + 0.5 },
+      })
+      assert.deepEqual(castRes.aoeTargets?.sort(), ["Bandit A", "Bandit B"])
+      assert.deepEqual(castRes.aoeBlockedByCover, ["Bandit C"])
+      assert.ok(enc.battleMap?.aoes.some(a => a.id === "spell-fireball" && a.shape === "circle" && a.sizeFt === 20))
+      assert.equal(enc.combatantNamed("Bandit C").hp, enc.combatantNamed("Bandit C").maxHp, "Bandit C behind solid wall takes no Fireball damage")
+      assert.ok(enc.combatantNamed("Bandit A").hp < enc.combatantNamed("Bandit A").maxHp || enc.combatantNamed("Bandit B").hp < enc.combatantNamed("Bandit B").maxHp)
+    } finally {
+      for (const n of [archerName, wizardName]) {
+        if (characterExists(n)) deleteCharacter(n)
+      }
     }
   })
 })

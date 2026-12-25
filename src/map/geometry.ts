@@ -7,7 +7,7 @@
  */
 
 import type { Zone } from "../encounter.js"
-import type { AoeShape, AoeTemplate, DistanceRule, FogState, GridPosition, TokenSize } from "./types.js"
+import type { AoeShape, AoeTemplate, DistanceRule, FogState, GridPosition, MapObject, TokenSize } from "./types.js"
 
 const EPS = 1e-9
 
@@ -276,4 +276,259 @@ export function combatantsInAoe<T extends { position?: GridPosition; sizeCategor
 export function isCellRevealed(x: number, y: number, fog: FogState | undefined): boolean {
   if (!fog || !fog.enabled) return true
   return fog.revealed.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+}
+
+// ---------- Tactical 5e Grid Physics: Line of Sight, Cover, Difficult Terrain, Opportunity Attacks ----------
+
+/** All integer grid cells occupied by a token at `pos` with `sizeCategory`. */
+export function occupiedCells(pos: GridPosition, sizeCategory?: string): GridPosition[] {
+  const span = tokenOccupiedSpan(normalizeTokenSize(sizeCategory))
+  const cells: GridPosition[] = []
+  for (let dy = 0; dy < span; dy++) {
+    for (let dx = 0; dx < span; dx++) {
+      cells.push({ x: pos.x + dx, y: pos.y + dy })
+    }
+  }
+  return cells
+}
+
+/**
+ * Dense grid-cell ray traversal from point `from` to `to` (in grid-cell coordinates).
+ * Samples at 0.1-cell steps so thin corner crossings and wall cells are never skipped.
+ */
+export function rayGridCells(from: Point, to: Point): GridPosition[] {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const dist = Math.hypot(dx, dy)
+  if (dist < EPS) return [{ x: Math.floor(from.x), y: Math.floor(from.y) }]
+  const steps = Math.max(2, Math.ceil(dist * 10))
+  const out: GridPosition[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const cx = Math.floor(from.x + dx * t)
+    const cy = Math.floor(from.y + dy * t)
+    const key = `${cx},${cy}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      out.push({ x: cx, y: cy })
+    }
+  }
+  return out
+}
+
+export type CoverGrade = "none" | "half" | "three-quarters" | "total"
+
+export interface LosCoverResult {
+  blocked: boolean
+  cover: CoverGrade
+  reasons: string[]
+}
+
+function objectsAtCell(objects: readonly MapObject[], x: number, y: number): MapObject[] {
+  return objects.filter(o => x >= o.x && x < o.x + o.widthCells && y >= o.y && y < o.y + o.heightCells)
+}
+
+export interface GridSurface {
+  w: number
+  h: number
+  cells: readonly number[]
+}
+
+function evaluateSingleRay(
+  grid: GridSurface,
+  objects: readonly MapObject[],
+  from: Point,
+  to: Point,
+  excluded: ReadonlySet<string>,
+  interveningCells: ReadonlyMap<string, string>,
+): LosCoverResult {
+  const cells = rayGridCells(from, to)
+  const width = grid.w
+  const height = grid.h
+  let obstacleHits = 0
+  let creatureHit: string | undefined
+  const reasons = new Set<string>()
+
+  for (const c of cells) {
+    const key = `${c.x},${c.y}`
+    if (excluded.has(key)) continue
+    if (c.y < 0 || c.y >= height || c.x < 0 || c.x >= width) {
+      return { blocked: true, cover: "total", reasons: ["map boundary"] }
+    }
+    const cellObjs = objectsAtCell(objects, c.x, c.y)
+    const blocker = cellObjs.find(o => o.kind === "wall" || o.kind === "door")
+    if (blocker) {
+      return { blocked: true, cover: "total", reasons: [blocker.label || blocker.kind] }
+    }
+    const cellVal = grid.cells[c.y * width + c.x] ?? 0
+    if (cellVal === 0) {
+      return { blocked: true, cover: "total", reasons: ["wall"] }
+    }
+    const coverObj = cellObjs.find(o => o.kind === "pillar" || o.kind === "prop")
+    if (coverObj) {
+      obstacleHits++
+      reasons.add(coverObj.label || coverObj.kind)
+    } else if (cellVal === 2) {
+      obstacleHits++
+      reasons.add("terrain obstacle")
+    }
+    const creature = interveningCells.get(key)
+    if (creature) {
+      creatureHit = creature
+      reasons.add(`intervening ${creature}`)
+    }
+  }
+
+  if (obstacleHits >= 2) {
+    return { blocked: false, cover: "three-quarters", reasons: [...reasons] }
+  }
+  if (obstacleHits >= 1 || creatureHit) {
+    return { blocked: false, cover: "half", reasons: [...reasons] }
+  }
+  return { blocked: false, cover: "none", reasons: [] }
+}
+
+const COVER_RANK: Record<CoverGrade, number> = { none: 0, half: 1, "three-quarters": 2, total: 3 }
+
+/**
+ * Evaluates 5e Line of Sight and Cover between two points/tokens on the battle map.
+ * Checks center-to-center first; if blocked, tests DMG corner-peeking rays (slightly inset
+ * from the origin square corners) so creatures standing beside a doorway or corner can shoot
+ * past it with realistic cover rather than false wall-clips.
+ */
+export function lineOfSightAndCover(
+  grid: GridSurface,
+  objects: readonly MapObject[],
+  from: Point,
+  to: Point,
+  options: {
+    fromPos?: GridPosition
+    fromSize?: string
+    toPos?: GridPosition
+    toSize?: string
+    excludeCells?: readonly GridPosition[]
+    interveningTokens?: ReadonlyArray<{ name: string; position: GridPosition; sizeCategory?: string }>
+  } = {},
+): LosCoverResult {
+  const excluded = new Set<string>()
+  for (const c of options.excludeCells ?? []) excluded.add(`${c.x},${c.y}`)
+  if (options.fromPos) {
+    for (const c of occupiedCells(options.fromPos, options.fromSize)) excluded.add(`${c.x},${c.y}`)
+  }
+  if (options.toPos) {
+    for (const c of occupiedCells(options.toPos, options.toSize)) excluded.add(`${c.x},${c.y}`)
+  }
+
+  const interveningCells = new Map<string, string>()
+  for (const tok of options.interveningTokens ?? []) {
+    for (const c of occupiedCells(tok.position, tok.sizeCategory)) {
+      const key = `${c.x},${c.y}`
+      if (!excluded.has(key)) interveningCells.set(key, tok.name)
+    }
+  }
+
+  const centerResult = evaluateSingleRay(grid, objects, from, to, excluded, interveningCells)
+  if (!centerResult.blocked) return centerResult
+
+  // 5e DMG corner-peeking: if center ray hits a wall corner, check inset corners of the origin square
+  if (!options.fromPos) return centerResult
+  const span = tokenOccupiedSpan(normalizeTokenSize(options.fromSize))
+  const inset = 0.12
+  const corners: Point[] = [
+    { x: options.fromPos.x + inset, y: options.fromPos.y + inset },
+    { x: options.fromPos.x + span - inset, y: options.fromPos.y + inset },
+    { x: options.fromPos.x + inset, y: options.fromPos.y + span - inset },
+    { x: options.fromPos.x + span - inset, y: options.fromPos.y + span - inset },
+  ]
+  let best: LosCoverResult = centerResult
+  for (const corner of corners) {
+    const res = evaluateSingleRay(grid, objects, corner, to, excluded, interveningCells)
+    if (!res.blocked) {
+      // Peeking around a wall corner grants the target at least Half Cover
+      const upgraded: LosCoverResult =
+        COVER_RANK[res.cover] < COVER_RANK.half
+          ? { blocked: false, cover: "half", reasons: [...new Set([...res.reasons, "wall corner"])] }
+          : res
+      if (best.blocked || COVER_RANK[upgraded.cover] < COVER_RANK[best.cover]) {
+        best = upgraded
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Computes movement cost in feet from `from` to `to`, adding +1 cell (2x cost) for every
+ * entered cell overlapping a `difficult_terrain` or `water` map object (5e Difficult Terrain rule).
+ */
+export function pathMovementCostFt(
+  objects: readonly MapObject[],
+  from: GridPosition,
+  to: GridPosition,
+  gridScale = 5,
+  rule: DistanceRule = "5e",
+): { baseFt: number; effectiveFt: number; difficultCells: number } {
+  const baseFt = moveDistanceFeet(from, to, gridScale, rule)
+  if (baseFt === 0) return { baseFt: 0, effectiveFt: 0, difficultCells: 0 }
+  const difficultObjs = objects.filter(o => o.kind === "difficult_terrain" || o.kind === "water")
+  if (difficultObjs.length === 0) return { baseFt, effectiveFt: baseFt, difficultCells: 0 }
+
+  let cx = from.x
+  let cy = from.y
+  let difficultCells = 0
+  const maxSteps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y))
+  for (let s = 0; s < maxSteps; s++) {
+    cx += Math.sign(to.x - cx)
+    cy += Math.sign(to.y - cy)
+    if (objectsAtCell(difficultObjs, cx, cy).length > 0) difficultCells++
+  }
+  const effectiveFt = Math.round((baseFt + difficultCells * gridScale) * 10) / 10
+  return { baseFt, effectiveFt, difficultCells }
+}
+
+const INCAPACITATING_CONDITIONS = new Set(["incapacitated", "paralyzed", "stunned", "unconscious", "petrified"])
+
+/**
+ * Returns names of living, non-incapacitated hostile combatants with an available Reaction
+ * whose 5 ft melee reach `mover` started inside and exited (5e Opportunity Attack trigger).
+ */
+export function opportunityAttackThreats<
+  T extends {
+    name: string
+    team?: string
+    hp: number
+    isDead?: boolean
+    position?: GridPosition
+    sizeCategory?: string
+    conditions?: readonly { name: string }[]
+    turnState?: { reactionUsed?: boolean }
+  },
+>(
+  mover: T,
+  beforePos: GridPosition,
+  afterPos: GridPosition,
+  combatants: readonly T[],
+  gridScale = 5,
+): string[] {
+  if (!mover.team) return []
+  const moverConds = (mover.conditions ?? []).map(c => c.name.toLowerCase())
+  if (moverConds.some(c => c === "disengage" || c === "disengaging")) return []
+
+  const threats: string[] = []
+  for (const other of combatants) {
+    if (other.name === mover.name || !other.position) continue
+    if (!other.team || other.team === mover.team) continue
+    if (other.isDead || other.hp <= 0) continue
+    if (other.turnState?.reactionUsed) continue
+    const otherConds = (other.conditions ?? []).map(c => c.name.toLowerCase())
+    if (otherConds.some(c => INCAPACITATING_CONDITIONS.has(c))) continue
+
+    const beforeDist = tokenDistanceFeet(beforePos, mover.sizeCategory, other.position, other.sizeCategory, gridScale)
+    const afterDist = tokenDistanceFeet(afterPos, mover.sizeCategory, other.position, other.sizeCategory, gridScale)
+    if (beforeDist <= 5 && afterDist > 5) {
+      threats.push(other.name)
+    }
+  }
+  return threats
 }

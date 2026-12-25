@@ -153,6 +153,9 @@ interface SpellData {
   damage_types: string[]
   casting_options: Array<{ type: string; damage_roll: string | null }>
   classes: Array<{ name: string }>
+  range?: number
+  shape_type?: string | null
+  shape_size?: number | null
 }
 
 export interface PreparedSpell {
@@ -168,6 +171,11 @@ export interface PreparedSpell {
   healing?: string
   attackBonus: number
   saveDC: number
+  /** Spell range in feet (when numeric). */
+  rangeFt?: number
+  /** Default AoE template shape & size derived from the 2024 spell data (for Battle Map grid targeting). */
+  aoeShape?: "circle" | "cone" | "line" | "cube"
+  aoeSizeFt?: number
   /** The spell isn't on the caster's class list or sheet (allowed only with dmOverride). */
   offList: boolean
   /** The sheet's entry for this spell, if it has one. */
@@ -228,6 +236,18 @@ export function prepareSpell(character: Character, spellName: string, slotLevel?
   // Fixed healing (Regenerate's "4d8 + 15") already carries its bonus; the rest add the casting modifier.
   const healing = fix.heal?.(slot) ?? (!mainType && dice && /regains? .*hit points/i.test(spell.desc) ? (dice.includes("+") ? dice : `${dice}${modifier >= 0 ? "+" : ""}${modifier}`) : undefined)
   const saveAbility = spell.saving_throw_ability?.slice(0, 3).toLowerCase()
+  const rawShape = (spell.shape_type ?? "").toLowerCase()
+  const aoeShape: PreparedSpell["aoeShape"] =
+    rawShape === "cone"
+      ? "cone"
+      : rawShape === "line"
+        ? "line"
+        : rawShape === "cube"
+          ? "cube"
+          : rawShape === "sphere" || rawShape === "cylinder" || rawShape === "emanation" || rawShape === "circle"
+            ? "circle"
+            : undefined
+  const aoeSizeFt = typeof spell.shape_size === "number" && spell.shape_size > 0 ? spell.shape_size : undefined
 
   return {
     name: spell.name,
@@ -246,6 +266,9 @@ export function prepareSpell(character: Character, spellName: string, slotLevel?
     ...(healing ? { healing } : {}),
     attackBonus,
     saveDC,
+    ...(typeof spell.range === "number" && spell.range > 0 ? { rangeFt: spell.range } : {}),
+    ...(aoeShape ? { aoeShape } : {}),
+    ...(aoeSizeFt ? { aoeSizeFt } : {}),
     offList: !sheet && !spell.classes.some(c => c.name.toLowerCase() === className),
     ...(sheet ? { sheet } : {}),
   }
