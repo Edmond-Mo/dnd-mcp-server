@@ -232,10 +232,12 @@ const server = new McpServer(
       "companion_dispatch_probe/conversation_* boilerplate and message only relevant companions via send_message using SEQUENTIAL RELAY when two " +
       "react (Speaker 1 first, then pass Speaker 1's exact spoken line and visible action into Speaker 2's update, never blind parallel, with at most " +
       "1 optional cross-talk bounce if Speaker 2 directly challenges Speaker 1). When a companion proposes a consequential [INTENT] or drops a " +
-      "pointed banter/disagreement beat outside combat, pause mid-turn with `ask_question` (showing their line/move, with `(Recommended) Let it play " +
-      "out`, optional `Let <other companion> respond first`, and the UI's free-text Other box for live jump-ins, capped at 2 pauses/turn, never for " +
-      "plot A-or-B menus) so the player can bounce off companions before rolls resolve or the turn ends; relay any player jump-in back to the " +
-      "companion subagent(s) via send_message before narrating. Always include a brief catch-up of what fellow companions in " +
+      "pointed banter/disagreement beat outside combat, pause mid-turn with `ask_question`: FIRST output the turn's narration up to the pause point " +
+      "(outcome of the player's action, NPC reply, and the companion's line/starting move) so it is never shown in a vacuum, AND include a brief " +
+      "1-sentence context anchor inside `question`, with `(Recommended) Let it play out`, optional `Let <other companion> respond first`, and the " +
+      "UI's free-text Other box for live jump-ins (capped at 2 pauses/turn, never for plot A-or-B menus). After the player answers, continue from " +
+      "the pause point without repeating the opening narration, relaying any player jump-in back to the companion subagent(s) via send_message " +
+      "before resolving and finishing the turn. Always include a brief catch-up of what fellow companions in " +
       "earshot publicly said/did since this companion's last message (and in combat, what teammates just did on their turns), strictly obeying DM " +
       "quarantine (only witnessed public facts, qualitative enemy wounds, never unrolled hints or off-screen events). Resolve any companion " +
       "[INTENT] through normal MCP mechanics tools, silently persist any companion [BOND_SHIFT] via character_set_persona (bonds) without printing " +
