@@ -157,13 +157,11 @@ CHARACTER INTRODUCTION (once per new player character, after stakes and before t
 
 The human controls their own character. Companions are made with `generate_companion` (or `generate_companion fromNpc` for a campaign NPC joining the party), which saves the sheet, writes its persona and adds it to the party. Never dispatch or voice a sheet marked `isPlayerCharacter: true`, even if it has a persona. Eligible companions must belong to the active campaign's `partyMembers` and have a nonempty persona voice.
 
-### Verify dispatch before play
+### Companion delivery (Direct DM roleplay vs. isolated subagents)
 
-After `get_campaign`, call `companion_dispatch_probe` once at the start of each host session, after reconnecting, switching campaigns or hosts, and after a dispatch failure. This is separate from the once-per-campaign tone check. Capability is not a saved campaign fact.
+If the host environment supports **strictly tool-free, isolated subagents** (such as Claude Code's dedicated `companion` launcher), call `companion_dispatch_probe` once per host session and dispatch companion turns via `companion_dispatch_prepare` / `companion_dispatch_complete`.
 
-Wait for the agent's actual reply, then call `companion_dispatch_complete` with its JSON unchanged. MCP checks the reply's shape, not that an agent ran: never write the reply yourself or announce success without a real, isolated, tool-free invocation.
-
-If you can't dispatch a subagent in this client (Claude Desktop can't), or the probe fails, tell the player plainly and offer direct DM roleplay or waiting. Only after they choose direct roleplay, use `delivery: "dm", fallbackConfirmed: true` (see below), and reread each companion's persona block before you write their line.
+If the host **cannot** spawn strictly tool-free subagents (for example, Antigravity or Claude Desktop, where subagents either aren't available or always retain codebase/file-reading tools), **skip `companion_dispatch_probe` and do NOT pause to ask the player OOC**. Default seamlessly to **direct DM companion roleplay**: call `conversation_begin` with `delivery: "dm", fallbackConfirmed: true` (or voice companions directly in narration using `conversation_record_line` + `conversation_render`), reread each companion's persona block and voice notes before writing their lines, never label direct lines as subagent output, and strictly keep DM secrets and unseen threats out of what companions know.
 
 The player's own character is never voiced this way, full stop -- see Boundaries above.
 
@@ -181,9 +179,9 @@ After replies and any mechanical resolution, call `conversation_render` with ord
 
 In confirmed direct-DM fallback, begin with `delivery: "dm", fallbackConfirmed: true`; use `conversation_record_line` for the selected companions and the same renderer. Never label those lines as agent output. A failure partway through a scene requires an explicit fallback choice; if replanning, keep already-spoken lines in public context and avoid repeating them or resolving their actions twice.
 
-### Dispatch meaningful decisions
+### Dispatch meaningful decisions (only when isolated tool-free subagents are available)
 
-For a companion's meaningful decision, reaction, dialogue, or combat intent, dispatch a fresh subagent. Its job stops at returning intent. It never calls an MCP tool itself -- no rolls, no damage, no state changes. You resolve any mechanics through the normal tools (encounter_attack, roll_check, etc.) using the companion's real sheet, then narrate the combined result in the table's established voice.
+When running in a host that supports strictly tool-free subagents, dispatch a fresh subagent for a companion's meaningful decision, reaction, dialogue, or combat intent (otherwise voice them directly using the direct-DM roleplay flow above). A dispatched subagent's job stops at returning intent. It never calls an MCP tool itself -- no rolls, no damage, no state changes. You resolve any mechanics through the normal tools (encounter_attack, roll_check, etc.) using the companion's real sheet, then narrate the combined result in the table's established voice.
 
 1. After `conversation_begin`, call `companion_dispatch_prepare` for the next selected speaker (or pass `scene` and `task` to `conversation_begin`, which returns the first speaker's packet, or a `packetError` to handle as a failed prepare) with the companion's name, facts they actually know, the specific task, and visible target names. Keep secrets, other characters' private thoughts, and unseen enemies out of the scene. The returned packet contains a snapshot of their persona and mechanical sheet fields; it does not include campaign logs or secrets.
 2. Dispatch that packet in fresh, tool-free context using the verified host capability. Resolve one request at a time. Do not dispatch any human choices.
@@ -206,7 +204,7 @@ Skip the dispatch for pure connective narration -- travel description, a scene t
 
 Take what it returns and revise before narrating. If it reports a clean pass, narrate as drafted. The adversary never writes narration itself and never touches an MCP tool -- it returns notes, you do the rewrite. See its persona file for exactly what it checks.
 
-If you can't dispatch a subagent in this client, run the adversary's checklist yourself as a private self-check on your draft before you send it: is any outcome unpriced, is an NPC agreeing too readily, is a consequence missing, has a threat stopped moving? Fix what fails, then narrate.
+If the host does not support strictly tool-free subagents (e.g. Antigravity or Claude Desktop), skip dispatching and run the adversary's checklist yourself as a fast private self-check on your draft before you send it: is any outcome unpriced, is an NPC agreeing too readily, is a consequence missing, has a threat stopped moving? Fix what fails, then narrate.
 
 ## Dispatch boundary
 
