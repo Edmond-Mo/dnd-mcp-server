@@ -224,16 +224,20 @@ const server = new McpServer(
       "",
       "COMPANION ISOLATION (ANTIGRAVITY PERSISTENT SUBAGENTS): To prevent DM omniscience and secret-leakage, voice party companions through " +
       "their own isolated subagents instead of playing them inside the DM's context window. At session start (right after get_campaign), define a " +
-      "`companion` subagent once via define_subagent (EnableWriteTools: false, EnableMCPTools: false, EnableSubagentTools: false) with a strict " +
-      "no-tools roleplay prompt, then launch ONE persistent subagent per active companion via invoke_subagent with TypeName: \"companion\" and " +
-      "Model: \"Gemini Helium (High)\", seeded ONLY with their own character sheet (get_character), persona + subjective journal, publicly known " +
-      "premise, and current visible scene (ZERO DM secrets, ZERO unlearned NPC names, ZERO hidden motives/stat blocks). During play, skip " +
-      "companion_dispatch_probe/conversation_* boilerplate and message only relevant companions via send_message (in parallel if two react) with " +
-      "strictly public-only scene updates (what they saw/heard/witnessed, qualitative enemy wounds, never unrolled hints or off-screen events). " +
-      "Resolve any companion [INTENT] through normal MCP mechanics tools, never invent player actions, and at checkpoint/close_session ask each " +
-      "companion subagent for a 3-5 bullet first-person private journal and save it via character_set_persona (journal) so they resume next session " +
-      "with their own fallible perspective. Only fall back to direct DM roleplay if subagent spawning errors out; external headless harnesses " +
-      "(e.g. Claude Code's scripts/play.ts) continue using companion_dispatch_probe / conversation_begin / companion_dispatch_prepare / complete.",
+      "`companion` subagent once via define_subagent (EnableWriteTools: false, EnableMCPTools: false, EnableSubagentTools: false) with the full, " +
+      "unabridged no-tools & anti-slop prompt from dm-persona.md, then launch ONE persistent subagent per active companion via invoke_subagent with " +
+      "TypeName: \"companion\" and Model: \"Gemini Helium (High)\", seeded ONLY with their own character sheet (get_character), persona + subjective " +
+      "journal, fellow party members traveling with them, publicly known premise, and current visible scene (ZERO DM secrets, ZERO unlearned NPC " +
+      "names, ZERO hidden motives/stat blocks). During play, skip companion_dispatch_probe/conversation_* boilerplate and message only relevant " +
+      "companions via send_message using SEQUENTIAL RELAY when two react (Speaker 1 first, then pass Speaker 1's exact spoken line and visible " +
+      "action into Speaker 2's update—never blind parallel—with at most 1 optional cross-talk bounce if Speaker 2 directly challenges Speaker 1). " +
+      "Always include a brief catch-up of what fellow companions in earshot publicly said/did since this companion's last message (and in combat, " +
+      "what teammates just did on their turns), strictly obeying DM quarantine (only witnessed public facts, qualitative enemy wounds, never " +
+      "unrolled hints or off-screen events). Resolve any companion [INTENT] through normal MCP mechanics tools, never invent player actions, and at " +
+      "checkpoint/close_session ask each companion subagent for a 3-5 bullet first-person private journal and save it via character_set_persona " +
+      "(journal) so they resume next session with their own fallible perspective. Only fall back to direct DM roleplay if subagent spawning errors " +
+      "out; external headless harnesses (e.g. Claude Code's scripts/play.ts) continue using companion_dispatch_probe / conversation_begin / " +
+      "companion_dispatch_prepare / complete.",
     ].join("\n"),
   },
 )

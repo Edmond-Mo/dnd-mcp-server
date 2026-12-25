@@ -254,14 +254,17 @@ test("companionBootstrapPacket includes subjective persona.journal, blocks playe
   const c = companion()
   c.setPersona({ journal: "- I think the ferryman is lying about the fog.\n- Kai took a hard hit last night." })
   const boot = companionBootstrapPacket(c, {
+    partyRoster: [{ name: "Kai", role: "Player Character" }, { name: "Lassie Vale", role: "Wizard companion" }],
     publicPremise: "A misty fen village with missing livestock.",
     sceneAnchor: "Standing outside the weathered tavern porch at dawn.",
   })
   assert.equal(boot.character.name, c.name)
+  assert.deepEqual(boot.partyRoster, [{ name: "Kai", role: "Player Character" }, { name: "Lassie Vale", role: "Wizard companion" }])
   assert.match(boot.character.persona?.journal ?? "", /ferryman is lying/)
   assert.equal(boot.publicPremise, "A misty fen village with missing livestock.")
   assert.equal(boot.sceneAnchor, "Standing outside the weathered tavern porch at dawn.")
   assert.match(persistentCompanionSystemPrompt, /NEVER call any tools/i)
+  assert.match(persistentCompanionSystemPrompt, /fellow party companions publicly say and do/i)
   assert.ok(persistentCompanionSystemPrompt.includes(companionAntiSlopRules))
   assert.ok(companionInstructions.includes(companionAntiSlopRules))
   assert.match(companionAntiSlopRules, /DISTRUST CORRECTION-SHAPED PROSE/)
