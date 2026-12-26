@@ -323,6 +323,8 @@
   let state = null
   let mapSvg = null
   let aoeHits = {}
+  let fogView = null
+  let fogMaskSeq = 0
   let lastVersion = null
   let lastError = null
   let inFlight = false
@@ -508,6 +510,7 @@
       state = payload.encounter || null
       mapSvg = payload.mapSvg || null
       aoeHits = payload.aoeHits || {}
+      fogView = payload.fogView || null
       justSynced = true
       render(null)
       setTimeout(() => {
@@ -522,6 +525,7 @@
         state = res.isError ? null : JSON.parse(text)
         mapSvg = null
         aoeHits = {}
+        fogView = null
         lastVersion = state ? state.version : -1
         render(res.isError ? text : null)
       } catch (e2) {
@@ -617,26 +621,39 @@
     }
   }
 
-  function isTokenRevealed(c, fog) {
-    if (!fog || !fog.enabled) return true
-    if (!c.position) return true
-    const span = tokenSpan(c.sizeCategory)
-    const rects = fog.revealed || []
-    for (let dy = 0; dy < span; dy++) {
-      for (let dx = 0; dx < span; dx++) {
-        const cx = c.position.x + dx
-        const cy = c.position.y + dy
+  function activeFogRects(bm) {
+    if (fogView && fogView.enabled) return fogView.active || []
+    return (bm && bm.fog && bm.fog.revealed) || []
+  }
+
+  function exploredFogRects(bm) {
+    if (fogView && fogView.enabled) return fogView.explored || fogView.active || []
+    return (bm && bm.fog && bm.fog.revealed) || []
+  }
+
+  function isFootprintInRects(x, y, w, h, rects) {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cx = x + dx
+        const cy = y + dy
         if (rects.some(r => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h)) return true
       }
     }
     return false
   }
 
+  function isTokenRevealed(c, bm) {
+    if (!bm || !bm.fog || !bm.fog.enabled) return true
+    if (!c.position) return true
+    const span = tokenSpan(c.sizeCategory)
+    return isFootprintInRects(c.position.x, c.position.y, span, span, activeFogRects(bm))
+  }
+
   function isCombatantVisible(c, bm) {
     if (!c) return false
     if (!bm || !bm.fog || !bm.fog.enabled) return true
     if (isPartyCombatant(c)) return true
-    return isTokenRevealed(c, bm.fog)
+    return isTokenRevealed(c, bm)
   }
 
   function visibleAoeHits(aoeId, bm) {
@@ -988,12 +1005,21 @@
       worldG.append(svgEl("rect", { x: 0, y: 0, width: mapW, height: mapH, fill: "#2b2b33" }))
     }
 
-    // Map Objects layer
+    // Map Objects layer (fog-filtered so hidden traps and unexplored features never leak tooltips)
+    const fogOn = Boolean(bm.fog && bm.fog.enabled)
+    const visRects = fogOn ? activeFogRects(bm) : null
+    const expRects = fogOn ? exploredFogRects(bm) : null
     const objectsG = svgEl("g", { class: "objects-layer" })
     for (const obj of bm.objects || []) {
+      const owCells = obj.widthCells || 1
+      const ohCells = obj.heightCells || 1
+      if (fogOn) {
+        const checkRects = obj.kind === "trap" ? visRects : expRects
+        if (!isFootprintInRects(obj.x, obj.y, owCells, ohCells, checkRects)) continue
+      }
       const st = OBJ_STYLE[obj.kind] || OBJ_STYLE.prop
       const ox = obj.x * CELL_PX, oy = obj.y * CELL_PX
-      const ow = (obj.widthCells || 1) * CELL_PX, oh = (obj.heightCells || 1) * CELL_PX
+      const ow = owCells * CELL_PX, oh = ohCells * CELL_PX
       const tipId = regTip({
         title: obj.label || obj.kind.replace(/_/g, " "),
         subtitle: `Map Feature · ${obj.kind.replace(/_/g, " ")}`,
@@ -1048,20 +1074,51 @@
     }
     worldG.append(aoesG)
 
-    // Fog of War mask layer (strictly GM-controlled)
-    if (bm.fog && bm.fog.enabled) {
-      const maskId = `fog-mask-${state.version || 0}`
+    // Fog of War mask layers (3-state CRPG: clear Active LOS, dim Explored Shroud, opaque Unexplored Fog)
+    if (fogOn) {
+      const maskUid = ++fogMaskSeq
+      const shroudId = `fog-shroud-${maskUid}`
+      const unexpId = `fog-unexp-${maskUid}`
       const defs = svgEl("defs")
-      const mask = svgEl("mask", { id: maskId })
-      mask.append(svgEl("rect", { x: 0, y: 0, width: mapW, height: mapH, fill: "white" }))
-      for (const r of bm.fog.revealed || []) {
-        mask.append(svgEl("rect", { x: r.x * CELL_PX, y: r.y * CELL_PX, width: r.w * CELL_PX, height: r.h * CELL_PX, fill: "black" }))
+
+      // Layer 1: Explored shroud dims remembered terrain outside active party LOS
+      const shroudMask = svgEl("mask", {
+        id: shroudId,
+        maskUnits: "userSpaceOnUse",
+        maskContentUnits: "userSpaceOnUse",
+        x: 0, y: 0, width: mapW, height: mapH,
+      })
+      shroudMask.append(svgEl("rect", { x: 0, y: 0, width: mapW, height: mapH, fill: "white" }))
+      for (const r of visRects) {
+        shroudMask.append(svgEl("rect", {
+          x: r.x * CELL_PX, y: r.y * CELL_PX, width: r.w * CELL_PX, height: r.h * CELL_PX, fill: "black",
+        }))
       }
-      defs.append(mask)
+      defs.append(shroudMask)
+
+      // Layer 2: Unexplored fog is near-opaque so unseen rooms, walls, and terrain never ghost through
+      const unexpMask = svgEl("mask", {
+        id: unexpId,
+        maskUnits: "userSpaceOnUse",
+        maskContentUnits: "userSpaceOnUse",
+        x: 0, y: 0, width: mapW, height: mapH,
+      })
+      unexpMask.append(svgEl("rect", { x: 0, y: 0, width: mapW, height: mapH, fill: "white" }))
+      for (const r of expRects) {
+        unexpMask.append(svgEl("rect", {
+          x: r.x * CELL_PX, y: r.y * CELL_PX, width: r.w * CELL_PX, height: r.h * CELL_PX, fill: "black",
+        }))
+      }
+      defs.append(unexpMask)
       worldG.append(defs)
+
       worldG.append(svgEl("rect", {
         x: 0, y: 0, width: mapW, height: mapH,
-        fill: "#0b0e14", "fill-opacity": 0.88, mask: `url(#${maskId})`, "pointer-events": "none",
+        fill: "#090c12", "fill-opacity": 0.54, mask: `url(#${shroudId})`, "pointer-events": "none",
+      }))
+      worldG.append(svgEl("rect", {
+        x: 0, y: 0, width: mapW, height: mapH,
+        fill: "#06080d", "fill-opacity": 0.97, mask: `url(#${unexpId})`, "pointer-events": "none",
       }))
     }
 

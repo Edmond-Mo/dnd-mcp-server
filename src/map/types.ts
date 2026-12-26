@@ -98,7 +98,12 @@ export interface FogRect {
 
 export interface FogState {
   enabled: boolean
+  /** Explicit DM-revealed areas (reveals both terrain and tokens). */
   revealed: FogRect[]
+  /** Persistent explored-terrain memory accumulated from party line of sight (shows dim shroud, hides unseen foes). */
+  explored?: FogRect[]
+  /** Dynamic party line-of-sight vision radius in feet (default 30 ft when fog is enabled). */
+  visionRadiusFt?: number
 }
 
 export interface BattleMapState {

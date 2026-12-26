@@ -51,7 +51,7 @@ describe("encounter battle-map service integration", () => {
     assert.equal(res.config.heightCells, 15)
     assert.equal(Object.keys(res.placed).length, 3)
     assert.equal(enc.battleMap?.fog.enabled, true)
-    assert.ok((enc.battleMap?.fog.revealed.length ?? 0) >= 1)
+    assert.ok((enc.battleMap?.fog.explored?.length ?? 0) >= 1)
 
     // Snapshot persistence round-trip
     saveEncounterSnapshot(enc)
@@ -177,7 +177,7 @@ describe("encounter battle-map service integration", () => {
     ])
     const res = generateEncounterMap(teamless, { kind: "wilderness", size: "small", seed: "duel", fogEnabled: true })
     assert.equal(res.fog.enabled, true)
-    assert.ok(res.fog.revealed.length >= 1, "expected fallback fog reveal around active combatant")
+    assert.ok((res.fog.explored?.length ?? 0) >= 1, "expected fallback fog reveal around active combatant")
   })
 
   test("tracks named combat buffs/debuffs with round timers and syncs concentration & tempHpSource to Battle Map", () => {
@@ -708,5 +708,48 @@ describe("encounter battle-map service integration", () => {
         if (characterExists(n)) deleteCharacter(n)
       }
     }
+  })
+
+  test("LOS Fog of War blocks vision behind solid walls, auto-updates on party movement, and separates active vision from explored shroud", () => {
+    const enc = new Encounter([
+      { name: "Scout", hp: 20, maxHp: 20, ac: 14, initiative: 18, isPersistedCharacter: false, xp: 0, team: "party", sizeCategory: "Medium" },
+      { name: "Hidden Foe", hp: 12, maxHp: 12, ac: 12, initiative: 10, isPersistedCharacter: false, xp: 50, team: "enemies", monsterName: "Bandit", sizeCategory: "Medium" },
+    ])
+    generateEncounterMap(enc, { kind: "wilderness", size: "small", complexity: 0, seed: "fog-los-test", fogEnabled: true, revealPartyRadiusFt: 30 })
+    // Place Scout on the north side of a solid mill wall and Hidden Foe right behind the wall (within 20 ft, but blocked by wall!)
+    updateEncounterMapObject(enc, { id: "mill-wall", kind: "wall", label: "Stone Mill Wall", x: 0, y: 5, widthCells: 14, heightCells: 1 })
+    moveTokenInEncounter(enc, "Scout", 2, 2)
+    moveTokenInEncounter(enc, "Hidden Foe", 2, 7)
+
+    const p1 = buildBattleMapAppPayload(enc)
+    assert.equal(p1.fogView.enabled, true)
+    const inRects = (x: number, y: number, rects: { x: number; y: number; w: number; h: number }[]) =>
+      rects.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+
+    // Scout's own cell (2,2) and wall face (2,5) are actively visible; cell behind wall (2,7) is blocked!
+    assert.equal(inRects(2, 2, p1.fogView.active), true)
+    assert.equal(inRects(2, 5, p1.fogView.active), true)
+    assert.equal(inRects(2, 7, p1.fogView.active), false)
+    const foeHidden = p1.encounter.combatants.find(c => c.name === "Hidden Foe") as any
+    assert.equal(foeHidden.playerIntel.creatureType, undefined, "enemy behind solid wall must stay hidden under fog")
+
+    // Move Scout far east to (17, 2) — fog auto-updates around new position, while old (2,2) stays in explored shroud (NOT active)!
+    moveTokenInEncounter(enc, "Scout", 17, 2)
+    const p2 = buildBattleMapAppPayload(enc)
+    assert.equal(inRects(17, 2, p2.fogView.active), true, "moved party token must always be inside active LOS vision")
+    assert.equal(inRects(2, 2, p2.fogView.active), false, "far previous cell leaves active vision")
+    assert.equal(inRects(2, 2, p2.fogView.explored), true, "far previous cell remains remembered in explored shroud")
+
+    // Move Scout around the wall to (14, 7) and west to (6, 7) -> now has direct unobstructed LOS to Hidden Foe at (2, 7)!
+    moveTokenInEncounter(enc, "Scout", 6, 7)
+    const p3 = buildBattleMapAppPayload(enc)
+    assert.equal(inRects(2, 7, p3.fogView.active), true)
+    const foeVisible = p3.encounter.combatants.find(c => c.name === "Hidden Foe") as any
+    assert.equal(foeVisible.playerIntel.creatureType, "Humanoid", "enemy in unobstructed active LOS becomes visible")
+
+    // Clear resets both revealed and explored cleanly
+    updateEncounterFog(enc, { clear: true })
+    assert.deepEqual(enc.battleMap?.fog.revealed, [])
+    assert.deepEqual(enc.battleMap?.fog.explored, [])
   })
 })

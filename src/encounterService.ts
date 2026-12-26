@@ -37,10 +37,13 @@ import { attackLine, checkLine, conditionsText, d20Text, damageText, hpText } fr
 import { MASTERY_EFFECTS, findClass2024, findSpecies2024, parseSizeCategory, weaponProfile, type WeaponProfile } from "./srd2024.js"
 import {
   combatantsInAoe,
+  computeVisibleCells,
+  expandRectsToCellSet,
   lineOfSightAndCover,
   moveDistanceFeet,
   normalizeTokenSize,
   opportunityAttackThreats,
+  packCellsToRects,
   pathMovementCostFt,
   tokenCenter,
   tokenDistanceFeet,
@@ -2175,7 +2178,12 @@ export function generateEncounterMap(encounter: Encounter, options: GenerateEnco
     config: generated.config,
     aoes: [],
     objects: [],
-    fog: { enabled: Boolean(options.fogEnabled), revealed: [] },
+    fog: {
+      enabled: Boolean(options.fogEnabled),
+      revealed: [],
+      explored: [],
+      visionRadiusFt: options.revealPartyRadiusFt ?? 30,
+    },
   }
   encounter.setBattleMap(state)
 
@@ -2223,37 +2231,74 @@ export function generateEncounterMap(encounter: Encounter, options: GenerateEnco
   }
 }
 
-/** Reveal square fog regions around every placed party member (default 30 ft radius). Falls back to the active/first placed combatant when an ad-hoc fight has no party-flagged members. */
-export function revealFogAroundParty(encounter: Encounter, radiusFt = 30): FogRect[] {
+/**
+ * Compute live party Line-of-Sight visibility (`activeCells` / `activeRects`) and cumulative
+ * explored terrain memory (`exploredCells` / `exploredRects`), respecting map walls and placed
+ * `wall`/`door` objects while honoring explicit DM manual `fog.revealed` regions.
+ */
+function computePartyFogVisibility(encounter: Encounter, radiusOverrideFt?: number) {
   const map = encounter.battleMap
   if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+  const grid = generateBattleMap(map.config).grid
+  const w = map.config.widthCells
+  const h = map.config.heightCells
+  const radiusFt = radiusOverrideFt ?? map.fog.visionRadiusFt ?? 30
   const radiusCells = Math.max(1, Math.ceil(radiusFt / map.config.gridScale))
-  let anchors = encounter.combatants.filter(
-    c => c.position && (c.isPersistedCharacter || c.team?.toLowerCase() === "party"),
-  )
+  const isParty = partyCombatantFilter(encounter)
+
+  const placedParty = encounter.combatants.filter(c => c.position && isParty(c))
+  const consciousParty = placedParty.filter(c => c.hp > 0)
+  let anchors = consciousParty.length > 0 ? consciousParty : placedParty
   if (anchors.length === 0) {
     const active = encounter.getCurrentTurn()
     const fallback = active.position ? active : encounter.combatants.find(c => c.position)
     if (fallback) anchors = [fallback]
   }
-  const revealed: FogRect[] = []
-  for (const c of anchors) {
+
+  const losCells = computeVisibleCells(
+    grid,
+    map.objects,
+    anchors.map(c => ({ position: c.position!, sizeCategory: c.sizeCategory, radiusCells })),
+  )
+  // Ensure even downed party members' own cells remain visible so no party token sits under black fog.
+  for (const c of placedParty) {
     const span = tokenOccupiedSpan(normalizeTokenSize(c.sizeCategory))
-    const x = Math.max(0, c.position!.x - radiusCells)
-    const y = Math.max(0, c.position!.y - radiusCells)
-    const maxX = Math.min(map.config.widthCells, c.position!.x + span + radiusCells)
-    const maxY = Math.min(map.config.heightCells, c.position!.y + span + radiusCells)
-    revealed.push(
-      encounter.revealFogRect({
-        id: shortId("fog"),
-        x,
-        y,
-        w: Math.max(1, maxX - x),
-        h: Math.max(1, maxY - y),
-      }),
-    )
+    for (let dy = 0; dy < span; dy++) {
+      for (let dx = 0; dx < span; dx++) {
+        const cx = c.position!.x + dx
+        const cy = c.position!.y + dy
+        if (cx >= 0 && cx < w && cy >= 0 && cy < h) losCells.add(`${cx},${cy}`)
+      }
+    }
   }
-  return revealed
+
+  const manualCells = expandRectsToCellSet(map.fog.revealed, w, h)
+  const activeCells = new Set<string>(losCells)
+  for (const k of manualCells) activeCells.add(k)
+
+  const exploredMemCells = expandRectsToCellSet(map.fog.explored, w, h)
+  const exploredCells = new Set<string>(activeCells)
+  for (const k of exploredMemCells) exploredCells.add(k)
+
+  return {
+    losCells,
+    activeCells,
+    exploredCells,
+    activeRects: packCellsToRects(activeCells, w, h, "vis"),
+    exploredRects: packCellsToRects(exploredCells, w, h, "exp"),
+    radiusFt,
+  }
+}
+
+/** Reveal LOS-clipped fog regions around every placed party member (default 30 ft radius), persisting them in explored terrain memory. */
+export function revealFogAroundParty(encounter: Encounter, radiusFt = 30): FogRect[] {
+  const map = encounter.battleMap
+  if (!map) throw new Error("No battle map is active for this encounter. Call encounter_generate_map first.")
+  map.fog.visionRadiusFt = radiusFt
+  const { losCells, exploredCells } = computePartyFogVisibility(encounter, radiusFt)
+  map.fog.explored = packCellsToRects(exploredCells, map.config.widthCells, map.config.heightCells, "exp")
+  encounter.version++
+  return packCellsToRects(losCells, map.config.widthCells, map.config.heightCells, "fog")
 }
 
 /** Place or move a combatant on the active battle map, reporting feet moved, Difficult Terrain cost, Opportunity Attack triggers, distances, overlapping AoEs, and non-blocking terrain/overlap warnings. */
@@ -2284,6 +2329,14 @@ export function moveTokenInEncounter(encounter: Encounter, name: string, x: numb
     })
   }
   syncZonesFromBattleMap(encounter)
+
+  // Auto-update party Line-of-Sight fog memory whenever a party token moves or is placed.
+  if (map.fog.enabled) {
+    const isParty = partyCombatantFilter(encounter)
+    if (isParty(combatant) || !encounter.combatants.some(c => isParty(c))) {
+      revealFogAroundParty(encounter, map.fog.visionRadiusFt ?? 30)
+    }
+  }
 
   const warnings: string[] = []
   const speed = combatant.speed
@@ -2796,9 +2849,10 @@ export function buildBattleMapAppPayload(
   }
   const isParty = partyCombatantFilter(encounter)
   const fogActive = Boolean(map?.fog.enabled)
+  const computedFog = fogActive && map ? computePartyFogVisibility(encounter) : null
   const isCellRevealed = (x: number, y: number): boolean => {
-    if (!fogActive || !map) return true
-    return map.fog.revealed.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+    if (!fogActive || !computedFog) return true
+    return computedFog.activeCells.has(`${x},${y}`)
   }
   const isVisible = (c: Combatant | undefined): boolean => {
     if (!c) return false
@@ -2953,6 +3007,16 @@ export function buildBattleMapAppPayload(
     combatant: playerByName.get(u.combatant.name) ?? u.combatant,
   }))
 
+  const fogView =
+    fogActive && computedFog
+      ? {
+          enabled: true,
+          active: computedFog.activeRects,
+          explored: computedFog.exploredRects,
+          visionRadiusFt: computedFog.radiusFt,
+        }
+      : { enabled: false, active: [] as FogRect[], explored: [] as FogRect[] }
+
   return {
     encounter: {
       ...baseView,
@@ -2965,5 +3029,6 @@ export function buildBattleMapAppPayload(
     },
     mapSvg,
     aoeHits,
+    fogView,
   }
 }

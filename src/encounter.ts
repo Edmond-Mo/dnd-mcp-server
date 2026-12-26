@@ -572,10 +572,11 @@ export class Encounter {
     return true
   }
 
-  /** Re-shroud the entire map (clears all revealed rectangles). */
+  /** Re-shroud the entire map (clears all revealed rectangles and explored LOS memory). */
   clearFogReveals(): void {
     const map = this.assertBattleMap()
     map.fog.revealed = []
+    map.fog.explored = []
     this.version++
   }
 

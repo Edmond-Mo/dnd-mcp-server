@@ -7,7 +7,7 @@
  */
 
 import type { Zone } from "../encounter.js"
-import type { AoeShape, AoeTemplate, DistanceRule, FogState, GridPosition, MapObject, TokenSize } from "./types.js"
+import type { AoeShape, AoeTemplate, DistanceRule, FogRect, FogState, GridPosition, MapObject, TokenSize } from "./types.js"
 
 const EPS = 1e-9
 
@@ -276,6 +276,142 @@ export function combatantsInAoe<T extends { position?: GridPosition; sizeCategor
 export function isCellRevealed(x: number, y: number, fog: FogState | undefined): boolean {
   if (!fog || !fog.enabled) return true
   return fog.revealed.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+}
+
+/** True when grid cell `(x, y)` falls inside any rectangle in `rects`. */
+export function isCellInRects(x: number, y: number, rects: readonly FogRect[] | undefined): boolean {
+  if (!rects || rects.length === 0) return false
+  return rects.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+}
+
+/** Expand a list of FogRects into a coordinate key set `"x,y"` clamped to `[0..width-1] x [0..height-1]`. */
+export function expandRectsToCellSet(rects: readonly FogRect[] | undefined, width: number, height: number): Set<string> {
+  const out = new Set<string>()
+  if (!rects) return out
+  for (const r of rects) {
+    const x0 = Math.max(0, Math.floor(r.x))
+    const y0 = Math.max(0, Math.floor(r.y))
+    const x1 = Math.min(width, Math.ceil(r.x + r.w))
+    const y1 = Math.min(height, Math.ceil(r.y + r.h))
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) out.add(`${x},${y}`)
+    }
+  }
+  return out
+}
+
+/**
+ * Pack a boolean cell set `"x,y"` into minimal horizontal-then-vertical merged FogRects so SVG masks
+ * and saved fog memory stay tiny (typically 5–25 rects instead of hundreds of 1x1 squares).
+ */
+export function packCellsToRects(cells: ReadonlySet<string>, width: number, height: number, idPrefix = "vis"): FogRect[] {
+  const runsByRow: Array<Array<{ x: number; w: number }>> = []
+  for (let y = 0; y < height; y++) {
+    const rowRuns: Array<{ x: number; w: number }> = []
+    let x = 0
+    while (x < width) {
+      if (!cells.has(`${x},${y}`)) {
+        x++
+        continue
+      }
+      const start = x
+      while (x < width && cells.has(`${x},${y}`)) x++
+      rowRuns.push({ x: start, w: x - start })
+    }
+    runsByRow.push(rowRuns)
+  }
+
+  // Merge vertically identical `(x, w)` spans across adjacent rows.
+  const active = new Map<string, { x: number; y: number; w: number; h: number }>()
+  const finished: Array<{ x: number; y: number; w: number; h: number }> = []
+  for (let y = 0; y < height; y++) {
+    const seenKeys = new Set<string>()
+    for (const run of runsByRow[y]) {
+      const key = `${run.x}:${run.w}`
+      seenKeys.add(key)
+      const prev = active.get(key)
+      if (prev && prev.y + prev.h === y) {
+        prev.h++
+      } else {
+        if (prev) finished.push(prev)
+        active.set(key, { x: run.x, y, w: run.w, h: 1 })
+      }
+    }
+    for (const [key, rect] of active) {
+      if (!seenKeys.has(key)) {
+        finished.push(rect)
+        active.delete(key)
+      }
+    }
+  }
+  for (const rect of active.values()) finished.push(rect)
+  finished.sort((a, b) => a.y - b.y || a.x - b.x)
+  return finished.map((r, i) => ({ id: `${idPrefix}-${i}`, ...r }))
+}
+
+/**
+ * Compute real 2D Line-of-Sight visible grid cells from one or more circular-radius party origins.
+ * Blocks sight at solid map walls (`grid.cells === 0`) and blocking objects (`wall`, `door`),
+ * revealing the visible wall face itself while hiding everything behind it.
+ */
+export function computeVisibleCells(
+  grid: GridSurface,
+  objects: readonly MapObject[],
+  origins: ReadonlyArray<{ position: GridPosition; sizeCategory?: string; radiusCells: number }>,
+): Set<string> {
+  const visible = new Set<string>()
+  const w = grid.w
+  const h = grid.h
+
+  // Pre-index blocking cells (map walls + placed wall/door objects) for fast O(1) ray checks.
+  const blocked = new Uint8Array(w * h)
+  for (let i = 0; i < w * h; i++) {
+    if ((grid.cells[i] ?? 0) === 0) blocked[i] = 1
+  }
+  for (const obj of objects) {
+    if (obj.kind !== "wall" && obj.kind !== "door") continue
+    const x0 = Math.max(0, Math.floor(obj.x))
+    const y0 = Math.max(0, Math.floor(obj.y))
+    const x1 = Math.min(w, Math.ceil(obj.x + obj.widthCells))
+    const y1 = Math.min(h, Math.ceil(obj.y + obj.heightCells))
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) blocked[y * w + x] = 1
+    }
+  }
+
+  for (const origin of origins) {
+    const span = tokenOccupiedSpan(normalizeTokenSize(origin.sizeCategory))
+    const originCells = new Set<string>()
+    for (const c of occupiedCells(origin.position, origin.sizeCategory)) {
+      if (c.x >= 0 && c.x < w && c.y >= 0 && c.y < h) {
+        const key = `${c.x},${c.y}`
+        visible.add(key)
+        originCells.add(key)
+      }
+    }
+    const radius = Math.max(1, origin.radiusCells)
+    const maxDist = radius + 0.5
+    const from: Point = { x: origin.position.x + span / 2, y: origin.position.y + span / 2 }
+    const minX = Math.max(0, Math.floor(from.x - maxDist))
+    const maxX = Math.min(w - 1, Math.ceil(from.x + maxDist))
+    const minY = Math.max(0, Math.floor(from.y - maxDist))
+    const maxY = Math.min(h - 1, Math.ceil(from.y + maxDist))
+
+    for (let ty = minY; ty <= maxY; ty++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const to: Point = { x: tx + 0.5, y: ty + 0.5 }
+        if (Math.hypot(to.x - from.x, to.y - from.y) > maxDist) continue
+        const ray = rayGridCells(from, to)
+        for (const step of ray) {
+          if (step.x < 0 || step.x >= w || step.y < 0 || step.y >= h) break
+          const key = `${step.x},${step.y}`
+          visible.add(key)
+          if (!originCells.has(key) && blocked[step.y * w + step.x] === 1) break
+        }
+      }
+    }
+  }
+  return visible
 }
 
 // ---------- Tactical 5e Grid Physics: Line of Sight, Cover, Difficult Terrain, Opportunity Attacks ----------
