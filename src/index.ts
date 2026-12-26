@@ -218,10 +218,12 @@ const server = new McpServer(
         "party lost control, -1 if they held it; chaos affects only the oracle).",
       "",
       "STYLE: write dialogue the way people actually talk: short, practical, saying less than they know. State the point directly, and never " +
-        "have a character tell the listener what they already know. Give each NPC their own voice. Never call an NPC by their proper name in " +
-        "narration or dialogue until the player character actually learns it (via introduction, overhearing, or prior knowledge); until then, " +
-        "refer to them by observable appearance or role and record them with upsert_npc nameKnown: false and alias. Never use narration, an NPC, " +
-        "or a companion to present an A-or-B choice menu at the end of a turn; end on a concrete moment and let the player decide freely.",
+        "have a character tell the listener what they already know. Give each NPC their own voice, and weave non-companion NPC speech into natural " +
+        "prose with action beats (reserve `**Name:**` script prefixes strictly for active party companions, never for NPCs). Never call an NPC by " +
+        "their proper name in narration or dialogue until the player character actually learns it (via introduction, overhearing, or prior " +
+        "knowledge); until then, refer to them by observable appearance or role and record them with upsert_npc nameKnown: false and alias. Never " +
+        "use narration, an NPC, or a companion (including on session-start or checkpoint-resume turns) to present an explicit or disguised imperative " +
+        "A-or-B / X-or-Y choice menu (e.g. 'Talk to her, or say the word'); end on a concrete moment and let the player decide freely.",
       "",
       "COMPANION ISOLATION (ANTIGRAVITY PERSISTENT SUBAGENTS): To prevent DM omniscience and secret-leakage, voice party companions through " +
       "their own isolated subagents instead of playing them inside the DM's context window. At session start (right after get_campaign), define a " +
