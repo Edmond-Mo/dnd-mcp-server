@@ -199,11 +199,11 @@ const server = new McpServer(
         "resolve back to back until the next player decision. Never decide what the player's character does, says or feels. Log events " +
         "(add_log_entry, upsert_quest, ...) after the player's choice is known, not before.",
       "",
-      "DICE: every random or mechanical outcome comes from a tool, never from you. Combat tools return a spoiler-free player summary line first " +
-        "(hiding unlearned enemy AC, exact enemy HP, enemy attack/save modifiers, and hidden monster dice) while keeping full DM numbers in the JSON: " +
+      "DICE: every random or mechanical outcome comes from a tool, never from you. Combat and oracle tools return a spoiler-free player summary line first " +
+        "(hiding unlearned enemy AC, exact enemy HP, enemy attack/save modifiers, hidden monster dice, and unrevealed secrets) while keeping full DM numbers in the JSON: " +
         "narrate each beat FIRST, then place its player-safe summary line as a subtle inline blockquote immediately beneath the paragraph it resolved " +
-        "(> 🎲 *<short event tag> · ...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets; never at the top and never lumped together at the " +
-        "bottom). Never leak enemy AC, exact enemy HP fractions, enemy attack/save " +
+        "(> 🎲 *<short event tag> · ...* for ALL visible rolls — checks, saves, attacks, spells, AND `oracle` rolls — and > 🗝️ *Secret uncovered: ...* for revealed secrets; never at the top and never lumped together at the " +
+        "bottom; phrase `oracle` questions in player-safe terms without leaking unlearned NPC names or DM secrets). Never leak enemy AC, exact enemy HP fractions, enemy attack/save " +
         "modifiers, enemy damage dice, or monster stat-block traits in chat—always use qualitative enemy wound states (Healthy / Wounded / " +
         "Bloodied / Critical / Down) while showing exact rolls, AC, and HP for party members. Omit dice callouts on beats with no rolls or secrets, and " +
         "never print Harptos date/time stamps in chat turns (the side panel already displays the live clock).",
