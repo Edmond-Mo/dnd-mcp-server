@@ -1714,7 +1714,7 @@ export class Character {
     if (bondUpdates !== undefined) {
       const merged: Record<string, CompanionBond> = { ...(this.persona?.bonds ?? {}) }
       for (const [rawKey, rawVal] of Object.entries(bondUpdates)) {
-        const key = rawKey.trim()
+        const key = rawKey.trim().replace(/^["']+|["']+$/g, "").trim()
         if (!key) continue
         // Remove any existing entry that matches case-insensitively to prevent duplicate keys.
         const keyLower = key.toLowerCase()

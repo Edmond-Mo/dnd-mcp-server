@@ -944,30 +944,33 @@ server.registerTool(
       motivation: z.string().optional().describe("What they personally want, independent of the party's current quest"),
       bondToPlayer: z.string().optional().describe("Their read on / relationship to the human player's character"),
       bonds: z
-        .record(
-          z.string().trim().min(1),
-          z.union([
-            z
-              .object({
-                stance: z
-                  .string()
-                  .trim()
-                  .max(40)
-                  .describe('Directional stance toward this person, e.g. "hate", "resentful", "wary", "indifferent", "respectful", "warm", "fond", "loyal", "infatuated", "in love" (empty string removes)'),
-                note: z.string().trim().max(240).optional().describe("Short private reason or nuance behind this stance"),
-              })
-              .strict(),
-            z.null(),
-          ]),
+        .array(
+          z
+            .object({
+              target: z.string().trim().min(1).max(80).describe("Name of the person this bond is toward (PC, fellow companion, or NPC)"),
+              stance: z
+                .string()
+                .trim()
+                .max(40)
+                .describe('Directional stance toward this person, e.g. "hate", "resentful", "wary", "indifferent", "respectful", "warm", "fond", "loyal", "infatuated", "in love" (empty string removes)'),
+              note: z.string().trim().max(240).optional().describe("Short private reason or nuance behind this stance"),
+            })
+            .strict(),
         )
+        .max(30)
         .optional()
-        .describe("Private directional feelings toward specific people (PC, fellow companions, recurring NPCs), merged with existing bonds. Pass null or empty stance to remove an entry. Kept hidden from the player-facing Party Sheet and isolated to this companion's own subagent."),
+        .describe("Private directional feelings toward specific people (PC, fellow companions, recurring NPCs), merged with existing bonds. Pass empty stance to remove an entry. Kept hidden from the player-facing Party Sheet and isolated to this companion's own subagent."),
       journal: z.string().max(4000).optional().describe("Private first-person subjective memory (what this companion witnessed, suspects, trusts, or fears — even mistaken theories). Saved at checkpoints and fed ONLY back to this companion's isolated subagent."),
     }).strict(),
   },
   async ({ name, voice, quirks, motivation, bondToPlayer, bonds, journal }) => {
     const character = loadOrThrow(name)
-    const persona = character.setPersona({ voice, quirks, motivation, bondToPlayer, bonds, journal })
+    const bondsMap = bonds
+      ? Object.fromEntries(
+          bonds.map(b => [b.target, b.stance.trim() ? { stance: b.stance, ...(b.note ? { note: b.note } : {}) } : null]),
+        )
+      : undefined
+    const persona = character.setPersona({ voice, quirks, motivation, bondToPlayer, bonds: bondsMap, journal })
     saveAndSync(character)
     let warning: string | undefined
     if (campaignExists()) {
