@@ -119,7 +119,7 @@ export function sanitizeMechanicsForPlayer(raw: string, partyNames: ReadonlySet<
   return out.replace(/\s{2,}/g, " ").trim()
 }
 
-function formatMechanicsFooter(blocks: { text: string; sourceTool: string }[], partyNames: ReadonlySet<string>): string | null {
+function formatMechanicsCallout(blocks: { text: string; sourceTool: string }[], partyNames: ReadonlySet<string>): string | null {
   const lines: string[] = []
   for (const block of blocks) {
     const parts = block.text
@@ -184,27 +184,55 @@ export class ConversationTurn {
     const blocks = z.array(sceneBlockSchema).min(1).max(12).parse(rawBlocks)
     const spoken = this.accepted.filter(line => line.text.trim())
     const storyBlocks = blocks.filter(b => b.kind !== "mechanics")
-    const mechanicsBlocks = blocks.filter((b): b is Extract<typeof blocks[number], { kind: "mechanics" }> => b.kind === "mechanics")
-    let index = 0
-    const storyParagraphs = storyBlocks.map((block, position) => {
-      if (block.kind === "companion") {
-        const line = spoken[index++]
-        if (!line || identity(block.speaker) !== identity(line.speaker)) throw new Error("Render accepted companion dialogue exactly once in speaking order.")
-        return `**${escapeMarkdown(line.speaker)}:** ${escapeMarkdown(line.text)}`
+    let speakerIndex = 0
+    let storyPos = 0
+
+    // Keep story first, and attach each mechanics callout inline directly beneath the beat it resolved.
+    // Any mechanics block placed before the first story block is deferred until right after that first story block.
+    const sections: string[] = []
+    const leadingMechanics: Extract<typeof blocks[number], { kind: "mechanics" }>[] = []
+    let seenStory = false
+
+    for (const block of blocks) {
+      if (block.kind === "mechanics") {
+        if (!seenStory) {
+          leadingMechanics.push(block)
+        } else {
+          const callout = formatMechanicsCallout([block], this.partyNames)
+          if (callout) sections.push(callout)
+        }
+        continue
       }
-      if (block.kind === "prompt" && position !== storyBlocks.length - 1) throw new Error("A player prompt must end the scene.")
-      if (block.kind === "rules") return `**Rules:** ${escapeMarkdown(block.text)}`
-      return escapeProse(block.text)
-    })
-    if (index !== spoken.length) throw new Error("Include every accepted spoken line; silence needs no block.")
-    const footer = formatMechanicsFooter(mechanicsBlocks, this.partyNames)
-    if (storyParagraphs.length === 0 && !footer) {
+      if (block.kind === "companion") {
+        const line = spoken[speakerIndex++]
+        if (!line || identity(block.speaker) !== identity(line.speaker)) throw new Error("Render accepted companion dialogue exactly once in speaking order.")
+        sections.push(`**${escapeMarkdown(line.speaker)}:** ${escapeMarkdown(line.text)}`)
+      } else if (block.kind === "prompt") {
+        if (storyPos !== storyBlocks.length - 1) throw new Error("A player prompt must end the scene.")
+        sections.push(escapeProse(block.text))
+      } else if (block.kind === "rules") {
+        sections.push(`**Rules:** ${escapeMarkdown(block.text)}`)
+      } else {
+        sections.push(escapeProse(block.text))
+      }
+      storyPos++
+      if (!seenStory) {
+        seenStory = true
+        if (leadingMechanics.length > 0) {
+          const callout = formatMechanicsCallout(leadingMechanics, this.partyNames)
+          if (callout) sections.push(callout)
+          leadingMechanics.length = 0
+        }
+      }
+    }
+    if (speakerIndex !== spoken.length) throw new Error("Include every accepted spoken line; silence needs no block.")
+    if (leadingMechanics.length > 0) {
+      const callout = formatMechanicsCallout(leadingMechanics, this.partyNames)
+      if (callout) sections.push(callout)
+    }
+    if (sections.length === 0) {
       throw new Error("Scene has nothing to display (timestamps are omitted; include narration or a real roll).")
     }
-    const sections = [
-      ...(storyParagraphs.length > 0 ? [storyParagraphs.join("\n\n")] : []),
-      ...(footer ? [storyParagraphs.length > 0 ? `---\n\n${footer}` : footer] : []),
-    ]
     const markdown = sections.join("\n\n")
     if (markdown.length > 6000) throw new Error("Keep the scene short: maximum 6000 rendered characters.")
     this.closed = true

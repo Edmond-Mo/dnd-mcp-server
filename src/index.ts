@@ -201,10 +201,11 @@ const server = new McpServer(
       "",
       "DICE: every random or mechanical outcome comes from a tool, never from you. Combat tools return a spoiler-free player summary line first " +
         "(hiding unlearned enemy AC, exact enemy HP, enemy attack/save modifiers, and hidden monster dice) while keeping full DM numbers in the JSON: " +
-        "narrate the story FIRST, then show that player-safe summary line in a subtle blockquote footer at the bottom of the turn below `---` " +
-        "(> 🎲 *...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets). Never leak enemy AC, exact enemy HP fractions, enemy attack/save " +
-        "modifiers, enemy damage dice, or monster stat-block traits in the chat footer—always use qualitative enemy wound states (Healthy / Wounded / " +
-        "Bloodied / Critical / Down) while showing exact rolls, AC, and HP for party members. Omit the footer when no roll or secret occurred, and " +
+        "narrate each beat FIRST, then place its player-safe summary line as a subtle inline blockquote immediately beneath the paragraph it resolved " +
+        "(> 🎲 *<short event tag> · ...* for rolls, > 🗝️ *Secret uncovered: ...* for revealed secrets; never at the top and never lumped together at the " +
+        "bottom). Never leak enemy AC, exact enemy HP fractions, enemy attack/save " +
+        "modifiers, enemy damage dice, or monster stat-block traits in chat—always use qualitative enemy wound states (Healthy / Wounded / " +
+        "Bloodied / Critical / Down) while showing exact rolls, AC, and HP for party members. Omit dice callouts on beats with no rolls or secrets, and " +
         "never print Harptos date/time stamps in chat turns (the side panel already displays the live clock).",
       "",
       "TOOLS: Combat -- start_encounter (fromCheck: true runs the last encounter_check fight; pass visibleGear for notable observable enemy armor/weapons on ad-hoc foes), then immediately infer kind/size/theme from the scene and call encounter_generate_map yourself so the player's Battle Map opens ready to play (never ask the player to pick a map; use encounter_move_token / encounter_aoe / encounter_map_object / encounter_fog as the fight unfolds, and encounter_reveal_intel when a player succeeds on a Study check or feature like Know Your Enemy to unlock enemy AC, speed, defenses, traits, or notes on the Battle Map), then encounter_attack for each attack (it reads AC, rolls, and applies damage), cast_spell for a character's spell (slots, concentration, saves), add_condition / remove_condition for SRD conditions AND active combat buffs/debuffs (Bless, Shield of Faith, Dodging, Bane, Hex, Vexed, Sapped, etc., with roundsRemaining), next_turn to " +

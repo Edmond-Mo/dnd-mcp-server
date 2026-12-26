@@ -49,13 +49,21 @@ test("rendering preserves dialogue, orders the scene, and closes the turn withou
   ])
   assert.match(result.markdown, /\*\*Kael:\*\* Let me go first\./)
   assert.match(result.markdown, /^You reach the bridge\./)
-  assert.match(result.markdown, /---\n\n> 🎲 \*Perception: 16 — success\.\*$/)
+  assert.equal(
+    result.markdown,
+    [
+      "You reach the bridge.",
+      "**Kael:** Let me go first.",
+      "> 🎲 *Perception: 16 — success.*",
+      "Kael waits beside the first plank.",
+    ].join("\n\n"),
+  )
   assert.equal(result.awaitingPlayer, true)
   assert.doesNotMatch(result.markdown, /Wick:|What do you do|rationale|sourceTool|\*\*DM:\*\*|\*\*Roll:\*\*/)
   assert.throws(() => turn.contextFor("Kael"), /closed/)
 })
 
-test("renderer puts story first, strips Harptos timestamps, and formats rolls and secrets in a subtle bottom footer", () => {
+test("renderer puts story first, places inline rolls right under their beat, and strips Harptos timestamps", () => {
   const turn = new ConversationTurn(roster, { relevantCompanions: ["Kael"] })
   turn.accept("Kael", "Keep your voice down.")
   const result = turn.render([
@@ -72,9 +80,9 @@ test("renderer puts story first, strips Harptos timestamps, and formats rolls an
     result.markdown,
     [
       "The old woman leans closer to the iron-nailed door.",
+      "> 🎲 *Milo Corvus Persuasion check: d20 11 + 3 = 14 vs DC 12 → success*  \n> 🗝️ *Secret uncovered: Sixty-year reckoning cycle*",
       "**Kael:** Keep your voice down.",
       "Do you press her about the burial rolls?",
-      "---\n\n> 🎲 *Milo Corvus Persuasion check: d20 11 + 3 = 14 vs DC 12 → success*  \n> 🗝️ *Secret uncovered: Sixty-year reckoning cycle*",
     ].join("\n\n"),
   )
   assert.doesNotMatch(result.markdown, /15 Uktar|1492 DR|\*\*Roll:\*\*|\*\*DM:\*\*/)
@@ -103,7 +111,7 @@ test("renderer strips AM/PM & weather timestamps, splits unspaced pipes, and pre
     result.markdown,
     [
       "The fog smells of *peat* and cold iron.",
-      "---\n\n> 🎲 *Kai Stealth: d20 15 + 5 = 20 vs DC 12 → success*  \n> 🗝️ *Secret uncovered: The 1432 DR flood*",
+      "> 🎲 *Kai Stealth: d20 15 + 5 = 20 vs DC 12 → success*  \n> 🗝️ *Secret uncovered: The 1432 DR flood*",
     ].join("\n\n"),
   )
 })
